@@ -1,61 +1,16 @@
 #!/usr/bin/env bash
-# End-to-end check against a running stack. Usage: scripts/smoke.sh [base_url] [keycloak_url]
+# End-to-end check against a running stack. Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
 KEYCLOAK_URL="${2:-http://localhost:8180}"
+WEB_URL="${3:-http://localhost:8081}"
 TIMEOUT_SECONDS=90
-BODY="$(mktemp)"
-trap 'rm -f "$BODY"' EXIT
+FAIL_PREFIX="SMOKE FAILED"
+source "$(dirname "$0")/lib.sh"
 
-fail() {
-    echo "SMOKE FAILED: $*" >&2
-    exit 1
-}
-
-# token USER: demo users have their user name as password (see keycloak/marketplace-realm.json)
-token() {
-    curl -fsS --max-time 10 "$KEYCLOAK_URL/realms/marketplace/protocol/openid-connect/token" \
-        -d grant_type=password -d client_id=marketplace-cli -d "username=$1" -d "password=$1" |
-        jq -er .access_token
-}
-
-# request EXPECTED_STATUS METHOD PATH [TOKEN] [JSON]; leaves the response body in $BODY
-request() {
-    local expected=$1 method=$2 path=$3 bearer=${4:-} data=${5:-}
-    local args=(-sS --max-time 10 -o "$BODY" -w '%{http_code}' -X "$method")
-    if [[ -n $bearer ]]; then
-        args+=(-H "Authorization: Bearer $bearer")
-    fi
-    if [[ -n $data ]]; then
-        args+=(-H 'Content-Type: application/json' -d "$data")
-    fi
-    local status
-    status=$(curl "${args[@]}" "$BASE_URL$path") || fail "$method $path: no response"
-    [[ $status == "$expected" ]] || fail "$method $path: expected $expected, got $status: $(cat "$BODY")"
-}
-
-# expect JQ_FILTER: the last response body must satisfy it
-expect() {
-    jq -e "$1" "$BODY" >/dev/null || fail "expected $1, got: $(cat "$BODY")"
-}
-
-# set_stock TOKEN PRODUCT_ID QUANTITY: the stock item appears shortly after the product does
-set_stock() {
-    local deadline=$((SECONDS + 15))
-    until curl -fsS --max-time 5 -o /dev/null "$BASE_URL/api/inventory/$2" 2>/dev/null; do
-        ((SECONDS < deadline)) || fail "no stock item for product $2"
-        sleep 1
-    done
-    request 200 PUT "/api/inventory/$2" "$1" "{\"available\":$3}"
-}
-
-echo "Waiting for $BASE_URL/actuator/health"
-deadline=$((SECONDS + TIMEOUT_SECONDS))
-until curl -fsS --max-time 5 "$BASE_URL/actuator/health" 2>/dev/null | jq -e '.status == "UP"' >/dev/null 2>&1; do
-    ((SECONDS < deadline)) || fail "health is not UP after ${TIMEOUT_SECONDS}s"
-    sleep 2
-done
+wait_healthy "$BASE_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$WEB_URL" "$TIMEOUT_SECONDS"
 
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"

@@ -16,13 +16,14 @@ Chỉ cần Docker (có Docker Compose).
 docker compose up --build
 ```
 
-Ở một terminal khác, kiểm tra end-to-end (cần `curl` và `jq`):
+Ở một terminal khác, tạo dữ liệu demo rồi kiểm tra end-to-end (cần `curl` và `jq`):
 
 ```bash
+bash scripts/seed-demo.sh   # 2 shop (Nhà Trà, Góc Sách), mỗi shop 3 sản phẩm; chạy lại không sao
 bash scripts/smoke.sh
 ```
 
-API chạy ở `http://localhost:8080`, Keycloak ở `http://localhost:8180`; cổng 8080, 8180 và 5432 phải đang trống. Muốn đổi mật khẩu database hoặc mật khẩu admin Keycloak (mặc định cho môi trường dev: `admin`/`admin`), sao chép `.env.example` thành `.env` trước lần chạy đầu tiên.
+Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tài khoản demo](#tài-khoản-demo), người mua vào trang sản phẩm, người bán vào "Shop của tôi". API chạy ở `http://localhost:8080`, Keycloak ở `http://localhost:8180`; cổng 8080, 8081, 8180 và 5432 phải đang trống. Muốn đổi mật khẩu database hoặc mật khẩu admin Keycloak (mặc định cho môi trường dev: `admin`/`admin`), sao chép `.env.example` thành `.env` trước lần chạy đầu tiên.
 
 Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
 
@@ -32,11 +33,13 @@ Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
 
 Chỉ dùng cho demo cục bộ. **Mật khẩu trùng tên đăng nhập.**
 
-| Người dùng | Vai trò |
-|---|---|
-| `seller1`, `seller2` | người bán (`seller`) |
-| `buyer1`, `buyer2` | người mua (`buyer`) |
-| `buyer01` … `buyer20` | người mua dùng cho load test |
+| Người dùng | Mật khẩu | Vai trò | Trên giao diện web |
+|---|---|---|---|
+| `seller1`, `seller2` | `seller1`, `seller2` | người bán (`seller`) | shop, sản phẩm, tồn kho, xác nhận đơn |
+| `buyer1`, `buyer2` | `buyer1`, `buyer2` | người mua (`buyer`) | xem hàng, giỏ, thanh toán, lịch sử đơn |
+| `buyer01` … `buyer20` | như tên | người mua dùng cho load test | |
+
+Sau `seed-demo.sh`, `seller1` sở hữu shop "Nhà Trà", `seller2` sở hữu "Góc Sách". Sản phẩm "Bộ sách sưu tầm bìa da" giá 12000.00, cao hơn hạn mức của cổng thanh toán giả lập, nên đơn có nó bị huỷ với lý do "Thanh toán bị từ chối". Đăng xuất trên giao diện là đăng xuất cả ở Keycloak, nên có thể đổi tài khoản mà không cần xoá cookie.
 
 Lấy token:
 
@@ -45,7 +48,7 @@ curl -s http://localhost:8180/realms/marketplace/protocol/openid-connect/token \
   -d grant_type=password -d client_id=marketplace-cli -d username=buyer1 -d password=buyer1 | jq -r .access_token
 ```
 
-Client `marketplace-cli` bật *Direct Access Grants* (đổi mật khẩu lấy token trực tiếp) để demo bằng dòng lệnh; không dùng cách này cho ứng dụng thật. Cấu hình realm: [keycloak/marketplace-realm.json](keycloak/marketplace-realm.json).
+Client `marketplace-cli` bật *Direct Access Grants* (đổi mật khẩu lấy token trực tiếp) để demo bằng dòng lệnh; không dùng cách này cho ứng dụng thật. Giao diện web dùng client riêng `marketplace-web`: Authorization Code + PKCE, public client nên không có secret trong repo. Cấu hình realm: [keycloak/marketplace-realm.json](keycloak/marketplace-realm.json).
 
 ## Phát triển
 
@@ -53,13 +56,30 @@ Cần JDK 25 và Docker (test dùng PostgreSQL thật qua Testcontainers, không
 
 ```bash
 docker compose up -d postgres keycloak   # database và Keycloak
-./mvnw -pl monolith spring-boot:run      # chạy app
-./mvnw verify                            # build và test
+./mvnw -pl monolith spring-boot:run      # chạy API (cổng 8080)
+./mvnw -pl web spring-boot:run           # chạy giao diện web (cổng 8081), ở terminal khác
+./mvnw verify                            # build và test cả hai module
 ```
+
+Test của `web` không cần Keycloak hay monolith: MockMvc đăng nhập giả bằng OIDC và API được thay bằng `MockRestServiceServer`.
 
 Nếu đã đặt mật khẩu trong `.env`, hãy `export POSTGRES_PASSWORD=...` trước khi chạy app bằng Maven (Maven không đọc `.env`).
 
 ## Module
+
+Repo có hai app Spring Boot: `monolith` (API) và `web` (giao diện cho người mua và người bán).
+
+```mermaid
+graph LR
+    browser[Trình duyệt] -- cookie phiên --> web
+    browser -. đăng nhập / đăng xuất .-> keycloak[Keycloak]
+    web -- "Bearer token của người dùng (token relay)" --> monolith
+    web -. đổi code lấy token .-> keycloak
+```
+
+`web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API bằng token của chính người dùng. Nó không có database và không chứa logic nghiệp vụ; monolith vẫn là nơi kiểm tra quyền. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
+
+Các module bên trong monolith:
 
 ```mermaid
 graph TD
@@ -81,6 +101,7 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 | Method | Path | Ai | Thành công | Lỗi riêng |
 |---|---|---|---|---|
 | POST | `/api/shops` | người bán | 201 | 400, 409 (slug trùng) |
+| GET | `/api/seller/shops?page&size&sort` | người bán | 200 (chỉ shop của mình) | 400 (sort sai) |
 | GET | `/api/shops?page&size&sort` | ai cũng được | 200 | 400 (sort sai) |
 | GET | `/api/shops/{id}` | ai cũng được | 200 | 400, 404 |
 | PUT | `/api/shops/{id}` | chủ shop | 200 (chỉ đổi tên) | 400, 404 |

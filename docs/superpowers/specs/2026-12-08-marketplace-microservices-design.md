@@ -150,7 +150,9 @@ Micrometer + **OpenTelemetry** → stack Grafana (Prometheus/Tempo/Loki, có th�
 - Sơ đồ C4 (context, container) cập nhật theo từng giai đoạn.
 
 ### 6.8 Giao diện demo
-Không làm frontend đầy đủ. "Bộ demo" gồm: Swagger/OpenAPI qua Gateway, collection HTTP (Bruno hoặc file `.http`), script kịch bản K1–K6, dashboard Grafana. Có thể thêm một trang web demo tối giản ở cuối nếu còn thời gian — quyết định sau.
+Không làm frontend đầy đủ. "Bộ demo" gồm: Swagger/OpenAPI qua Gateway, collection HTTP (Bruno hoặc file `.http`), script kịch bản K1–K6, dashboard Grafana.
+
+**Đã làm (trước giai đoạn 3):** giao diện web cho **người mua và người bán** — app Spring Boot riêng `web` (Thymeleaf + HTMX, cổng 8081), đăng nhập Keycloak phía server và gọi API bằng token của người dùng. Xem [thiết kế web UI](2026-12-08-web-ui-buyer-seller-design.md). Giao diện admin/monitor hệ thống vẫn để sau, cùng giai đoạn 5–6.
 
 ## 7. Lộ trình 8 giai đoạn
 
@@ -212,6 +214,7 @@ Cập nhật ngày 2026-12-08, tại commit `1022fd1` trên `main`. **Đã xong 
 |---|---|---|
 | 1. Nền tảng & Catalog | ✅ Hoàn thành | |
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
+| Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ⬜ Tiếp theo | Chưa có kế hoạch chi tiết |
 | 4. Event-driven & Saga ⭐ | ⬜ Chưa bắt đầu | Mốc "đủ để đưa vào portfolio" |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
