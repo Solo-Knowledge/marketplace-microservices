@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(|Đơn hàng · ${shop.name}|, ~{::#page})}">
+<body>
+<div id="page">
+    <p><a th:href="@{/seller/shops}">← Shop của tôi</a> ·
+        <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm của shop</a></p>
+    <h1 th:text="|Đơn hàng của ${shop.name}|">Đơn hàng</h1>
+
+    <form method="get" th:action="@{/seller/shops/{id}/orders(id=${shop.id})}" role="group">
+        <select name="status" aria-label="Lọc theo trạng thái">
+            <option th:each="f : ${filters}" th:value="${f}" th:selected="${f == status}"
+                    th:text="${f.isEmpty()} ? 'Tất cả' : ${@labels.status(f)}">Tất cả</option>
+        </select>
+        <button type="submit">Lọc</button>
+    </form>
+
+    <p th:if="${orders.content.isEmpty()}" class="muted">Chưa có đơn nào.</p>
+
+    <table th:unless="${orders.content.isEmpty()}">
+        <thead>
+        <tr><th>Ngày đặt</th><th>Hàng</th><th>Tổng tiền</th><th>Trạng thái</th><th></th></tr>
+        </thead>
+        <tbody>
+        <th:block th:each="order : ${orders.content}">
+        <tr th:fragment="order-row">
+            <td th:text="${@labels.time(order.createdAt)}">01/12/2026 10:00</td>
+            <td>
+                <div th:each="line : ${order.lines}" th:text="|${line.quantity} × ${line.productName}|">1 × Tên</div>
+            </td>
+            <td th:text="${#numbers.formatDecimal(order.total, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+            <td>
+                <span th:text="${@labels.status(order.status)}">Trạng thái</span>
+                <small class="muted" th:if="${order.cancelReason}" th:text="|· ${@labels.cancelReason(order.cancelReason)}|">· Lý do</small>
+            </td>
+            <td>
+                <button th:if="${order.status == 'PAID'}" type="button"
+                        th:attr="hx-post=@{/seller/orders/{id}/confirm(id=${order.id})}"
+                        hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="this">Đã chuẩn bị hàng</button>
+            </td>
+        </tr>
+        </th:block>
+        </tbody>
+    </table>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${orders}, ${pageLink})}"></nav>
+</div>
+</body>
+</html>
