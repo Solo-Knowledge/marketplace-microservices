@@ -1,0 +1,19 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: web
+  thymeleaf:
+    # Pages are served by one app; there is no reason to cache templates differently per profile.
+    cache: true
+marketplace:
+  api-url: ${MARKETPLACE_API_URL:http://localhost:8080}
+  keycloak:
+    # Env vars spelled out: relaxed binding would expect MARKETPLACE_KEYCLOAK_INTERNALURL.
+    browser-url: ${MARKETPLACE_KEYCLOAK_BROWSER_URL:http://localhost:8180}
+    internal-url: ${MARKETPLACE_KEYCLOAK_INTERNAL_URL:http://localhost:8180}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

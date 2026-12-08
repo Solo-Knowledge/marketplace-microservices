@@ -1,4 +1,8 @@
+# One Dockerfile for every app in the repo: MODULE picks which one (monolith | web).
+ARG MODULE=monolith
+
 FROM eclipse-temurin:25-jdk AS build
+ARG MODULE
 WORKDIR /workspace
 
 # Dependencies first, so this layer is reused until a pom.xml changes.
@@ -6,17 +10,18 @@ COPY mvnw ./
 COPY .mvn .mvn
 COPY pom.xml ./
 COPY monolith/pom.xml monolith/
-RUN ./mvnw -B -pl monolith -am dependency:go-offline
+COPY web/pom.xml web/
+RUN ./mvnw -B -pl ${MODULE} -am dependency:go-offline
 
 # Tests run in CI; Testcontainers cannot start containers inside `docker build`.
-COPY monolith/src monolith/src
-RUN ./mvnw -B -pl monolith -am package -DskipTests
+COPY ${MODULE}/src ${MODULE}/src
+RUN ./mvnw -B -pl ${MODULE} -am package -DskipTests && cp ${MODULE}/target/${MODULE}-*.jar app.jar
 
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 RUN useradd --system --no-create-home app
-COPY --from=build /workspace/monolith/target/monolith-*.jar app.jar
+COPY --from=build /workspace/app.jar app.jar
 USER app
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

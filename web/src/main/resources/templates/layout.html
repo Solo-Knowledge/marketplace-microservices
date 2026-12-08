@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!--
+  Shared page frame. Pages use it as:
+  <html th:replace="~{layout :: layout('Tiêu đề', ~{::main})}"> ... <main>...</main> ... </html>
+-->
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:fragment="layout(title, content)">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="|${title} · Marketplace|">Marketplace</title>
+    <link rel="stylesheet" th:href="@{/vendor/pico.min.css}">
+    <script th:src="@{/vendor/htmx.min.js}" defer></script>
+    <style>
+        #alerts:empty { display: none; }
+        .muted { color: var(--pico-muted-color); }
+        td form, td input { margin-bottom: 0; }
+    </style>
+</head>
+<!-- Every HTMX request carries the CSRF token, so PUT/POST/DELETE work without a hidden field. -->
+<body th:attr="hx-headers=${_csrf != null} ? |{&quot;${_csrf.headerName}&quot;: &quot;${_csrf.token}&quot;}| : null">
+<header class="container">
+    <nav>
+        <ul>
+            <li><a th:href="@{/}"><strong>Marketplace</strong></a></li>
+        </ul>
+        <ul>
+            <th:block sec:authorize="hasRole('BUYER')">
+                <li><a th:href="@{/products}">Sản phẩm</a></li>
+                <li><a th:href="@{/cart}">Giỏ hàng</a></li>
+                <li><a th:href="@{/orders}">Đơn hàng</a></li>
+            </th:block>
+            <th:block sec:authorize="hasRole('SELLER')">
+                <li><a th:href="@{/seller/shops}">Shop của tôi</a></li>
+            </th:block>
+            <th:block sec:authorize="isAuthenticated()">
+                <li class="muted" th:text="${#authentication.principal.preferredUsername}">user</li>
+                <li>
+                    <form th:action="@{/logout}" method="post" style="margin: 0">
+                        <button type="submit" class="secondary outline">Đăng xuất</button>
+                    </form>
+                </li>
+            </th:block>
+        </ul>
+    </nav>
+</header>
+<main class="container">
+    <div id="alerts" aria-live="polite"></div>
+    <th:block th:replace="${content}">Nội dung</th:block>
+</main>
+</body>
+</html>

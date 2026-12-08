@@ -35,5 +35,6 @@
 
     <modules>
         <module>monolith</module>
+        <module>web</module>
     </modules>
 </project>
