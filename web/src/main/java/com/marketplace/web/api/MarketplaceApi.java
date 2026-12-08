@@ -1,0 +1,105 @@
+package com.marketplace.web.api;
+
+import com.marketplace.web.api.ApiDtos.Cart;
+import com.marketplace.web.api.ApiDtos.CheckoutResult;
+import com.marketplace.web.api.ApiDtos.CreateProduct;
+import com.marketplace.web.api.ApiDtos.CreateShop;
+import com.marketplace.web.api.ApiDtos.OrderDetail;
+import com.marketplace.web.api.ApiDtos.OrderSummary;
+import com.marketplace.web.api.ApiDtos.Page;
+import com.marketplace.web.api.ApiDtos.Product;
+import com.marketplace.web.api.ApiDtos.RenameShop;
+import com.marketplace.web.api.ApiDtos.SetQuantity;
+import com.marketplace.web.api.ApiDtos.SetStock;
+import com.marketplace.web.api.ApiDtos.Shop;
+import com.marketplace.web.api.ApiDtos.Stock;
+import com.marketplace.web.api.ApiDtos.UpdateProduct;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.service.annotation.DeleteExchange;
+import org.springframework.web.service.annotation.GetExchange;
+import org.springframework.web.service.annotation.HttpExchange;
+import org.springframework.web.service.annotation.PostExchange;
+import org.springframework.web.service.annotation.PutExchange;
+
+/**
+ * The marketplace API, called with the signed-in user's access token. Every error response
+ * becomes an {@link ApiException}.
+ */
+@HttpExchange("/api")
+public interface MarketplaceApi {
+
+    // Catalog
+
+    @GetExchange("/products")
+    Page<Product> listProducts(@RequestParam(required = false) @Nullable UUID shopId,
+            @RequestParam int page, @RequestParam int size);
+
+    @GetExchange("/products/{id}")
+    Product getProduct(@PathVariable UUID id);
+
+    @GetExchange("/shops")
+    Page<Shop> listShops(@RequestParam int page, @RequestParam int size);
+
+    @GetExchange("/seller/shops")
+    Page<Shop> listMyShops(@RequestParam int page, @RequestParam int size);
+
+    @PostExchange("/shops")
+    Shop createShop(@RequestBody CreateShop request);
+
+    @PutExchange("/shops/{id}")
+    Shop renameShop(@PathVariable UUID id, @RequestBody RenameShop request);
+
+    @DeleteExchange("/shops/{id}")
+    void deleteShop(@PathVariable UUID id);
+
+    @PostExchange("/products")
+    Product createProduct(@RequestBody CreateProduct request);
+
+    @PutExchange("/products/{id}")
+    Product updateProduct(@PathVariable UUID id, @RequestBody UpdateProduct request);
+
+    @DeleteExchange("/products/{id}")
+    void deleteProduct(@PathVariable UUID id);
+
+    // Inventory
+
+    @GetExchange("/inventory/{productId}")
+    Stock getStock(@PathVariable UUID productId);
+
+    @PutExchange("/inventory/{productId}")
+    Stock setStock(@PathVariable UUID productId, @RequestBody SetStock request);
+
+    // Cart and checkout
+
+    @GetExchange("/cart")
+    Cart getCart();
+
+    @PutExchange("/cart/items/{productId}")
+    Cart setCartQuantity(@PathVariable UUID productId, @RequestBody SetQuantity request);
+
+    @DeleteExchange("/cart/items/{productId}")
+    void removeCartItem(@PathVariable UUID productId);
+
+    @PostExchange("/checkout")
+    CheckoutResult checkout();
+
+    // Orders
+
+    @GetExchange("/orders")
+    Page<OrderSummary> listMyOrders(@RequestParam int page, @RequestParam int size);
+
+    @GetExchange("/orders/{id}")
+    OrderDetail getOrder(@PathVariable UUID id);
+
+    @GetExchange("/seller/shops/{shopId}/orders")
+    Page<OrderDetail> listShopOrders(@PathVariable UUID shopId,
+            @RequestParam(required = false) @Nullable String status,
+            @RequestParam int page, @RequestParam int size);
+
+    @PostExchange("/orders/{id}/confirm")
+    OrderDetail confirmOrder(@PathVariable UUID id);
+}

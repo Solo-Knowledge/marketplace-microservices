@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout('Có lỗi', ~{::#page})}">
+<body>
+<div id="page">
+    <h1>Không thực hiện được yêu cầu</h1>
+    <article role="alert" style="border-left: 4px solid var(--pico-del-color)">
+        <p th:text="${message}">Thông báo lỗi</p>
+        <small class="muted" th:text="|Mã lỗi HTTP ${status}|">Mã lỗi HTTP 500</small>
+    </article>
+    <p><a th:href="@{/}">Về trang chủ</a></p>
+</div>
+</body>
+</html>

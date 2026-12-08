@@ -1,0 +1,86 @@
+package com.marketplace.web.api;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * This app's own copies of the API's JSON shapes, holding only what the pages show. Order
+ * statuses and cancel reasons stay strings, so a value added to the API later still renders.
+ */
+public final class ApiDtos {
+
+    private ApiDtos() {
+    }
+
+    public record Page<T>(List<T> content, int page, int size, long totalElements, int totalPages) {
+
+        public boolean hasPrevious() {
+            return page > 0;
+        }
+
+        public boolean hasNext() {
+            return page + 1 < totalPages;
+        }
+    }
+
+    public record Shop(UUID id, String name, String slug, String ownerId) {
+    }
+
+    public record Product(UUID id, UUID shopId, String name, @Nullable String description, BigDecimal price) {
+    }
+
+    public record Stock(UUID productId, UUID shopId, int available) {
+    }
+
+    public record CartItem(UUID productId, @Nullable UUID shopId, @Nullable String name,
+            @Nullable BigDecimal unitPrice, int quantity, @Nullable BigDecimal lineTotal, boolean available) {
+    }
+
+    public record Cart(List<CartItem> items, BigDecimal total) {
+
+        public int quantityOf(UUID productId) {
+            return items.stream().filter(item -> item.productId().equals(productId))
+                    .mapToInt(CartItem::quantity).findFirst().orElse(0);
+        }
+    }
+
+    public record CheckoutOrder(UUID orderId, UUID shopId, String status, @Nullable String cancelReason,
+            BigDecimal total) {
+    }
+
+    public record CheckoutResult(UUID checkoutId, List<CheckoutOrder> orders) {
+    }
+
+    public record OrderSummary(UUID id, UUID checkoutId, UUID shopId, String status, @Nullable String cancelReason,
+            BigDecimal total, Instant createdAt) {
+    }
+
+    public record OrderLine(UUID productId, String productName, BigDecimal unitPrice, int quantity,
+            BigDecimal lineTotal) {
+    }
+
+    public record OrderDetail(UUID id, UUID checkoutId, UUID shopId, String status, @Nullable String cancelReason,
+            BigDecimal total, Instant createdAt, Instant updatedAt, List<OrderLine> lines) {
+    }
+
+    public record CreateShop(String name, String slug) {
+    }
+
+    public record RenameShop(String name) {
+    }
+
+    public record CreateProduct(UUID shopId, String name, @Nullable String description, BigDecimal price) {
+    }
+
+    public record UpdateProduct(String name, @Nullable String description, BigDecimal price) {
+    }
+
+    public record SetStock(int available) {
+    }
+
+    public record SetQuantity(int quantity) {
+    }
+}

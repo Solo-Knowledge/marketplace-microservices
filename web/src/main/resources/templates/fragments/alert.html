@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- A message shown in #alerts. Set "error" in the model for an error style. -->
+<article th:fragment="alert" role="alert"
+         th:style="${error} ? 'border-left: 4px solid var(--pico-del-color)' : 'border-left: 4px solid var(--pico-ins-color)'">
+    <span th:text="${message}">Thông báo</span>
+</article>
+
+<!-- Nothing to swap in (the response carries an HX-Redirect instead). -->
+<th:block th:fragment="empty"></th:block>
+</body>
+</html>

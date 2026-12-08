@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout('Sản phẩm', ~{::#page})}">
+<body>
+<div id="page">
+    <h1>Sản phẩm</h1>
+
+    <form method="get" th:action="@{/products}" role="group">
+        <select name="shopId" aria-label="Lọc theo shop">
+            <option value="">Tất cả shop</option>
+            <option th:each="s : ${shops}" th:value="${s.id}" th:text="${s.name}"
+                    th:selected="${s.id == shopId}">Shop</option>
+        </select>
+        <button type="submit">Lọc</button>
+    </form>
+
+    <p th:if="${products.content.isEmpty()}" class="muted">Chưa có sản phẩm nào.</p>
+
+    <table th:unless="${products.content.isEmpty()}">
+        <thead>
+        <tr><th>Sản phẩm</th><th>Shop</th><th>Giá</th><th></th></tr>
+        </thead>
+        <tbody>
+        <tr th:each="p : ${products.content}">
+            <td><a th:href="@{/products/{id}(id=${p.id})}" th:text="${p.name}">Tên</a></td>
+            <td th:text="${shopNames.getOrDefault(p.shopId, p.shopId)}">Shop</td>
+            <td th:text="${#numbers.formatDecimal(p.price, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+            <td>
+                <form th:attr="hx-post=@{/cart/items/{id}(id=${p.id})}" hx-target="#alerts" hx-swap="innerHTML">
+                    <input type="hidden" name="quantity" value="1">
+                    <button type="submit" class="outline">Thêm vào giỏ</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${products}, ${pageLink})}"></nav>
+</div>
+</body>
+</html>

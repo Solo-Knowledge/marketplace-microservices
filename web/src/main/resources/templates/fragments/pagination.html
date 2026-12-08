@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Previous / next links for an API page. "link" is the URL up to "page=", from PageLinks.prefix.
+-->
+<nav th:fragment="pagination(p, link)" th:if="${p.totalPages > 1}" aria-label="Phân trang">
+    <ul>
+        <li th:if="${p.hasPrevious()}"><a th:href="@{|${link}page=${p.page - 1}|}">← Trang trước</a></li>
+        <li><span th:text="|Trang ${p.page + 1} / ${p.totalPages}|">Trang 1 / 1</span></li>
+        <li th:if="${p.hasNext()}"><a th:href="@{|${link}page=${p.page + 1}|}">Trang sau →</a></li>
+    </ul>
+</nav>
+</body>
+</html>

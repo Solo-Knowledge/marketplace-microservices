@@ -1,0 +1,50 @@
+package com.marketplace.web;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** JSON bodies shaped like the marketplace API's responses. */
+public final class ApiJson {
+
+    private ApiJson() {
+    }
+
+    public static String pageJson(String... items) {
+        return pageJson(0, 1, items);
+    }
+
+    public static String pageJson(int page, int totalPages, String... items) {
+        return """
+                {"content":[%s],"page":%d,"size":20,"totalElements":%d,"totalPages":%d}"""
+                .formatted(String.join(",", items), page, items.length, totalPages);
+    }
+
+    public static String shopJson(UUID id, String name) {
+        return """
+                {"id":"%s","name":"%s","slug":"%s","ownerId":"s1","createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}"""
+                .formatted(id, name, name.toLowerCase().replace(' ', '-'));
+    }
+
+    public static String productJson(UUID id, UUID shopId, String name, String price) {
+        return """
+                {"id":"%s","shopId":"%s","name":"%s","description":"Mô tả %s","price":%s,"createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}"""
+                .formatted(id, shopId, name, name, price);
+    }
+
+    public static String problemJson(int status, String detail) {
+        return """
+                {"type":"about:blank","title":"Error","status":%d,"detail":"%s"}""".formatted(status, detail);
+    }
+
+    /** A 400 with field errors, as the API reports failed validation; arguments are field, message pairs. */
+    public static String validationProblemJson(String... fieldAndMessage) {
+        List<String> errors = new ArrayList<>();
+        for (int i = 0; i + 1 < fieldAndMessage.length; i += 2) {
+            errors.add("{\"field\":\"%s\",\"message\":\"%s\"}".formatted(fieldAndMessage[i], fieldAndMessage[i + 1]));
+        }
+        return """
+                {"type":"about:blank","title":"Bad Request","status":400,"detail":"Invalid request content.","errors":[%s]}"""
+                .formatted(String.join(",", errors));
+    }
+}

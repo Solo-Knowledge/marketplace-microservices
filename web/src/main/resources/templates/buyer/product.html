@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(${product.name}, ~{::#page})}">
+<body>
+<div id="page">
+    <p><a th:href="@{/products}">← Tất cả sản phẩm</a></p>
+    <article>
+        <header>
+            <h1 th:text="${product.name}">Tên sản phẩm</h1>
+            <span class="muted" th:text="${shopName}">Shop</span>
+        </header>
+        <p th:text="${product.description}" th:if="${product.description}">Mô tả</p>
+        <p><strong th:text="${#numbers.formatDecimal(product.price, 1, 'COMMA', 2, 'POINT')}">0.00</strong></p>
+        <footer>
+            <form th:attr="hx-post=@{/cart/items/{id}(id=${product.id})}" hx-target="#alerts" hx-swap="innerHTML"
+                  role="group">
+                <input type="number" name="quantity" value="1" min="1" max="99" aria-label="Số lượng">
+                <button type="submit">Thêm vào giỏ</button>
+            </form>
+        </footer>
+    </article>
+</div>
+</body>
+</html>
