@@ -12,6 +12,7 @@ COPY pom.xml ./
 COPY common/pom.xml common/
 COPY monolith/pom.xml monolith/
 COPY payment-service/pom.xml payment-service/
+COPY inventory-service/pom.xml inventory-service/
 COPY web/pom.xml web/
 RUN ./mvnw -B -pl ${MODULE} -am dependency:go-offline
 
