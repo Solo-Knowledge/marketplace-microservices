@@ -2,6 +2,7 @@ package com.marketplace.common.web;
 
 import com.marketplace.common.error.ConflictException;
 import com.marketplace.common.error.NotFoundException;
+import com.marketplace.common.error.UnprocessableException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,6 +46,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     ProblemDetail handleConflict(ConflictException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(UnprocessableException.class)
+    ProblemDetail handleUnprocessable(UnprocessableException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
     // The row was updated or deleted between our read and our write.
