@@ -1,0 +1,61 @@
+package com.marketplace.catalog;
+
+import com.marketplace.catalog.ProductDtos.CreateProductRequest;
+import com.marketplace.catalog.ProductDtos.ProductResponse;
+import com.marketplace.catalog.ProductDtos.UpdateProductRequest;
+import com.marketplace.common.error.NotFoundException;
+import com.marketplace.common.web.PageResponse;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class ProductService {
+
+    private final ProductRepository productRepository;
+    private final ShopService shopService;
+
+    ProductService(ProductRepository productRepository, ShopService shopService) {
+        this.productRepository = productRepository;
+        this.shopService = shopService;
+    }
+
+    @Transactional
+    ProductResponse create(CreateProductRequest request) {
+        shopService.require(request.shopId());
+        Product product = new Product(request.shopId(), request.name(), request.description(), request.price());
+        return ProductResponse.from(productRepository.saveAndFlush(product));
+    }
+
+    ProductResponse get(UUID id) {
+        return ProductResponse.from(require(id));
+    }
+
+    PageResponse<ProductResponse> list(@Nullable UUID shopId, Pageable pageable) {
+        Page<Product> products = shopId == null
+                ? productRepository.findAll(pageable)
+                : productRepository.findByShopId(shopId, pageable);
+        return PageResponse.from(products.map(ProductResponse::from));
+    }
+
+    @Transactional
+    ProductResponse update(UUID id, UpdateProductRequest request) {
+        Product product = require(id);
+        product.update(request.name(), request.description(), request.price());
+        // Flush so @UpdateTimestamp is set before the response is built.
+        productRepository.flush();
+        return ProductResponse.from(product);
+    }
+
+    @Transactional
+    void delete(UUID id) {
+        productRepository.delete(require(id));
+    }
+
+    private Product require(UUID id) {
+        return productRepository.findById(id).orElseThrow(() -> new NotFoundException("Product", id));
+    }
+}

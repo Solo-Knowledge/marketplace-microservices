@@ -16,9 +16,11 @@ import org.springframework.transaction.annotation.Transactional;
 class ShopService {
 
     private final ShopRepository shopRepository;
+    private final ProductRepository productRepository;
 
-    ShopService(ShopRepository shopRepository) {
+    ShopService(ShopRepository shopRepository, ProductRepository productRepository) {
         this.shopRepository = shopRepository;
+        this.productRepository = productRepository;
     }
 
     // No "slug exists?" check first: two concurrent requests would both pass it.
@@ -50,7 +52,12 @@ class ShopService {
 
     @Transactional
     void delete(UUID id) {
-        shopRepository.delete(require(id));
+        Shop shop = require(id);
+        // The ON DELETE RESTRICT foreign key is the last line of defence.
+        if (productRepository.existsByShopId(id)) {
+            throw new ConflictException("Shop %s still has products; delete them first".formatted(id));
+        }
+        shopRepository.delete(shop);
     }
 
     Shop require(UUID id) {
