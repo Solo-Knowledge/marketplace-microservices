@@ -40,6 +40,20 @@ class StockItem {
         this.available = available;
     }
 
+    void reserve(int quantity) {
+        available -= quantity;
+        reserved += quantity;
+    }
+
+    void commit(int quantity) {
+        reserved -= quantity;
+    }
+
+    void release(int quantity) {
+        reserved -= quantity;
+        available += quantity;
+    }
+
     UUID getProductId() {
         return productId;
     }
