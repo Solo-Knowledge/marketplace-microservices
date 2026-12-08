@@ -31,6 +31,14 @@ public class ApiException extends RuntimeException {
         return fieldErrors;
     }
 
+    /**
+     * The API refused what the user entered (400 invalid, 409 conflict, 422 not possible now). Form
+     * pages show these next to the form; everything else goes to {@code ApiErrorAdvice}.
+     */
+    public boolean isRejectedInput() {
+        return status == 400 || status == 409 || status == 422;
+    }
+
     /** What to show the user: the detail, followed by each field error. */
     public String userMessage() {
         if (fieldErrors.isEmpty()) {

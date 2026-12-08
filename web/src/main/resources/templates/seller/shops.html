@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout('Shop của tôi', ~{::#page})}">
+<body>
+<div id="page">
+    <h1>Shop của tôi</h1>
+
+    <p th:if="${shops.content.isEmpty()}" class="muted">Bạn chưa có shop nào. Tạo shop đầu tiên ở dưới.</p>
+
+    <table th:unless="${shops.content.isEmpty()}">
+        <thead>
+        <tr><th>Tên shop</th><th>Slug</th><th></th><th></th></tr>
+        </thead>
+        <tbody>
+        <th:block th:each="shop : ${shops.content}">
+        <tr th:fragment="shop-row">
+            <td>
+                <form th:attr="hx-post=@{/seller/shops/{id}/name(id=${shop.id})}"
+                      hx-target="closest tr" hx-swap="outerHTML" role="group">
+                    <input name="name" th:value="${shop.name}" required maxlength="100" aria-label="Tên shop">
+                    <button type="submit" class="outline">Đổi tên</button>
+                </form>
+            </td>
+            <td><code th:text="${shop.slug}">slug</code></td>
+            <td>
+                <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm</a> ·
+                <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}">Đơn hàng</a>
+            </td>
+            <td>
+                <button type="button" class="secondary outline"
+                        th:attr="hx-delete=@{/seller/shops/{id}(id=${shop.id})},
+                                 hx-confirm=|Xoá shop ${shop.name}?|"
+                        hx-target="closest tr" hx-swap="outerHTML">Xoá</button>
+            </td>
+        </tr>
+        </th:block>
+        </tbody>
+    </table>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${shops}, ${pageLink})}"></nav>
+
+    <h2>Tạo shop mới</h2>
+    <article th:replace="~{fragments/form-error :: form-error(${formError})}"></article>
+    <form method="post" th:action="@{/seller/shops}">
+        <div class="grid">
+            <label>Tên shop
+                <input name="name" th:value="${name}" required maxlength="100">
+            </label>
+            <label>Slug (dùng trong địa chỉ, không đổi được sau này)
+                <input name="slug" th:value="${slug}" required minlength="3" maxlength="50"
+                       pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="vi-du-shop">
+            </label>
+        </div>
+        <button type="submit">Tạo shop</button>
+    </form>
+</div>
+</body>
+</html>

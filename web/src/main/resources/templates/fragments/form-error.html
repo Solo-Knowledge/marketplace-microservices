@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Why the API refused a form: its detail, then one line per invalid field. -->
+<article th:fragment="form-error(error)" th:if="${error}" role="alert"
+         style="border-left: 4px solid var(--pico-del-color)">
+    <p th:text="${error.detail}">Không hợp lệ</p>
+    <ul th:unless="${error.fieldErrors.isEmpty()}">
+        <li th:each="fieldError : ${error.fieldErrors}" th:text="${fieldError}">field: message</li>
+    </ul>
+</article>
+</body>
+</html>
