@@ -1,4 +1,4 @@
-# Helpers shared by smoke.sh and seed-demo.sh. Source it after setting BASE_URL and KEYCLOAK_URL.
+# Helpers shared by the scripts in this folder. Source it after setting BASE_URL and KEYCLOAK_URL.
 # Needs curl and jq.
 
 BODY="$(mktemp)"
@@ -55,5 +55,33 @@ wait_healthy() {
     until curl -fsS --max-time 5 "$url/actuator/health" 2>/dev/null | jq -e '.status == "UP"' >/dev/null 2>&1; do
         ((SECONDS < deadline)) || fail "$url health is not UP after ${timeout}s"
         sleep 2
+    done
+}
+
+# Chaos mode: the monolith and the gateway reach inventory and payment through Toxiproxy.
+# Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
+TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:8474}"
+chaos_up() {
+    INVENTORY_URL=http://toxiproxy:18082 PAYMENT_URL=http://toxiproxy:18083 \
+        GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
+}
+
+# toxic_latency PROXY MILLIS STREAM...: one latency toxic per stream (upstream, downstream)
+toxic_latency() {
+    local proxy=$1 millis=$2 stream
+    shift 2
+    for stream in "$@"; do
+        curl -fsS --max-time 5 -o /dev/null -X POST "$TOXIPROXY_URL/proxies/$proxy/toxics" \
+            -H 'Content-Type: application/json' \
+            -d "{\"name\":\"latency_$stream\",\"type\":\"latency\",\"stream\":\"$stream\",\"attributes\":{\"latency\":$millis}}" ||
+            fail "could not add latency to $proxy ($stream)"
+    done
+}
+
+# toxic_clear PROXY: removes every toxic from the proxy
+toxic_clear() {
+    local name
+    for name in $(curl -fsS --max-time 5 "$TOXIPROXY_URL/proxies/$1/toxics" | jq -r '.[].name'); do
+        curl -fsS --max-time 5 -o /dev/null -X DELETE "$TOXIPROXY_URL/proxies/$1/toxics/$name"
     done
 }
