@@ -1,0 +1,73 @@
+### Demo requests for the Catalog API (VS Code REST Client syntax).
+### Run them from top to bottom against a running stack: docker compose up --build
+
+@baseUrl = http://localhost:8080
+
+### Create a shop (201)
+# @name createShop
+POST {{baseUrl}}/api/shops
+Content-Type: application/json
+
+{ "name": "Demo Shop", "slug": "demo-{{$timestamp}}" }
+
+###
+@shopId = {{createShop.response.body.$.id}}
+@slug = {{createShop.response.body.$.slug}}
+
+### Duplicate slug (409)
+POST {{baseUrl}}/api/shops
+Content-Type: application/json
+
+{ "name": "Copycat", "slug": "{{slug}}" }
+
+### List shops (200, paged)
+GET {{baseUrl}}/api/shops?page=0&size=10&sort=name,asc
+
+### Unknown sort property (400)
+GET {{baseUrl}}/api/shops?sort=foo
+
+### Get a shop (200)
+GET {{baseUrl}}/api/shops/{{shopId}}
+
+### Rename a shop (200)
+PUT {{baseUrl}}/api/shops/{{shopId}}
+Content-Type: application/json
+
+{ "name": "Renamed Demo Shop" }
+
+### Create a product (201)
+# @name createProduct
+POST {{baseUrl}}/api/products
+Content-Type: application/json
+
+{ "shopId": "{{shopId}}", "name": "Keyboard", "description": "Mechanical", "price": 19.99 }
+
+###
+@productId = {{createProduct.response.body.$.id}}
+
+### Price must be positive (400 with field errors)
+POST {{baseUrl}}/api/products
+Content-Type: application/json
+
+{ "shopId": "{{shopId}}", "name": "Free thing", "price": 0 }
+
+### List products of a shop (200)
+GET {{baseUrl}}/api/products?shopId={{shopId}}&sort=price,desc
+
+### Get a product (200)
+GET {{baseUrl}}/api/products/{{productId}}
+
+### Update a product (200)
+PUT {{baseUrl}}/api/products/{{productId}}
+Content-Type: application/json
+
+{ "name": "Keyboard v2", "description": "Hot-swappable", "price": 24.50 }
+
+### Delete a shop that still has products (409)
+DELETE {{baseUrl}}/api/shops/{{shopId}}
+
+### Delete the product (204)
+DELETE {{baseUrl}}/api/products/{{productId}}
+
+### Delete the now-empty shop (204)
+DELETE {{baseUrl}}/api/shops/{{shopId}}
