@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(|Sản phẩm · ${shop.name}|, ~{::#page})}">
+<body>
+<div id="page">
+    <p><a th:href="@{/seller/shops}">← Shop của tôi</a> ·
+        <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}">Đơn hàng của shop</a></p>
+    <h1 th:text="|Sản phẩm của ${shop.name}|">Sản phẩm</h1>
+
+    <p th:if="${rows.isEmpty()}" class="muted">Shop chưa có sản phẩm nào.</p>
+
+    <table th:unless="${rows.isEmpty()}">
+        <thead>
+        <tr><th>Tên, mô tả, giá</th><th>Tồn kho</th><th></th></tr>
+        </thead>
+        <tbody>
+        <th:block th:each="r : ${rows}" th:with="product=${r.product}, stock=${r.stock}">
+        <tr th:fragment="product-row">
+            <td>
+                <form th:attr="hx-post=@{/seller/products/{id}(id=${product.id})}"
+                      hx-target="closest tr" hx-swap="outerHTML">
+                    <input name="name" th:value="${product.name}" required maxlength="200" aria-label="Tên">
+                    <input name="description" th:value="${product.description}" maxlength="2000"
+                           placeholder="Mô tả" aria-label="Mô tả">
+                    <div role="group">
+                        <input name="price" type="number" step="0.01" min="0.01" required aria-label="Giá"
+                               th:value="${product.price}">
+                        <button type="submit" class="outline">Lưu</button>
+                    </div>
+                </form>
+            </td>
+            <th:block th:with="productId=${product.id}">
+            <td th:fragment="stock-cell" th:id="|stock-${productId}|">
+                <form th:if="${stock}" th:attr="hx-post=@{/seller/products/{id}/stock(id=${productId})}"
+                      th:hx-target="|#stock-${productId}|" hx-swap="outerHTML" role="group">
+                    <input name="available" type="number" min="0" max="1000000" required aria-label="Tồn kho"
+                           th:value="${stock.available}">
+                    <button type="submit" class="outline">Đặt</button>
+                </form>
+                <em th:unless="${stock}" class="muted">Đang khởi tạo</em>
+            </td>
+            </th:block>
+            <td>
+                <button type="button" class="secondary outline"
+                        th:attr="hx-delete=@{/seller/products/{id}(id=${product.id})},
+                                 hx-confirm=|Xoá sản phẩm ${product.name}?|"
+                        hx-target="closest tr" hx-swap="outerHTML">Xoá</button>
+            </td>
+        </tr>
+        </th:block>
+        </tbody>
+    </table>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${products}, ${pageLink})}"></nav>
+
+    <h2>Thêm sản phẩm</h2>
+    <article th:replace="~{fragments/form-error :: form-error(${formError})}"></article>
+    <form method="post" th:action="@{/seller/shops/{id}/products(id=${shop.id})}">
+        <div class="grid">
+            <label>Tên
+                <input name="name" th:value="${form.name}" required maxlength="200">
+            </label>
+            <label>Giá
+                <input name="price" type="number" step="0.01" th:value="${form.price}" required>
+            </label>
+        </div>
+        <label>Mô tả
+            <textarea name="description" maxlength="2000" th:text="${form.description}"></textarea>
+        </label>
+        <button type="submit">Thêm sản phẩm</button>
+    </form>
+</div>
+</body>
+</html>
