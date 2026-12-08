@@ -9,11 +9,13 @@ WORKDIR /workspace
 COPY mvnw ./
 COPY .mvn .mvn
 COPY pom.xml ./
+COPY common/pom.xml common/
 COPY monolith/pom.xml monolith/
 COPY web/pom.xml web/
 RUN ./mvnw -B -pl ${MODULE} -am dependency:go-offline
 
 # Tests run in CI; Testcontainers cannot start containers inside `docker build`.
+COPY common/src common/src
 COPY ${MODULE}/src ${MODULE}/src
 RUN ./mvnw -B -pl ${MODULE} -am package -DskipTests && cp ${MODULE}/target/${MODULE}-*.jar app.jar
 
