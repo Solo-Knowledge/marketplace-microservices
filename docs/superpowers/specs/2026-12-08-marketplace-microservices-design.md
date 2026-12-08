@@ -74,7 +74,7 @@ Một sàn thương mại điện tử **nhiều người bán**:
 > Các lựa chọn trong mục này là **đề xuất của người viết thiết kế**, không phải do người làm dự án quyết định; có thể thay đổi.
 
 ### 6.1 Ngôn ngữ và framework
-- **Java 25 (LTS)** — dùng record, sealed interface, pattern matching, virtual threads.
+- **Java 25 (LTS)** — dùng record, sealed interface, pattern matching. Virtual threads chưa bật mặc định: giai đoạn 3 đo K5 với thread thường trước (có thêm một phép đo với virtual threads), giai đoạn 5 mới bật làm mặc định và đo dưới tải.
 - **Spring Boot 4.1.x**, **Spring Cloud 2025.1.x (≥ 2025.1.2)** — theo bảng tương thích của Spring Cloud, 2025.1.x hỗ trợ Boot 4.1 từ bản 2025.1.2. Phải xác minh lại trên start.spring.io khi khởi tạo; nếu không khớp thì lùi về Boot 4.0.x.
 - **Maven**, repo dạng **monorepo multi-module** (một repo chứa tất cả service + module dùng chung tối thiểu). Lý do: Maven phổ biến trong hệ sinh thái Spring; monorepo dễ đọc cho người xem portfolio.
 - **Spring Modulith** cho giai đoạn monolith — kiểm tra ranh giới module bằng test, và có cơ chế event nội bộ giống với event phân tán sau này.
