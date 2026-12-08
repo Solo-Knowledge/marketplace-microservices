@@ -59,7 +59,7 @@ class SellerProductPageTests {
     }
 
     @Test
-    void sellerProducts_whenStockNotCreatedYet_showsPending() {
+    void productWithoutStock_showsNotSetWithStockForm() {
         expectMyShops();
         expectProducts();
         expectStock(P1, 5);
@@ -70,7 +70,9 @@ class SellerProductPageTests {
         var result = mvc.get().uri("/seller/shops/{id}/products", SHOP_A).with(seller("s1")).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Ấm trà", "value=\"5\"", "Chén", "Đang khởi tạo");
+        // A stock row only exists once the seller sets it for the first time.
+        assertThat(result).bodyText().contains("Ấm trà", "value=\"5\"", "Chén", "Chưa đặt tồn kho",
+                "hx-post=\"/seller/products/" + P2 + "/stock\"").doesNotContain("Đang khởi tạo");
         api.verify();
     }
 
