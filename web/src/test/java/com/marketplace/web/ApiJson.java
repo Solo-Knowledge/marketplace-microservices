@@ -32,6 +32,27 @@ public final class ApiJson {
                 .formatted(id, shopId, name, name, price);
     }
 
+    public static String orderSummaryJson(UUID id, UUID shopId, String status, String cancelReason, String total) {
+        return """
+                {"id":"%s","checkoutId":"%s","shopId":"%s","status":"%s","cancelReason":%s,"total":%s,"createdAt":"2026-12-02T09:30:00Z"}"""
+                .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total);
+    }
+
+    /** An order with one line: 2 × "Ấm trà" at half the total. */
+    public static String orderDetailJson(UUID id, UUID shopId, String status, String cancelReason, String total) {
+        var half = new java.math.BigDecimal(total).divide(java.math.BigDecimal.TWO);
+        return """
+                {"id":"%s","checkoutId":"%s","shopId":"%s","status":"%s","cancelReason":%s,"total":%s,
+                 "createdAt":"2026-12-02T09:30:00Z","updatedAt":"2026-12-02T09:30:01Z",
+                 "lines":[{"productId":"%s","productName":"Ấm trà","unitPrice":%s,"quantity":2,"lineTotal":%s}]}"""
+                .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total, UUID.randomUUID(),
+                        half, total);
+    }
+
+    private static String quoted(String value) {
+        return value == null ? "null" : "\"" + value + "\"";
+    }
+
     public static String problemJson(int status, String detail) {
         return """
                 {"type":"about:blank","title":"Error","status":%d,"detail":"%s"}""".formatted(status, detail);

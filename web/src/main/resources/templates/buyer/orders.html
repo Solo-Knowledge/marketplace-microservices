@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout('Đơn hàng', ~{::#page})}">
+<body>
+<div id="page">
+    <h1>Đơn hàng của tôi</h1>
+
+    <p th:if="${orders.content.isEmpty()}" class="muted">Bạn chưa có đơn hàng nào.</p>
+
+    <table th:unless="${orders.content.isEmpty()}">
+        <thead>
+        <tr><th>Ngày đặt</th><th>Shop</th><th>Tổng tiền</th><th>Trạng thái</th><th></th></tr>
+        </thead>
+        <tbody>
+        <tr th:each="o : ${orders.content}">
+            <td th:text="${@labels.time(o.createdAt)}">01/12/2026 10:00</td>
+            <td th:text="${shopNames.getOrDefault(o.shopId, o.shopId)}">Shop</td>
+            <td th:text="${#numbers.formatDecimal(o.total, 1, 'COMMA', 2, 'POINT')}">0.00</td>
+            <td>
+                <span th:text="${@labels.status(o.status)}">Trạng thái</span>
+                <small class="muted" th:if="${o.cancelReason}" th:text="|· ${@labels.cancelReason(o.cancelReason)}|">· Lý do</small>
+            </td>
+            <td><a th:href="@{/orders/{id}(id=${o.id})}">Chi tiết</a></td>
+        </tr>
+        </tbody>
+    </table>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${orders}, ${pageLink})}"></nav>
+</div>
+</body>
+</html>

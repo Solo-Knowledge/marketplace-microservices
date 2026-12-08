@@ -1,5 +1,8 @@
 package com.marketplace.web.api;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -10,6 +13,9 @@ import org.springframework.stereotype.Component;
  */
 @Component("labels")
 public class OrderLabels {
+
+    private static final DateTimeFormatter TIME =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private static final Map<String, String> STATUSES = Map.of(
             "PENDING", "Đang xử lý",
@@ -29,6 +35,11 @@ public class OrderLabels {
 
     public @Nullable String cancelReason(@Nullable String reason) {
         return reason == null ? null : CANCEL_REASONS.getOrDefault(reason, reason);
+    }
+
+    /** A timestamp in Vietnam time, e.g. {@code 02/12/2026 16:30}. */
+    public String time(Instant instant) {
+        return TIME.format(instant);
     }
 
     /** Statuses that will still change on their own; pages poll while an order is in one. */

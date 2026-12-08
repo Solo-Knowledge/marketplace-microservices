@@ -1,0 +1,47 @@
+package com.marketplace.web.buyer;
+
+import com.marketplace.web.PageLinks;
+import com.marketplace.web.api.ApiDtos.OrderDetail;
+import com.marketplace.web.api.MarketplaceApi;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+
+/** The buyer's orders. The API only returns the caller's own orders (404 for anyone else's). */
+@Controller
+class OrderPageController {
+
+    private final MarketplaceApi api;
+
+    OrderPageController(MarketplaceApi api) {
+        this.api = api;
+    }
+
+    @GetMapping("/orders")
+    String orders(@RequestParam(defaultValue = "0") int page, Model model) {
+        model.addAttribute("orders", api.listMyOrders(Math.max(page, 0), ProductPageController.PAGE_SIZE));
+        model.addAttribute("shopNames", ProductPageController.shopNames(api));
+        model.addAttribute("pageLink", PageLinks.prefix("/orders", Map.of()));
+        return "buyer/orders";
+    }
+
+    @GetMapping("/orders/{id}")
+    String order(@PathVariable UUID id, Model model) {
+        OrderDetail order = api.getOrder(id);
+        model.addAttribute("order", order);
+        model.addAttribute("shopName",
+                ProductPageController.shopNames(api).getOrDefault(order.shopId(), order.shopId().toString()));
+        return "buyer/order";
+    }
+
+    /** The status badge alone, polled by the order page while the order is still in progress. */
+    @GetMapping("/orders/{id}/status")
+    String status(@PathVariable UUID id, Model model) {
+        model.addAttribute("order", api.getOrder(id));
+        return "buyer/order :: status-badge";
+    }
+}
