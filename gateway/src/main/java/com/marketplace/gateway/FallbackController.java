@@ -1,0 +1,22 @@
+package com.marketplace.gateway;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Where the inventory route's circuit breaker sends callers when it will not, or cannot, forward. */
+@RestController
+class FallbackController {
+
+    @RequestMapping("/fallback/inventory")
+    ResponseEntity<ProblemDetail> inventory() {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Inventory is not responding, try again later");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
+    }
+}
