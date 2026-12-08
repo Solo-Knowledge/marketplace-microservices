@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: marketplace
+      POSTGRES_USER: marketplace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
+    ports:
+      - "5432:5432" # for running the app from the IDE or ./mvnw spring-boot:run
+    volumes:
+      # PostgreSQL 18 images expect the mount here, not at .../data
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/marketplace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
+    mem_limit: 512m
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
