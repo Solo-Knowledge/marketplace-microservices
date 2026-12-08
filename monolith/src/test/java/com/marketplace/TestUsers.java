@@ -19,6 +19,11 @@ public final class TestUsers {
         return user(sub, "ROLE_SELLER");
     }
 
+    /** Another service calling with its own client-credentials token. */
+    public static RequestPostProcessor service() {
+        return user("service-account", "ROLE_SERVICE");
+    }
+
     private static RequestPostProcessor user(String sub, String role) {
         return jwt().jwt(token -> token.subject(sub)).authorities(new SimpleGrantedAuthority(role));
     }
