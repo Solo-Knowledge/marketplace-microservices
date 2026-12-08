@@ -147,6 +147,31 @@ class ReservationServiceTests {
         assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(ConflictException.class));
     }
 
+    // Java compares UUIDs as signed numbers, PostgreSQL as unsigned bytes: these two sort differently in
+    // each, so reserve and release must agree on one order themselves, not each take their own.
+    @Test
+    void concurrentReserveAndRelease_ofProductsTheDatabaseSortsDifferently_neverDeadlock() {
+        var low = new UUID(0x0000000000000001L, 1);
+        var high = new UUID(0x8000000000000000L, 1);
+        stock(low, 1000);
+        stock(high, 1000);
+        var both = List.of(new ReservationLine(low, 1), new ReservationLine(high, 1));
+        var failures = new ArrayList<Throwable>();
+
+        for (int round = 0; round < 50; round++) {
+            var reserved = UUID.randomUUID();
+            inventory.reserve(reserved, both);
+            failures.addAll(runConcurrently(List.of(
+                    () -> {
+                        inventory.release(reserved);
+                        return null;
+                    },
+                    () -> reserveList(UUID.randomUUID(), both))));
+        }
+
+        assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(ConflictException.class));
+    }
+
     private Void reserveList(UUID order, List<ReservationLine> lines) {
         inventory.reserve(order, lines);
         return null;

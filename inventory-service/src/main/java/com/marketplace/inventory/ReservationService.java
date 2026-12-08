@@ -5,6 +5,7 @@ import com.marketplace.common.error.NotFoundException;
 import com.marketplace.inventory.ReservationResult.Insufficient;
 import com.marketplace.inventory.ReservationResult.Reserved;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,8 +111,13 @@ class ReservationService {
         }
     }
 
+    // Sorted here, not by the database: PostgreSQL orders UUIDs differently from UUID.compareTo, and
+    // reserve writes its rows in UUID.compareTo order. Two orders would let a reserve and a release
+    // over the same products deadlock.
     private List<Reservation> openReservations(UUID orderId) {
-        return reservations.findByOrderIdAndStatusOrderByProductId(orderId, Reservation.Status.RESERVED);
+        return reservations.findByOrderIdAndStatus(orderId, Reservation.Status.RESERVED).stream()
+                .sorted(Comparator.comparing(Reservation::getProductId))
+                .toList();
     }
 
     // Commit and release must not fail on a race: the order is already paid or already cancelled.
