@@ -68,6 +68,7 @@
         <module>common</module>
         <module>monolith</module>
         <module>payment-service</module>
+        <module>inventory-service</module>
         <module>web</module>
     </modules>
 </project>
