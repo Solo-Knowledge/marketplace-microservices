@@ -1,14 +1,11 @@
-# Thiết kế: Sàn TMĐT nhiều người bán — dự án học microservice & hệ phân tán bằng Java
+# Thiết kế: Sàn TMĐT nhiều người bán — dự án portfolio microservice & hệ phân tán bằng Java
 
 - Ngày: 2026-12-08
 - Trạng thái: chờ duyệt
 
 ## 1. Mục đích và lý do
 
-Người làm dự án có kinh nghiệm backend với ASP.NET/.NET và Python, **chưa biết Java/Spring**. Dự án phục vụ hai mục đích:
-
-1. **Tự học**: học Java, Spring Boot, kiến trúc microservice và hệ phân tán, vừa học vừa làm.
-2. **Portfolio**: có một repo công khai thể hiện năng lực thiết kế hệ phân tán, đọc là hiểu, chạy được, có số liệu chứng minh.
+Dự án phục vụ một mục đích, **portfolio**: có một repo công khai thể hiện năng lực thiết kế hệ phân tán, đọc là hiểu, chạy được, có số liệu chứng minh.
 
 Thời gian: khoảng 4–5 giờ/ngày (~30 giờ/tuần). Lộ trình đầy đủ 8 giai đoạn, ước tính 5–6 tháng.
 
@@ -36,26 +33,25 @@ Một sàn thương mại điện tử **nhiều người bán**:
 ## 3. Mục tiêu, phi mục tiêu, phản mục tiêu
 
 **Mục tiêu**
-- Học Java hiện đại và hệ sinh thái Spring đủ để làm backend thực tế.
-- Trải nghiệm trực tiếp các pattern: Saga, Transactional Outbox, idempotent consumer, circuit breaker, CQRS, database-per-service, API Gateway, distributed tracing.
+- Thể hiện bằng code chạy được các pattern: Saga, Transactional Outbox, idempotent consumer, circuit breaker, CQRS, database-per-service, API Gateway, distributed tracing.
 - Mỗi giai đoạn kết thúc ở trạng thái **chạy được, có test, có tài liệu** — dừng ở đâu cũng có giá trị portfolio.
 - Có số liệu đo (load test, trace, dashboard) cho các kịch bản K1–K6.
 
 **Phi mục tiêu** (không làm, có thể thêm sau)
 - Đánh giá/bình luận, khuyến mãi phức tạp, tìm kiếm nâng cao, chat, gợi ý sản phẩm.
 - Tích hợp cổng thanh toán hay đơn vị vận chuyển thật (dùng giả lập).
-- Frontend đầy đủ (xem mục 6.9).
+- Frontend đầy đủ (xem mục 6.8).
 - Triển khai production trên cloud trả phí.
 
 **Phản mục tiêu** (nếu xảy ra thì dự án thất bại dù code vẫn chạy)
 - Dùng pattern mà không giải thích được vì sao cần — "microservice vì là microservice".
 - Repo chỉ chạy được trên máy tác giả (phải `docker compose up` / một lệnh là chạy).
-- Sao chép template/tutorial nguyên khối mà không hiểu.
-- Hạ tầng phình to đến mức mất phần lớn thời gian vận hành thay vì học.
+- Sao chép template/tutorial nguyên khối, không có quyết định thiết kế của riêng dự án.
+- Hạ tầng phình to đến mức mất phần lớn thời gian vận hành thay vì xây các kịch bản K1–K6.
 
 ## 4. Ràng buộc
 
-- Người học chưa biết Java/Spring → mỗi giai đoạn chỉ đưa vào **một nhóm khái niệm mới chính**.
+- Mỗi giai đoạn chỉ đưa vào **một nhóm công nghệ chính** để phạm vi đủ nhỏ, luôn kết thúc ở trạng thái chạy được.
 - Chạy trên máy cá nhân (WSL2, ~15 GB RAM, 16 nhân) → toàn bộ hạ tầng chạy bằng Docker Compose, giai đoạn 8 dùng Kubernetes cục bộ (k3d). *(Quyết định của người viết)* Để vừa RAM:
   - **Một container PostgreSQL**, mỗi service một **database + user riêng**, không service nào được đọc database của service khác. Vẫn giữ đúng nguyên tắc database-per-service về mặt logic; ghi thành ADR.
   - Dùng **Compose profiles** (`core`, `observability`, `chaos`) để không phải bật mọi thứ cùng lúc; `docker compose --profile all up` vẫn chạy được toàn bộ.
@@ -67,11 +63,11 @@ Một sàn thương mại điện tử **nhiều người bán**:
 
 | Hướng | Mô tả | Đánh đổi |
 |-------|-------|----------|
-| **1. Modular monolith → tách dần** *(đã chọn)* | Một app Spring Boot chia module rõ ràng, sau đó tách từng module thành service | Học Spring trong môi trường đơn giản; mỗi vấn đề phân tán xuất hiện có lý do; câu chuyện portfolio mạnh. Đổi lại: đến giai đoạn 3 mới có microservice, phải viết lại một phần khi tách |
-| 2. Microservice ngay từ đầu | Dựng toàn bộ Spring Cloud, Kafka, 6–7 service từ tuần 1 | Nhanh có kiến trúc "trông đầy đủ" nhưng học quá nhiều thứ cùng lúc, khó debug, dùng pattern trước khi hiểu |
-| 3. Bắt đầu 2 service rồi mở rộng | Order + Inventory gọi REST, mỗi giai đoạn thêm một service | Gặp vấn đề phân tán sớm hơn, nhưng gánh chi phí vận hành khi chưa vững Spring và không có điểm so sánh với monolith |
+| **1. Modular monolith → tách dần** *(đã chọn)* | Một app Spring Boot chia module rõ ràng, sau đó tách từng module thành service | Bắt đầu trong môi trường đơn giản; mỗi vấn đề phân tán xuất hiện có lý do; câu chuyện portfolio mạnh. Đổi lại: đến giai đoạn 3 mới có microservice, phải viết lại một phần khi tách |
+| 2. Microservice ngay từ đầu | Dựng toàn bộ Spring Cloud, Kafka, 6–7 service từ tuần 1 | Nhanh có kiến trúc "trông đầy đủ" nhưng đưa vào quá nhiều thứ cùng lúc, khó debug, dùng pattern trước khi có lý do |
+| 3. Bắt đầu 2 service rồi mở rộng | Order + Inventory gọi REST, mỗi giai đoạn thêm một service | Gặp vấn đề phân tán sớm hơn, nhưng gánh chi phí vận hành từ sớm và không có điểm so sánh với monolith |
 
-**Lựa chọn: Hướng 1**, do người làm dự án chọn. Lý do: giảm tải nhận thức cho người mới với Java, và tạo câu chuyện tiến hoá có số liệu cho portfolio.
+**Lựa chọn: Hướng 1**, do người làm dự án chọn. Lý do: tạo câu chuyện tiến hoá có số liệu cho portfolio.
 
 ## 6. Kiến trúc và công nghệ
 
@@ -80,7 +76,7 @@ Một sàn thương mại điện tử **nhiều người bán**:
 ### 6.1 Ngôn ngữ và framework
 - **Java 25 (LTS)** — dùng record, sealed interface, pattern matching, virtual threads.
 - **Spring Boot 4.1.x**, **Spring Cloud 2025.1.x (≥ 2025.1.2)** — theo bảng tương thích của Spring Cloud, 2025.1.x hỗ trợ Boot 4.1 từ bản 2025.1.2. Phải xác minh lại trên start.spring.io khi khởi tạo; nếu không khớp thì lùi về Boot 4.0.x.
-- **Maven**, repo dạng **monorepo multi-module** (một repo chứa tất cả service + module dùng chung tối thiểu). Lý do: Maven phổ biến nhất trong tài liệu học Spring; monorepo dễ đọc cho người xem portfolio.
+- **Maven**, repo dạng **monorepo multi-module** (một repo chứa tất cả service + module dùng chung tối thiểu). Lý do: Maven phổ biến trong hệ sinh thái Spring; monorepo dễ đọc cho người xem portfolio.
 - **Spring Modulith** cho giai đoạn monolith — kiểm tra ranh giới module bằng test, và có cơ chế event nội bộ giống với event phân tán sau này.
 
 ### 6.2 Các bounded context / service đích
@@ -153,53 +149,50 @@ Micrometer + **OpenTelemetry** → stack Grafana (Prometheus/Tempo/Loki, có th�
 - `docs/journal/` hoặc mục "Tiến hoá" trong README: mỗi giai đoạn một bài ngắn — vấn đề gặp phải, cách giải, số liệu trước/sau.
 - Sơ đồ C4 (context, container) cập nhật theo từng giai đoạn.
 
-### 6.8 Ghi chú học Java cho người từ .NET
-Tài liệu nội bộ `docs/learning/dotnet-to-java.md` ghi lại các ánh xạ khái niệm (DI, EF ↔ JPA, LINQ ↔ Stream, async/await ↔ virtual threads, checked exception…) khi gặp — vừa là tài liệu học, vừa là nội dung portfolio.
-
-### 6.9 Giao diện demo
+### 6.8 Giao diện demo
 Không làm frontend đầy đủ. "Bộ demo" gồm: Swagger/OpenAPI qua Gateway, collection HTTP (Bruno hoặc file `.http`), script kịch bản K1–K6, dashboard Grafana. Có thể thêm một trang web demo tối giản ở cuối nếu còn thời gian — quyết định sau.
 
 ## 7. Lộ trình 8 giai đoạn
 
-Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **học gì**, **xây gì**, **tiêu chí hoàn thành**.
+Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **công nghệ**, **xây gì**, **tiêu chí hoàn thành**.
 
-### Giai đoạn 1 — Nền tảng Java & Spring Boot (2–3 tuần)
-- **Học:** cú pháp Java hiện đại, Maven, Spring Boot cơ bản (DI, auto-configuration, profile), Spring Web, Spring Data JPA, Flyway, Bean Validation, xử lý lỗi (ProblemDetail), test với JUnit + Testcontainers.
+### Giai đoạn 1 — Nền tảng dự án & module Catalog (2–3 tuần)
+- **Công nghệ:** Maven, Spring Boot, Spring Web, Spring Data JPA, Flyway, Bean Validation, xử lý lỗi (ProblemDetail), test với JUnit + Testcontainers.
 - **Xây:** module **Catalog** (shop, sản phẩm) — CRUD, phân trang, validation; Docker Compose với PostgreSQL; GitHub Actions chạy test.
-- **Hoàn thành khi:** `docker compose up` chạy app + DB; API Catalog có test tích hợp với Postgres thật; CI xanh; có `dotnet-to-java.md` bản đầu.
+- **Hoàn thành khi:** `docker compose up` chạy app + DB; API Catalog có test tích hợp với Postgres thật; CI xanh.
 
 ### Giai đoạn 2 — Modular monolith hoàn chỉnh (3 tuần)
-- **Học:** Spring Modulith, domain event nội bộ, transaction trong JPA, optimistic locking, Spring Security + OAuth2 Resource Server với Keycloak.
+- **Công nghệ:** Spring Modulith, domain event nội bộ, transaction trong JPA, optimistic locking, Spring Security + OAuth2 Resource Server với Keycloak.
 - **Xây:** thêm module Cart, Order (checkout tạo một đơn cho mỗi shop), Inventory (giữ hàng), Payment (giả lập); luồng checkout end-to-end trong **một DB** (mỗi đơn một transaction); phân quyền người mua/người bán.
 - **Hoàn thành khi:** checkout chạy end-to-end; test Modulith xác nhận ranh giới module; đo baseline (độ trễ checkout, throughput) bằng k6 làm mốc so sánh; ADR-001 "Vì sao bắt đầu bằng modular monolith".
 
 ### Giai đoạn 3 — Tách service đầu tiên & giao tiếp đồng bộ (3 tuần)
-- **Học:** database-per-service, REST client (RestClient / HTTP interface), Spring Cloud Gateway, Resilience4j (timeout, retry, circuit breaker, bulkhead), health check.
+- **Công nghệ:** database-per-service, REST client (RestClient / HTTP interface), Spring Cloud Gateway, Resilience4j (timeout, retry, circuit breaker, bulkhead), health check.
 - **Xây:** tách **Inventory** và **Payment** thành service riêng với DB riêng; Gateway làm cửa vào duy nhất; checkout gọi REST đồng bộ.
 - **Hoàn thành khi:** chạy được kịch bản **K5** (Toxiproxy làm chậm Inventory → circuit breaker mở, hệ thống không sập); quan sát và ghi lại vấn đề **mất nhất quán** khi Payment lỗi giữa chừng — đây là "nỗi đau" dẫn tới giai đoạn 4; ADR về ranh giới service.
 
 ### Giai đoạn 4 — Event-driven & Saga (3–4 tuần) ⭐ mốc "đủ để đưa vào portfolio"
-- **Học:** Kafka (topic, partition, consumer group, offset), Spring for Apache Kafka, Transactional Outbox, idempotent consumer, Saga orchestration vs choreography, dead-letter topic.
+- **Công nghệ:** Kafka (topic, partition, consumer group, offset), Spring for Apache Kafka, Transactional Outbox, idempotent consumer, Saga orchestration vs choreography, dead-letter topic.
 - **Xây:** checkout chuyển sang Saga bất đồng bộ qua Kafka; outbox trong Order/Inventory/Payment; tách **Order** thành service; thêm **Shipping** và **Notification** nghe event.
 - **Hoàn thành khi:** chạy được **K1**, **K4**, **K6** bằng script; README có sơ đồ Saga + mô tả các kịch bản lỗi; ADR về outbox và orchestration vs choreography.
 
 ### Giai đoạn 5 — Đồng thời & tải cao (3 tuần)
-- **Học:** race condition, pessimistic vs optimistic locking, Redis (atomic operation, Lua script), idempotency key, rate limiting, virtual threads dưới tải.
+- **Công nghệ:** race condition, pessimistic vs optimistic locking, Redis (atomic operation, Lua script), idempotency key, rate limiting, virtual threads dưới tải.
 - **Xây:** chức năng **flash sale** trong Inventory; idempotency key cho Payment API; rate limit ở Gateway; **Cart** chuyển sang service riêng dùng Redis; tách **Catalog** — phần cuối cùng còn lại của monolith — thành service riêng. Từ đây hệ thống hoàn toàn là microservice (quyết định của người viết).
 - **Hoàn thành khi:** **K2** và **K3** pass dưới load test k6, có bảng so sánh các chiến lược khoá (độ đúng + throughput); bài journal có số liệu.
 
 ### Giai đoạn 6 — Observability & chịu lỗi (2–3 tuần)
-- **Học:** OpenTelemetry, distributed tracing qua HTTP và Kafka, metrics (RED/USE), structured logging, SLO cơ bản.
+- **Công nghệ:** OpenTelemetry, distributed tracing qua HTTP và Kafka, metrics (RED/USE), structured logging, SLO cơ bản.
 - **Xây:** stack Grafana; dashboard cho checkout và Saga; trace xuyên suốt từ Gateway qua Kafka tới Shipping; bộ script chaos chạy lại K1–K6 kèm quan sát.
 - **Hoàn thành khi:** mở một trace là thấy toàn bộ hành trình một đơn hàng; dashboard thể hiện được K4/K5 khi xảy ra; ảnh chụp đưa vào README.
 
 ### Giai đoạn 7 — CQRS & read model (3 tuần)
-- **Học:** CQRS, projection từ event, eventual consistency phía đọc, rebuild read model, (tuỳ chọn) event sourcing ở mức khái niệm.
+- **Công nghệ:** CQRS, projection từ event, eventual consistency phía đọc, rebuild read model.
 - **Xây:** **Order Query** service — lịch sử đơn cho người mua, dashboard đơn cho người bán, dựng từ event Kafka; khả năng replay để dựng lại read model.
 - **Hoàn thành khi:** truy vấn đơn không chạm vào DB của Order service; xoá read model và dựng lại được từ event; ADR chọn kho lưu read model.
 
 ### Giai đoạn 8 — Kubernetes, contract test & hoàn thiện portfolio (3 tuần)
-- **Học:** Kubernetes cơ bản (Deployment, Service, ConfigMap, Secret, probe, HPA), Helm, contract testing, build image (Buildpacks hoặc Jib).
+- **Công nghệ:** Kubernetes (Deployment, Service, ConfigMap, Secret, probe, HPA), Helm, contract testing, build image (Buildpacks hoặc Jib).
 - **Xây:** Helm chart cho toàn hệ thống chạy trên k3d; contract test giữa các service; CI build và đẩy image; hoàn thiện README, sơ đồ C4, video/GIF demo.
 - **Hoàn thành khi:** một lệnh dựng toàn bộ hệ thống trên k3d; HPA scale Inventory khi chạy flash sale; README đủ để người lạ hiểu và chạy trong 10 phút.
 
@@ -209,5 +202,4 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **h
 - Chốt phiên bản cụ thể (Spring Boot 4.1.x patch, Testcontainers, Kafka image) khi khởi tạo.
 - Tên package, cấu trúc thư mục chi tiết, quy ước đặt tên topic Kafka.
 - Mô hình dữ liệu chi tiết của từng service.
-- Chi tiết bài tập học Java nào làm trước/sau trong giai đoạn 1.
-- Kế hoạch chi tiết (task-level) chỉ viết cho **giai đoạn đang làm**; các giai đoạn sau giữ ở mức roadmap và điều chỉnh dựa trên bài học thực tế.
+- Kế hoạch chi tiết (task-level) chỉ viết cho **giai đoạn đang làm**; các giai đoạn sau giữ ở mức roadmap và điều chỉnh dựa trên kết quả thực tế.
