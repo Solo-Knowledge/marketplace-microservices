@@ -20,6 +20,7 @@ class SecurityConfig {
 
     private static final String BUYER = "BUYER";
     private static final String SELLER = "SELLER";
+    private static final String SERVICE = "SERVICE";
 
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, ProblemDetailAuthHandlers problems) throws Exception {
@@ -40,6 +41,7 @@ class SecurityConfig {
                         .requestMatchers("/api/cart/**").hasRole(BUYER)
                         .requestMatchers(POST, "/api/checkout").hasRole(BUYER)
                         .requestMatchers(GET, "/api/orders/**").hasRole(BUYER)
+                        .requestMatchers("/internal/**").hasRole(SERVICE)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(Customizer.withDefaults())
