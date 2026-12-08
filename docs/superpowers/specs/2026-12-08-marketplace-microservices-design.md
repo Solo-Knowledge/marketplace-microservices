@@ -203,3 +203,54 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 - Tên package, cấu trúc thư mục chi tiết, quy ước đặt tên topic Kafka.
 - Mô hình dữ liệu chi tiết của từng service.
 - Kế hoạch chi tiết (task-level) chỉ viết cho **giai đoạn đang làm**; các giai đoạn sau giữ ở mức roadmap và điều chỉnh dựa trên kết quả thực tế.
+
+## 9. Tiến độ triển khai
+
+Cập nhật ngày 2026-12-08, tại commit `1022fd1` trên `main`. **Đã xong 2/8 giai đoạn.**
+
+| Giai đoạn | Trạng thái | Ghi chú |
+|---|---|---|
+| 1. Nền tảng & Catalog | ✅ Hoàn thành | |
+| 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
+| 3. Tách service đầu tiên & giao tiếp đồng bộ | ⬜ Tiếp theo | Chưa có kế hoạch chi tiết |
+| 4. Event-driven & Saga ⭐ | ⬜ Chưa bắt đầu | Mốc "đủ để đưa vào portfolio" |
+| 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
+| 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
+| 7. CQRS & read model | ⬜ Chưa bắt đầu | |
+| 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
+
+### Tiêu chí hoàn thành giai đoạn 2
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Checkout chạy end-to-end | Đạt: `scripts/smoke.sh`, chạy cả trong CI |
+| Test Modulith xác nhận ranh giới module | Đạt: `ModularityTests` |
+| Đo baseline bằng k6 | Đạt: p50 15,6 ms, p95 27,6 ms, p99 128,5 ms, ≈ 645 checkout/giây ([journal](../../journal/phase-2-modular-monolith.md)) |
+| ADR-001 | Đạt: [ADR-001](../../adr/0001-start-with-modular-monolith.md) |
+
+### Kịch bản lỗi K1–K6
+
+| # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
+|---|---|---|---|---|
+| K1 | Một phần | Thanh toán bị từ chối thì trả hàng và huỷ đơn, trong một transaction | Bản phân tán bằng Saga | 4 |
+| K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
+| K3 | **Chưa đạt** | Hai checkout đồng thời của cùng người mua bị trừ tiền hai lần; có test tái hiện đang tắt | Idempotency key | 5 |
+| K4 | Chưa làm | | | 4 |
+| K5 | Chưa làm | | | 3 |
+| K6 | Chưa làm | Listener `ProductCreated` đã idempotent | Kafka, consumer idempotent | 4 |
+
+### Còn nợ so với thiết kế
+
+- **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README mới có sơ đồ module.
+- **Reservation TTL** (mục 6.3.1) chưa có: giữ hàng và thu tiền đang nằm trong cùng một transaction nên chưa cần; phải làm cùng Saga ở giai đoạn 4.
+- **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (giai đoạn 4).
+- **Compose profiles** (mục 4) chưa dùng; cần khi thêm hạ tầng observability và chaos.
+- Các lỗi nhỏ còn lại của giai đoạn 2:
+  - Xoá sản phẩm không xoá dòng tồn kho.
+  - Nếu tạo tồn kho từ `ProductCreated` thất bại thì chỉ được thử lại khi app khởi động lại.
+  - Bản ghi đã hoàn thành trong `event_publication` không được dọn.
+  - Dữ liệu từ giai đoạn 1 không có chủ shop thật và không có tồn kho.
+  - Đổi số lượng trong giỏ khi đang checkout thì thay đổi bị mất.
+  - Xác nhận đơn trả 403 hoặc 404, nên người bán đoán được ID đơn có tồn tại hay không.
+  - Tạo shop báo mọi lỗi ràng buộc dữ liệu là "slug đã được dùng".
+  - Lỗi bất ngờ ở một shop giữa chừng trả 500, phản hồi không cho biết các đơn đã thanh toán trước đó.
