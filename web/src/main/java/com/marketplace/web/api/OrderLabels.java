@@ -27,7 +27,9 @@ public class OrderLabels {
     private static final Map<String, String> CANCEL_REASONS = Map.of(
             "OUT_OF_STOCK", "Hết hàng",
             "PAYMENT_DECLINED", "Thanh toán bị từ chối",
-            "CONTENTION", "Nhiều người cùng mua, vui lòng thử lại");
+            "CONTENTION", "Nhiều người cùng mua, vui lòng thử lại",
+            "INVENTORY_UNAVAILABLE", "Kho hàng tạm thời không phản hồi, vui lòng thử lại",
+            "PAYMENT_UNAVAILABLE", "Thanh toán tạm thời không phản hồi");
 
     public String status(String status) {
         return STATUSES.getOrDefault(status, status);

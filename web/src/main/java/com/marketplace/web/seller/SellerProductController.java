@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 /**
  * Products and stock of one of the seller's shops. Stock is read one product at a time (at most
- * a page of 20); a product whose stock item the API has not created yet shows as pending.
+ * a page of 20). A product has no stock row until its seller sets one, so 404 means "not set yet".
  */
 @Controller
 class SellerProductController {
@@ -40,7 +40,7 @@ class SellerProductController {
         this.api = api;
     }
 
-    /** A product row: the stock is null while the API is still creating it. */
+    /** A product row: the stock is null until the seller sets it for the first time. */
     record Row(Product product, @Nullable Stock stock) {
     }
 

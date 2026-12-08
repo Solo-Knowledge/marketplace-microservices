@@ -30,13 +30,13 @@
             </td>
             <th:block th:with="productId=${product.id}">
             <td th:fragment="stock-cell" th:id="|stock-${productId}|">
-                <form th:if="${stock}" th:attr="hx-post=@{/seller/products/{id}/stock(id=${productId})}"
+                <form th:attr="hx-post=@{/seller/products/{id}/stock(id=${productId})}"
                       th:hx-target="|#stock-${productId}|" hx-swap="outerHTML" role="group">
                     <input name="available" type="number" min="0" max="1000000" required aria-label="Tồn kho"
-                           th:value="${stock.available}">
+                           th:value="${stock?.available}">
                     <button type="submit" class="outline">Đặt</button>
                 </form>
-                <em th:unless="${stock}" class="muted">Đang khởi tạo</em>
+                <small th:unless="${stock}" class="muted">Chưa đặt tồn kho</small>
             </td>
             </th:block>
             <td>
