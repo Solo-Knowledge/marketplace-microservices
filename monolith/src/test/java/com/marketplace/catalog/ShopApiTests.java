@@ -1,5 +1,6 @@
 package com.marketplace.catalog;
 
+import static com.marketplace.TestUsers.buyer;
 import static com.marketplace.TestUsers.seller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -179,12 +180,45 @@ class ShopApiTests {
         assertThat(mvc.get().uri("/api/shops/{id}", id)).hasStatusOk();
     }
 
+    @Test
+    void sellerShops_returnsOnlyShopsOwnedByCaller() {
+        createShopAs("seller-a", "A1", "a-one");
+        createShopAs("seller-a", "A2", "a-two");
+        createShopAs("seller-b", "B1", "b-one");
+
+        var result = mvc.get().uri("/api/seller/shops").with(seller("seller-a")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.content[*].slug").asArray()
+                .containsExactlyInAnyOrder("a-one", "a-two");
+        assertThat(result).bodyJson().extractingPath("$.totalElements").isEqualTo(2);
+    }
+
+    @Test
+    void sellerShops_asBuyer_returns403() {
+        assertProblem(mvc.get().uri("/api/seller/shops").with(buyer("buyer-1")).exchange(), HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void sellerShops_withUnknownSortField_returns400() {
+        assertProblem(mvc.get().uri("/api/seller/shops?sort=ownerId").with(seller("seller-a")).exchange(),
+                HttpStatus.BAD_REQUEST);
+    }
+
     private MvcTestResult post(String body) {
-        return mvc.post().with(seller("s1")).uri("/api/shops").contentType(APPLICATION_JSON).content(body).exchange();
+        return postAs("s1", body);
+    }
+
+    private MvcTestResult postAs(String sub, String body) {
+        return mvc.post().with(seller(sub)).uri("/api/shops").contentType(APPLICATION_JSON).content(body).exchange();
     }
 
     private String createShop(String name, String slug) {
-        var result = post("{\"name\":\"%s\",\"slug\":\"%s\"}".formatted(name, slug));
+        return createShopAs("s1", name, slug);
+    }
+
+    private String createShopAs(String sub, String name, String slug) {
+        var result = postAs(sub, "{\"name\":\"%s\",\"slug\":\"%s\"}".formatted(name, slug));
         assertThat(result).hasStatus(HttpStatus.CREATED);
         var location = result.getResponse().getHeader("Location");
         return location.substring(location.lastIndexOf('/') + 1);

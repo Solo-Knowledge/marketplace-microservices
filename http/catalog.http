@@ -36,6 +36,10 @@ Content-Type: application/json
 ### List shops (200, paged)
 GET {{baseUrl}}/api/shops?page=0&size=10&sort=name,asc
 
+### List only my own shops (200, seller only)
+GET {{baseUrl}}/api/seller/shops
+Authorization: Bearer {{seller}}
+
 ### Unknown sort property (400)
 GET {{baseUrl}}/api/shops?sort=foo
 

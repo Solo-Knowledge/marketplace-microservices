@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/shops")
 class ShopController {
 
-    private static final Set<String> SORTABLE =
+    static final Set<String> SORTABLE =
             Set.of("id", "name", "slug", "createdAt", "updatedAt");
 
     private final ShopService shopService;

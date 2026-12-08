@@ -44,6 +44,10 @@ class ShopService {
         return PageResponse.from(shopRepository.findAll(pageable).map(ShopResponse::from));
     }
 
+    PageResponse<ShopResponse> listOwnedBy(String ownerId, Pageable pageable) {
+        return PageResponse.from(shopRepository.findByOwnerId(ownerId, pageable).map(ShopResponse::from));
+    }
+
     @Transactional
     ShopResponse rename(UUID id, UpdateShopRequest request) {
         Shop shop = requireOwned(id, CurrentUser.id());
