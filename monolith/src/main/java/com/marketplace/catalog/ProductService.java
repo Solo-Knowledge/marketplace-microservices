@@ -9,6 +9,7 @@ import com.marketplace.common.web.PageResponse;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -21,7 +22,10 @@ class ProductService {
     private final ProductRepository productRepository;
     private final ShopService shopService;
 
-    ProductService(ProductRepository productRepository, ShopService shopService) {
+    private final ApplicationEventPublisher events;
+
+    ProductService(ProductRepository productRepository, ShopService shopService, ApplicationEventPublisher events) {
+        this.events = events;
         this.productRepository = productRepository;
         this.shopService = shopService;
     }
@@ -31,7 +35,7 @@ class ProductService {
         shopService.requireOwned(request.shopId(), CurrentUser.id());
         Product product = new Product(request.shopId(), request.name(), request.description(), request.price());
         try {
-            return ProductResponse.from(productRepository.saveAndFlush(product));
+            productRepository.saveAndFlush(product);
         } catch (DataIntegrityViolationException ex) {
             // The shop was deleted after the check above.
             if (ex.getCause() instanceof ConstraintViolationException violation
@@ -40,6 +44,8 @@ class ProductService {
             }
             throw ex;
         }
+        events.publishEvent(new ProductCreated(product.getId(), product.getShopId()));
+        return ProductResponse.from(product);
     }
 
     ProductResponse get(UUID id) {

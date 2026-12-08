@@ -20,6 +20,13 @@ spring:
           # and issuer-uri is still checked against the token's iss claim.
           issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
           jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
+  modulith:
+    events:
+      # Flyway owns the schema (V4).
+      jdbc:
+        schema-initialization:
+          enabled: false
+      republish-outstanding-events-on-restart: true
   data:
     web:
       pageable:

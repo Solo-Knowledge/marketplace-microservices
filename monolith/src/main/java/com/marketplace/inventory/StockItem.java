@@ -1,0 +1,58 @@
+package com.marketplace.inventory;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.UUID;
+import org.hibernate.annotations.UpdateTimestamp;
+
+@Entity
+@Table(name = "stock_items")
+class StockItem {
+
+    @Id
+    private UUID productId;
+
+    private UUID shopId;
+
+    private int available;
+
+    private int reserved;
+
+    // A wrapper, so that null marks a new row although the id is assigned by us.
+    @Version
+    private Long version;
+
+    @UpdateTimestamp
+    private Instant updatedAt;
+
+    protected StockItem() {
+    }
+
+    StockItem(UUID productId, UUID shopId) {
+        this.productId = productId;
+        this.shopId = shopId;
+    }
+
+    void setAvailable(int available) {
+        this.available = available;
+    }
+
+    UUID getProductId() {
+        return productId;
+    }
+
+    UUID getShopId() {
+        return shopId;
+    }
+
+    int getAvailable() {
+        return available;
+    }
+
+    int getReserved() {
+        return reserved;
+    }
+}
