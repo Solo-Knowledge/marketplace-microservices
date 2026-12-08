@@ -19,11 +19,11 @@ import tools.jackson.databind.json.JsonMapper;
  * the Accept header says, so a failed content negotiation can never turn them into something else.
  */
 @Component
-class ProblemDetailAuthHandlers implements AuthenticationEntryPoint, AccessDeniedHandler {
+public class ProblemDetailAuthHandlers implements AuthenticationEntryPoint, AccessDeniedHandler {
 
     private final JsonMapper jsonMapper;
 
-    ProblemDetailAuthHandlers(JsonMapper jsonMapper) {
+    public ProblemDetailAuthHandlers(JsonMapper jsonMapper) {
         this.jsonMapper = jsonMapper;
     }
 

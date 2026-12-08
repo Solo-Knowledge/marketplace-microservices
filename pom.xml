@@ -19,6 +19,10 @@
     <properties>
         <java.version>25</java.version>
         <spring-modulith.version>2.1.3</spring-modulith.version>
+        <spring-cloud.version>2025.1.5</spring-cloud.version>
+        <springdoc.version>3.2.1</springdoc.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
+        <wiremock-spring-boot.version>4.4.3</wiremock-spring-boot.version>
     </properties>
 
     <dependencyManagement>
@@ -30,10 +34,38 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.marketplace</groupId>
+                <artifactId>common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-spring-boot4</artifactId>
+                <version>${resilience4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.wiremock.integrations</groupId>
+                <artifactId>wiremock-spring-boot</artifactId>
+                <version>${wiremock-spring-boot.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
     <modules>
+        <module>common</module>
         <module>monolith</module>
         <module>web</module>
     </modules>

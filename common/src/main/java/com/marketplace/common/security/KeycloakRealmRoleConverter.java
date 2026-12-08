@@ -9,9 +9,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /** Maps Keycloak realm roles to authorities. Roles the application does not know are ignored. */
-class KeycloakRealmRoleConverter implements Converter<Jwt, Collection<GrantedAuthority>> {
+public class KeycloakRealmRoleConverter implements Converter<Jwt, Collection<GrantedAuthority>> {
 
-    private static final Map<Object, String> AUTHORITIES = Map.of("buyer", "ROLE_BUYER", "seller", "ROLE_SELLER");
+    private static final Map<Object, String> AUTHORITIES = Map.of("buyer", "ROLE_BUYER", "seller", "ROLE_SELLER",
+            "service", "ROLE_SERVICE");
 
     @Override
     public Collection<GrantedAuthority> convert(Jwt jwt) {
