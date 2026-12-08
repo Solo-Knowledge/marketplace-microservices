@@ -134,6 +134,17 @@ services:
     ports:
       - "8083:8083" # for debugging
 
+  # Chaos mode only (--profile chaos): sits between the monolith/gateway and the inventory and
+  # payment services so scripts can add latency. Turn it on with the one command in the README.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    profiles: ["chaos"]
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./toxiproxy:/config:ro
+    ports:
+      - "8474:8474" # control API, used by the chaos scripts
+
   # Buyer and seller UI. It signs users in with Keycloak and calls the API with their token.
   web:
     build:
