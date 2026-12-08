@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -148,6 +149,20 @@ class GatewayRoutingTests {
         assertThat(fromMonolith.body()).contains("\"m\"");
         assertThat(fromInventory.statusCode()).isEqualTo(200);
         assertThat(fromInventory.body()).contains("\"i\"");
+    }
+
+    // Worst case for one shop with inventory hanging and the breaker still closed: reserve tried three
+    // times at 2 s, then release three times at 2 s. The gateway must wait that out, not answer 504
+    // while the order is still being settled behind it.
+    @Test
+    void slowCheckout_withinTheMonolithsOwnBudget_isNotCutOff() throws Exception {
+        monolith.stubFor(post("/api/checkout").willReturn(okJson("{\"orders\":[]}").withFixedDelay(13_000)));
+
+        var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/checkout"))
+                .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(40)).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
     }
 
     private HttpResponse<String> send(String path) throws IOException, InterruptedException {

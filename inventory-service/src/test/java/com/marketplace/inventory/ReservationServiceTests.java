@@ -1,6 +1,7 @@
 package com.marketplace.inventory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.marketplace.common.error.ConflictException;
 import com.marketplace.inventory.ReservationResult.Insufficient;
@@ -37,7 +38,7 @@ class ReservationServiceTests {
 
     @BeforeEach
     void setUp() {
-        jdbcTemplate.execute("TRUNCATE stock_items, reservations");
+        jdbcTemplate.execute("TRUNCATE stock_items, reservations, released_orders");
         stock(productA, 5);
         stock(productB, 1);
     }
@@ -113,6 +114,18 @@ class ReservationServiceTests {
 
         assertStock(productA, 5, 0);
         assertStock(productB, 1, 0);
+    }
+
+    // The order gave up on a slow reserve and released; the reserve then arrives. It must hold nothing,
+    // or the stock stays reserved for a cancelled order.
+    @Test
+    void reserve_arrivingAfterReleaseOfSameOrder_holdsNothing() {
+        inventory.release(orderId);
+
+        assertThatThrownBy(() -> reserve(orderId, new ReservationLine(productA, 2)))
+                .isInstanceOf(ConflictException.class);
+
+        assertStock(productA, 5, 0);
     }
 
     // Commits for different orders write the same stock row; a lost race is retried, not reported.

@@ -31,12 +31,14 @@ class ReservationService {
 
     private final StockItemRepository stockItems;
     private final ReservationRepository reservations;
+    private final ReleasedOrderRepository releasedOrders;
     private final TransactionTemplate transactions;
 
     ReservationService(StockItemRepository stockItems, ReservationRepository reservations,
-            TransactionTemplate transactions) {
+            ReleasedOrderRepository releasedOrders, TransactionTemplate transactions) {
         this.stockItems = stockItems;
         this.reservations = reservations;
+        this.releasedOrders = releasedOrders;
         this.transactions = transactions;
     }
 
@@ -55,9 +57,15 @@ class ReservationService {
         });
     }
 
-    /** Returns the order's reserved stock. Does nothing if there is none left. */
+    /**
+     * Returns the order's reserved stock, and remembers the order as released: the caller releases after
+     * giving up on a slow reserve, which may still arrive later and must then hold nothing.
+     */
     void release(UUID orderId) {
         transactions.executeWithoutResult(status -> {
+            if (!releasedOrders.existsById(orderId)) {
+                releasedOrders.save(new ReleasedOrder(orderId));
+            }
             for (Reservation reservation : openReservations(orderId)) {
                 lock(reservation.getProductId()).release(reservation.getQuantity());
                 reservation.markReleased();
@@ -69,6 +77,10 @@ class ReservationService {
         // Already reserved (and maybe committed or released since): the first call got through.
         if (reservations.existsByOrderId(orderId)) {
             return new Reserved();
+        }
+        // Released before this reserve arrived: the order is cancelled, holding stock for it would strand it.
+        if (releasedOrders.existsById(orderId)) {
+            throw new ConflictException("Order " + orderId + " was already released");
         }
         // Sorted by product id: every transaction then locks stock rows in the same order, so two
         // orders for the same products cannot deadlock.

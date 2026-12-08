@@ -62,6 +62,7 @@ services:
         condition: service_started
     environment:
       MONOLITH_URL: http://monolith:8090
+      GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-30s}
       # Chaos mode points this at Toxiproxy (see README).
       INVENTORY_URL: ${GATEWAY_INVENTORY_URL:-http://inventory:8082}
       GATEWAY_INVENTORY_TIMEOUT: ${GATEWAY_INVENTORY_TIMEOUT:-2s}

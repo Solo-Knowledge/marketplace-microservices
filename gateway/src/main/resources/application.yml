@@ -11,8 +11,10 @@ spring:
       imperative:
         factory: jdk
       connect-timeout: 1s
-      # The monolith route, which includes checkout: longer than checkout's own remote calls.
-      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:10s}
+      # The monolith route, which includes checkout: longer than checkout's own remote calls. One shop
+      # with inventory hanging and the breaker still closed costs up to ~12.5 s (reserve and release,
+      # three 2 s attempts each); 30 s covers two such shops in one checkout.
+      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:30s}
   cloud:
     circuitbreaker:
       resilience4j:

@@ -239,7 +239,7 @@ Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge
 | Gateway là cửa vào duy nhất | Đạt: `gateway` (cổng 8080); `/internal/**` qua gateway trả 404, token người dùng gọi thẳng endpoint nội bộ nhận 403 (`smoke.sh` kiểm tra cả hai) |
 | Checkout gọi REST đồng bộ, có timeout, circuit breaker, bulkhead, retry có chọn lọc | Đạt: charge không retry; test bằng WireMock (`CheckoutTests`, `ResilienceTests`) |
 | K5: Inventory chậm thì hệ thống không sập | Đạt: xem sản phẩm p95 7 ms trong pha chậm (mức 3), so với 8,5 s ở mức 1; checkout `PAID` trở lại sau khi gỡ độ trễ mà không khởi động lại gì ([journal](../../journal/phase-3-service-split.md)) |
-| Mất nhất quán được quan sát và ghi lại | Đạt: M1 tái hiện bằng `PaymentTimeoutTests` và `scripts/demo-payment-timeout.sh`; M2–M4 mô tả trong journal, M3 quan sát được sau K5 |
+| Mất nhất quán được quan sát và ghi lại | Đạt: M1 tái hiện bằng `PaymentTimeoutTests` và `scripts/demo-payment-timeout.sh`; M2–M4 mô tả trong journal; trường hợp release đến trước reserve bị trễ quan sát được sau K5 và đã sửa |
 | ADR về ranh giới service | Đạt: [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md) |
 | Baseline qua gateway | Đo: p50 66,7 ms, p95 120,8 ms, p99 174,3 ms, ≈ 204 checkout/giây (giai đoạn 2: 15,6 / 27,6 / 128,5 ms, ≈ 645) |
 
@@ -259,8 +259,8 @@ Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container dạng mermaid.
 - **Reservation TTL** (mục 6.3.1) chưa có. Từ giai đoạn 3 đã cần: hàng có thể kẹt ở `reserved` (M2–M4). Làm cùng Saga ở giai đoạn 4.
 - **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (giai đoạn 4).
-- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại, hoặc release đến trước một reserve bị trễ, thì hàng kẹt ở `reserved` (M2, M3); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt.
-- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 10 s trước khi nhận `504`.
+- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại thì hàng kẹt ở `reserved` (M2, M3; trường hợp release đến trước reserve bị trễ đã được chặn bằng `released_orders`, còn khe khi hai lời gọi chạy đồng thời); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt.
+- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 30 s trước khi nhận `504`, và giỏ từ ba shop trở lên khi inventory treo vẫn có thể vượt mức này (cần hạn chót cho cả lần checkout).
 - Đã trả ở giai đoạn 3: **Compose profiles** (profile `chaos` cho Toxiproxy); lỗi tạo tồn kho từ `ProductCreated` chỉ được thử lại khi khởi động lại và bản ghi `event_publication` không được dọn (không còn listener: inventory tạo dòng tồn kho khi người bán đặt lần đầu).
 - Các lỗi nhỏ còn lại của giai đoạn 2:
   - Xoá sản phẩm không xoá dòng tồn kho.
