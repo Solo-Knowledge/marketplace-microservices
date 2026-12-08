@@ -6,8 +6,10 @@ import com.marketplace.catalog.ShopDtos.CreateShopRequest;
 import com.marketplace.catalog.ShopDtos.ShopResponse;
 import com.marketplace.catalog.ShopDtos.UpdateShopRequest;
 import com.marketplace.common.web.PageResponse;
+import com.marketplace.common.web.SortAllowList;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -27,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/shops")
 class ShopController {
 
+    private static final Set<String> SORTABLE =
+            Set.of("id", "name", "slug", "createdAt", "updatedAt");
+
     private final ShopService shopService;
 
     ShopController(ShopService shopService) {
@@ -42,6 +47,7 @@ class ShopController {
     @GetMapping
     PageResponse<ShopResponse> list(
             @PageableDefault(size = 20, sort = "createdAt", direction = DESC) Pageable pageable) {
+        SortAllowList.check(pageable, SORTABLE);
         return shopService.list(pageable);
     }
 

@@ -6,7 +6,9 @@ import com.marketplace.catalog.ProductDtos.UpdateProductRequest;
 import com.marketplace.common.error.NotFoundException;
 import com.marketplace.common.web.PageResponse;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -27,7 +29,16 @@ class ProductService {
     ProductResponse create(CreateProductRequest request) {
         shopService.require(request.shopId());
         Product product = new Product(request.shopId(), request.name(), request.description(), request.price());
-        return ProductResponse.from(productRepository.saveAndFlush(product));
+        try {
+            return ProductResponse.from(productRepository.saveAndFlush(product));
+        } catch (DataIntegrityViolationException ex) {
+            // The shop was deleted after the check above.
+            if (ex.getCause() instanceof ConstraintViolationException violation
+                    && "fk_products_shop".equals(violation.getConstraintName())) {
+                throw new NotFoundException("Shop", request.shopId());
+            }
+            throw ex;
+        }
     }
 
     ProductResponse get(UUID id) {

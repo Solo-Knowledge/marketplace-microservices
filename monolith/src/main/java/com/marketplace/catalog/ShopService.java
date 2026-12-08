@@ -53,11 +53,20 @@ class ShopService {
     @Transactional
     void delete(UUID id) {
         Shop shop = require(id);
-        // The ON DELETE RESTRICT foreign key is the last line of defence.
         if (productRepository.existsByShopId(id)) {
-            throw new ConflictException("Shop %s still has products; delete them first".formatted(id));
+            throw stillHasProducts(id);
         }
-        shopRepository.delete(shop);
+        try {
+            shopRepository.delete(shop);
+            shopRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            // A product was added after the check; the foreign key caught it.
+            throw stillHasProducts(id);
+        }
+    }
+
+    private static ConflictException stillHasProducts(UUID id) {
+        return new ConflictException("Shop %s still has products; delete them first".formatted(id));
     }
 
     Shop require(UUID id) {

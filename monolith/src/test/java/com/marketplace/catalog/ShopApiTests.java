@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -123,6 +125,12 @@ class ShopApiTests {
 
         assertProblem(result, HttpStatus.BAD_REQUEST);
         assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("Unknown sort property: foo");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-name", "name desc", "class", "name)", "LENGTH(name)"})
+    void listShops_withMalformedSort_returns400(String sort) {
+        assertProblem(mvc.get().uri("/api/shops").param("sort", sort).exchange(), HttpStatus.BAD_REQUEST);
     }
 
     @Test

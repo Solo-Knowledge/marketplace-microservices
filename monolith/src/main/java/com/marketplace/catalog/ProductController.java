@@ -6,8 +6,10 @@ import com.marketplace.catalog.ProductDtos.CreateProductRequest;
 import com.marketplace.catalog.ProductDtos.ProductResponse;
 import com.marketplace.catalog.ProductDtos.UpdateProductRequest;
 import com.marketplace.common.web.PageResponse;
+import com.marketplace.common.web.SortAllowList;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Pageable;
@@ -29,6 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/products")
 class ProductController {
 
+    private static final Set<String> SORTABLE =
+            Set.of("id", "shopId", "name", "description", "price", "createdAt", "updatedAt");
+
     private final ProductService productService;
 
     ProductController(ProductService productService) {
@@ -44,6 +49,7 @@ class ProductController {
     @GetMapping
     PageResponse<ProductResponse> list(@RequestParam(required = false) @Nullable UUID shopId,
             @PageableDefault(size = 20, sort = "createdAt", direction = DESC) Pageable pageable) {
+        SortAllowList.check(pageable, SORTABLE);
         return productService.list(shopId, pageable);
     }
 

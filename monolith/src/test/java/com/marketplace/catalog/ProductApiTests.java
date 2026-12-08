@@ -117,6 +117,14 @@ class ProductApiTests {
                 .containsExactly("Expensive", "Middle", "Cheap");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"-price", "class"})
+    void listProducts_withMalformedSort_returns400(String sort) {
+        var request = mvc.get().uri("/api/products").param("shopId", shopA).param("sort", sort);
+
+        assertProblem(request.exchange(), HttpStatus.BAD_REQUEST);
+    }
+
     @Test
     void updateProduct_replacesFieldsKeepsShop() throws UnsupportedEncodingException {
         var created = post(productJson(shopA, "Keyboard", "19.99")).getResponse().getContentAsString();
