@@ -58,6 +58,24 @@ class SellerProductPageTests {
         api.verify();
     }
 
+    // Products come from the monolith; an inventory outage must cost the stock column, not the page.
+    @Test
+    void inventoryUnavailable_stillShowsProductsWithStockUnknown() {
+        expectMyShops();
+        expectProducts();
+        expectStock(P1, 5);
+        api.expect(requestTo(API + "/api/inventory/" + P2))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(503, "Inventory is not responding, try again later")));
+
+        var result = mvc.get().uri("/seller/shops/{id}/products", SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Ấm trà", "value=\"5\"", "Chén", "Không lấy được tồn kho")
+                .doesNotContain("Chưa đặt tồn kho");
+        api.verify();
+    }
+
     @Test
     void productWithoutStock_showsNotSetWithStockForm() {
         expectMyShops();

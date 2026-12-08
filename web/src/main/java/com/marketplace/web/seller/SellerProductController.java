@@ -41,7 +41,8 @@ class SellerProductController {
     }
 
     /** A product row: the stock is null until the seller sets it for the first time. */
-    record Row(Product product, @Nullable Stock stock) {
+    /** {@code stockUnknown}: inventory did not answer, so the stock may or may not be set. */
+    record Row(Product product, @Nullable Stock stock, boolean stockUnknown) {
     }
 
     @GetMapping("/seller/shops/{shopId}/products")
@@ -70,8 +71,10 @@ class SellerProductController {
     String update(@PathVariable UUID id, @RequestParam String name,
             @RequestParam(defaultValue = "") String description, @RequestParam String price, Model model) {
         Product product = api.updateProduct(id, new UpdateProduct(name, blankToNull(description), parsePrice(price)));
+        Row row = row(product);
         model.addAttribute("product", product);
-        model.addAttribute("stock", stockOrNull(product.id()));
+        model.addAttribute("stock", row.stock());
+        model.addAttribute("stockUnknown", row.stockUnknown());
         return "seller/products :: product-row";
     }
 
@@ -96,7 +99,7 @@ class SellerProductController {
 
     private String page(Shop shop, int page, ProductForm form, Model model) {
         var products = api.listProducts(shop.id(), page, SellerShopController.PAGE_SIZE);
-        List<Row> rows = products.content().stream().map(p -> new Row(p, stockOrNull(p.id()))).toList();
+        List<Row> rows = products.content().stream().map(this::row).toList();
         model.addAttribute("shop", shop);
         model.addAttribute("products", products);
         model.addAttribute("rows", rows);
@@ -105,12 +108,17 @@ class SellerProductController {
         return "seller/products";
     }
 
-    private @Nullable Stock stockOrNull(UUID productId) {
+    // Products come from the monolith, stock from the inventory service: if inventory is down the page
+    // still lists the products, with their stock marked unknown.
+    private Row row(Product product) {
         try {
-            return api.getStock(productId);
+            return new Row(product, api.getStock(product.id()), false);
         } catch (ApiException ex) {
             if (ex.status() == HttpStatus.NOT_FOUND.value()) {
-                return null;
+                return new Row(product, null, false);
+            }
+            if (ex.status() >= 500) {
+                return new Row(product, null, true);
             }
             throw ex;
         }

@@ -13,7 +13,7 @@
         <tr><th>Tên, mô tả, giá</th><th>Tồn kho</th><th></th></tr>
         </thead>
         <tbody>
-        <th:block th:each="r : ${rows}" th:with="product=${r.product}, stock=${r.stock}">
+        <th:block th:each="r : ${rows}" th:with="product=${r.product}, stock=${r.stock}, stockUnknown=${r.stockUnknown}">
         <tr th:fragment="product-row">
             <td>
                 <form th:attr="hx-post=@{/seller/products/{id}(id=${product.id})}"
@@ -36,7 +36,8 @@
                            th:value="${stock?.available}">
                     <button type="submit" class="outline">Đặt</button>
                 </form>
-                <small th:unless="${stock}" class="muted">Chưa đặt tồn kho</small>
+                <small th:if="${stockUnknown}" class="muted">Không lấy được tồn kho, thử tải lại trang</small>
+                <small th:if="${stock == null and stockUnknown != true}" class="muted">Chưa đặt tồn kho</small>
             </td>
             </th:block>
             <td>

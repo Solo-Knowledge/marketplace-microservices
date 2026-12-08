@@ -48,7 +48,7 @@ lưu PENDING → reserve → RESERVED → charge → commit → PAID
 
 Trong pha 2, mọi checkout không lỗi HTTP đều trả `200` với đơn `CANCELLED(INVENTORY_UNAVAILABLE)`, trừ mức 1 và mức "virtual, không timeout": ở đó 57% và 49% đơn vẫn được `PAID` sau khoảng 10 s, nhưng phần lớn người mua đã nhận `504` từ gateway trước đó.
 
-**Mức 1 — lỗi dây chuyền.** Mỗi checkout giữ một thread của monolith ít nhất 10 s (reserve đi và về qua hai lần trễ 5 s), rồi thêm 10 s cho commit. Với 16 checkout/giây, monolith cần hơn 200 thread, đúng bằng trần của Tomcat. Request gọi thẳng monolith (bỏ qua gateway) cũng chậm theo: trung vị 1,6 s, p95 5,9 s, nên **monolith hết thread trước**. Gateway chồng thêm lên đó: thread của nó bị giữ bởi checkout (tới 10 s, timeout của route monolith) và xem tồn kho (10 s); xem sản phẩm qua gateway có trung vị 3,1 s. Lỗi `504` của checkout đến từ timeout 10 s của gateway với monolith, một giới hạn không mức nào thay đổi. Sau khi gỡ độ trễ, hệ thống tự hồi phục trong vài giây.
+**Mức 1 — lỗi dây chuyền.** Mỗi checkout giữ một thread của monolith ít nhất 10 s (reserve đi và về qua hai lần trễ 5 s), rồi thêm 10 s cho commit. Với 16 checkout/giây, monolith cần hơn 200 thread, đúng bằng trần của Tomcat. Request gọi thẳng monolith (bỏ qua gateway) cũng chậm theo: trung vị 1,6 s, p95 5,9 s, nên **monolith hết thread trước**. Gateway chồng thêm lên đó: thread của nó bị giữ bởi checkout (tới 10 s, timeout của route monolith) và xem tồn kho (10 s); xem sản phẩm qua gateway có trung vị 3,1 s. Lỗi `504` của checkout đến từ timeout 10 s của gateway với monolith, một giới hạn không mức nào thay đổi. (Sau review cuối giai đoạn, timeout này được nâng lên 30 s, vì 10 s ngắn hơn đường checkout xấu nhất của chính monolith; các số liệu K5 ở đây đo với 10 s.) Sau khi gỡ độ trễ, hệ thống tự hồi phục trong vài giây.
 
 **Mức 2 — chỉ thêm timeout.** Mỗi lời gọi tới inventory giữ thread tối đa 2 s; checkout tốn khoảng 4 s (reserve hết giờ, rồi release cũng hết giờ). Với tải này, số thread bị giữ không chạm trần 200, nên xem sản phẩm không bị ảnh hưởng. Mọi checkout trong pha 2 đều bị huỷ, và mỗi người mua vẫn chờ 4 s cho một câu trả lời đã biết trước. Ở tải lớn hơn, mức 2 cũng sẽ sập: timeout chỉ làm thread được trả lại sớm hơn, không giới hạn số thread bị giữ.
 
@@ -61,7 +61,7 @@ Trong pha 2, mọi checkout không lỗi HTTP đều trả `200` với đơn `CA
 
 Kết luận: virtual threads chặn được kiểu lỗi "một backend chậm làm treo cả trang không liên quan", nhưng không thay được timeout và breaker. Người mua vẫn chờ, backend chậm vẫn bị dồn thêm việc. Mặc định của giai đoạn 3 giữ thread thường (mức 3).
 
-**Hàng kẹt sau K5.** Sau tất cả các lần chạy K5 trên máy này, inventory còn 5.790 đơn vị ở `reserved` (120 dòng), thuộc các đơn `CANCELLED(INVENTORY_UNAVAILABLE)`. Request reserve bị trễ 5 s đến inventory **sau** request release của cùng đơn: release không thấy gì để trả, rồi reserve mới giữ hàng. Đây là M3 xảy ra thật dưới tải, không cần giả lập lỗi.
+**Hàng kẹt sau K5 (đã sửa).** Sau các lần chạy K5, inventory còn 5.790 đơn vị ở `reserved` (120 dòng), thuộc các đơn `CANCELLED(INVENTORY_UNAVAILABLE)`. Request reserve bị trễ 5 s đến inventory **sau** request release của cùng đơn: release không thấy gì để trả, rồi reserve mới giữ hàng, dù release đã trả `204`. Review cuối giai đoạn xếp lỗi này nặng hơn M3 (release "thành công" mà không có tác dụng) và nó đã được sửa: release ghi nhớ đơn vào bảng `released_orders`, reserve đến sau thấy đơn đã được trả thì không giữ gì và trả `409` (test `reserve_arrivingAfterReleaseOfSameOrder_holdsNothing`). Vẫn còn một khe hẹp: reserve và release của cùng đơn chạy **đồng thời** trong hai transaction thì release không thấy hàng reserve chưa commit; khe này chờ reservation TTL ở giai đoạn 4.
 
 ## So với baseline giai đoạn 2
 
@@ -88,7 +88,7 @@ Mỗi checkout giờ có thêm một chặng gateway, ba lời gọi HTTP tới 
 |---|---|---|---|
 | M1 | Payment đã thu tiền nhưng trả lời sau timeout 2 s | Payment `SUCCEEDED`, đơn `CANCELLED(PAYMENT_UNAVAILABLE)`, hàng đã trả kho: **khách mất tiền, không có hàng** | Test `PaymentTimeoutTests.paymentSlowerThanTimeout_chargedButOrderCancelled`; script `bash scripts/demo-payment-timeout.sh` |
 | M2 | Thu tiền xong, commit thất bại sau hết số lần retry | Đơn `PAID` nhưng hàng kẹt ở `reserved` mãi (chưa có TTL) | Mô tả; chỗ xảy ra có chú thích trong `OrderPlacer` |
-| M3 | Release thất bại, hoặc đến trước reserve bị trễ | Hàng kẹt ở `reserved` | Quan sát được sau K5 (5.790 đơn vị, xem trên) |
+| M3 | Release thất bại sau khi huỷ đơn | Hàng kẹt ở `reserved` | Mô tả; trường hợp release đến trước một reserve bị trễ đã được sửa (xem "Hàng kẹt sau K5") |
 | M4 | Monolith chết giữa giữ hàng và thu tiền | Đơn kẹt `PENDING`/`RESERVED`, hàng kẹt | Mô tả: `docker compose kill monolith` giữa một checkout |
 
 Kết quả của script M1 trên Compose:
@@ -104,7 +104,7 @@ DEMO OK: order CANCELLED / PAYMENT_UNAVAILABLE, payment SUCCEEDED
 
 ## Giới hạn đã biết
 
-- Gateway không có circuit breaker cho route monolith; checkout chờ tối đa 10 s (timeout của route) trước khi nhận `504`.
+- Gateway không có circuit breaker cho route monolith; checkout chờ tối đa 30 s (timeout của route) trước khi nhận `504`. Một shop có inventory treo mà breaker chưa mở tốn tới ~12,5 s (reserve và release, mỗi lời gọi ba lần 2 s), nên giỏ từ ba shop trở lên vẫn có thể vượt 30 s. Cần một hạn chót cho cả lần checkout.
 - Mức tải K5 vừa đủ để thấy lỗi dây chuyền trên máy này; ở tải lớn hơn, mức 2 cũng sẽ sập. Chưa đo.
 - Hàng kẹt ở `reserved` (M2–M4) không có công cụ dọn; phải sửa tay trong database.
 - K3 (hai checkout đồng thời của cùng người mua bị trừ tiền hai lần) vẫn chưa giải; test tái hiện vẫn tắt, chờ giai đoạn 5.
