@@ -49,6 +49,11 @@ public final class ApiDtos {
 
     public record CheckoutOrder(UUID orderId, UUID shopId, String status, @Nullable String cancelReason,
             BigDecimal total) {
+
+        /** Same name as on the other order shapes, so the status badge fragment can show it. */
+        public UUID id() {
+            return orderId;
+        }
     }
 
     public record CheckoutResult(UUID checkoutId, List<CheckoutOrder> orders) {

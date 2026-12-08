@@ -47,6 +47,9 @@ class ApiErrorAdvice {
         if (isHtmx(request)) {
             response.setHeader("HX-Retarget", "#alerts");
             response.setHeader("HX-Reswap", "innerHTML");
+            // Otherwise an hx-select on the triggering element (e.g. checkout's "#page") would pick
+            // nothing out of the alert and leave #alerts empty.
+            response.setHeader("HX-Reselect", "unset");
             ModelAndView alert = new ModelAndView("fragments/alert :: alert");
             alert.addObject("message", message);
             alert.addObject("error", true);

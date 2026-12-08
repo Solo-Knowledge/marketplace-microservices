@@ -127,7 +127,7 @@ class SellerProductPageTests {
         var result = mvc.post().uri("/seller/products/{id}/stock", P1).param("available", "7")
                 .header("HX-Request", "true").with(seller("s1")).with(csrf()).exchange();
 
-        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts");
+        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts").hasHeader("HX-Reselect", "unset");
         assertThat(result).bodyText().contains(detail);
         api.verify();
     }

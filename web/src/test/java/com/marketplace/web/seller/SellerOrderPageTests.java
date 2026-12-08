@@ -93,7 +93,7 @@ class SellerOrderPageTests {
         var result = mvc.post().uri("/seller/orders/{id}/confirm", CANCELLED).header("HX-Request", "true")
                 .with(seller("s1")).with(csrf()).exchange();
 
-        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts");
+        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts").hasHeader("HX-Reselect", "unset");
         assertThat(result).bodyText().contains(detail);
         api.verify();
     }

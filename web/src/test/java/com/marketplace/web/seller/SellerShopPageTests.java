@@ -124,7 +124,7 @@ class SellerShopPageTests {
         var result = mvc.delete().uri("/seller/shops/{id}", SHOP_A).header("HX-Request", "true")
                 .with(seller("s1")).with(csrf()).exchange();
 
-        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts");
+        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts").hasHeader("HX-Reselect", "unset");
         assertThat(result).bodyText().contains(detail);
         api.verify();
     }

@@ -118,8 +118,28 @@ class CartPageTests {
         var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Shop A", "Shop B", "Đã thanh toán", "Đã huỷ", "Thanh toán bị từ chối");
+        assertThat(result).bodyText().contains("Shop A", "Shop B", "Đã thanh toán", "Đã huỷ", "Thanh toán bị từ chối")
+                .doesNotContain("hx-trigger=\"every 3s\"");
         api.verify();
+    }
+
+    /** From phase 4 checkout answers before orders settle; the result page keeps their status live (spec 5.8). */
+    @Test
+    void checkout_pendingOrder_pollsItsStatus() {
+        UUID pending = UUID.randomUUID();
+        api.expect(requestTo(API + "/api/checkout")).andExpect(method(POST))
+                .andRespond(withSuccess("""
+                        {"checkoutId":"%s","orders":[
+                          {"orderId":"%s","shopId":"%s","status":"PENDING","cancelReason":null,"total":19.99}]}"""
+                        .formatted(UUID.randomUUID(), pending, SHOP_A), APPLICATION_JSON));
+        api.expect(requestTo(startsWith(API + "/api/shops")))
+                .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));
+
+        var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đang xử lý", "hx-get=\"/orders/" + pending + "/status\"",
+                "hx-trigger=\"every 3s\"");
     }
 
     @Test
@@ -132,7 +152,7 @@ class CartPageTests {
         var result = mvc.post().uri("/checkout").header("HX-Request", "true").with(buyer("b1")).with(csrf())
                 .exchange();
 
-        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts");
+        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts").hasHeader("HX-Reselect", "unset");
         assertThat(result).bodyText().contains(detail);
         api.verify();
     }

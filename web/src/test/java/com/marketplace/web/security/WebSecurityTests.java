@@ -53,6 +53,24 @@ class WebSecurityTests {
                 .contains("post_logout_redirect_uri=");
     }
 
+    /** The session lapsed while a page was open: HTMX cannot follow a redirect to Keycloak, so tell it to navigate. */
+    @Test
+    void anonymousHtmxRequest_getsHxRedirectToLogin() {
+        var result = mvc.get().uri("/orders/{id}/status", java.util.UUID.randomUUID())
+                .header("HX-Request", "true").exchange();
+
+        assertThat(result).hasHeader("HX-Redirect", "/oauth2/authorization/keycloak");
+    }
+
+    /** After the session lapsed, the page's CSRF token is stale: an HTMX POST must also lead back to login. */
+    @Test
+    void htmxPostWithStaleCsrfToken_getsHxRedirectToLogin() {
+        var result = mvc.post().uri("/cart/items/{id}", java.util.UUID.randomUUID()).param("quantity", "1")
+                .header("HX-Request", "true").header("X-CSRF-TOKEN", "stale").exchange();
+
+        assertThat(result).hasHeader("HX-Redirect", "/oauth2/authorization/keycloak");
+    }
+
     @Test
     void vendorAssets_arePublic() {
         assertThat(mvc.get().uri("/vendor/htmx.min.js").exchange()).hasStatusOk();
