@@ -31,3 +31,7 @@ spring:
     web:
       pageable:
         max-page-size: 100
+marketplace:
+  payment:
+    fake:
+      decline-above: 10000.00
