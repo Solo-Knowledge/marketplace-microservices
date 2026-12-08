@@ -1,0 +1,124 @@
+### Demo requests for checkout (VS Code REST Client syntax).
+### Run them from top to bottom against a running stack: docker compose up --build
+
+@baseUrl = http://localhost:8080
+@keycloakUrl = http://localhost:8180
+
+### Sign in as a seller
+# @name sellerLogin
+POST {{keycloakUrl}}/realms/marketplace/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=marketplace-cli&username=seller1&password=seller1
+
+### Sign in as a buyer
+# @name buyerLogin
+POST {{keycloakUrl}}/realms/marketplace/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=marketplace-cli&username=buyer1&password=buyer1
+
+###
+@seller = {{sellerLogin.response.body.$.access_token}}
+@buyer = {{buyerLogin.response.body.$.access_token}}
+
+### Create a shop (201)
+# @name createShop
+POST {{baseUrl}}/api/shops
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "name": "Checkout Demo", "slug": "checkout-{{$timestamp}}" }
+
+###
+@shopId = {{createShop.response.body.$.id}}
+
+### A product (201)
+# @name createProduct
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "shopId": "{{shopId}}", "name": "Keyboard", "price": 19.99 }
+
+### A product above the fake card limit of 10000.00 (201)
+# @name createPricey
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "shopId": "{{shopId}}", "name": "Gold keyboard", "price": 20000.00 }
+
+###
+@productId = {{createProduct.response.body.$.id}}
+@priceyId = {{createPricey.response.body.$.id}}
+
+### Set stock (200; 404 for a moment right after creating the product)
+PUT {{baseUrl}}/api/inventory/{{productId}}
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "available": 5 }
+
+### Set stock of the expensive product (200)
+PUT {{baseUrl}}/api/inventory/{{priceyId}}
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "available": 5 }
+
+### Read stock (200, public)
+GET {{baseUrl}}/api/inventory/{{productId}}
+
+### Put the product in the cart (200)
+PUT {{baseUrl}}/api/cart/items/{{productId}}
+Authorization: Bearer {{buyer}}
+Content-Type: application/json
+
+{ "quantity": 2 }
+
+### See the cart (200)
+GET {{baseUrl}}/api/cart
+Authorization: Bearer {{buyer}}
+
+### Check out (200, order is PAID)
+# @name checkout
+POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{buyer}}
+
+###
+@orderId = {{checkout.response.body.$.orders[0].orderId}}
+
+### My orders (200)
+GET {{baseUrl}}/api/orders?page=0&size=10
+Authorization: Bearer {{buyer}}
+
+### One order with its lines (200)
+GET {{baseUrl}}/api/orders/{{orderId}}
+Authorization: Bearer {{buyer}}
+
+### The shop's paid orders (200)
+GET {{baseUrl}}/api/seller/shops/{{shopId}}/orders?status=PAID
+Authorization: Bearer {{seller}}
+
+### Seller confirms (200; a second time gives 409)
+POST {{baseUrl}}/api/orders/{{orderId}}/confirm
+Authorization: Bearer {{seller}}
+
+### Failure scenario: put the expensive product in the cart
+PUT {{baseUrl}}/api/cart/items/{{priceyId}}
+Authorization: Bearer {{buyer}}
+Content-Type: application/json
+
+{ "quantity": 1 }
+
+### Check out: payment declined, order CANCELLED, stock returned
+POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{buyer}}
+
+### Stock is back to 5 (200)
+GET {{baseUrl}}/api/inventory/{{priceyId}}
+
+### The declined item stays in the cart; remove it (204)
+DELETE {{baseUrl}}/api/cart/items/{{priceyId}}
+Authorization: Bearer {{buyer}}

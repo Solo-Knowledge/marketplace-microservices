@@ -2,10 +2,22 @@
 ### Run them from top to bottom against a running stack: docker compose up --build
 
 @baseUrl = http://localhost:8080
+@keycloakUrl = http://localhost:8180
+
+### Sign in as a seller (demo user; writing to the catalog needs this token)
+# @name sellerLogin
+POST {{keycloakUrl}}/realms/marketplace/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=marketplace-cli&username=seller1&password=seller1
+
+###
+@seller = {{sellerLogin.response.body.$.access_token}}
 
 ### Create a shop (201)
 # @name createShop
 POST {{baseUrl}}/api/shops
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "name": "Demo Shop", "slug": "demo-{{$timestamp}}" }
@@ -16,6 +28,7 @@ Content-Type: application/json
 
 ### Duplicate slug (409)
 POST {{baseUrl}}/api/shops
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "name": "Copycat", "slug": "{{slug}}" }
@@ -31,6 +44,7 @@ GET {{baseUrl}}/api/shops/{{shopId}}
 
 ### Rename a shop (200)
 PUT {{baseUrl}}/api/shops/{{shopId}}
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "name": "Renamed Demo Shop" }
@@ -38,6 +52,7 @@ Content-Type: application/json
 ### Create a product (201)
 # @name createProduct
 POST {{baseUrl}}/api/products
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "shopId": "{{shopId}}", "name": "Keyboard", "description": "Mechanical", "price": 19.99 }
@@ -47,6 +62,7 @@ Content-Type: application/json
 
 ### Price must be positive (400 with field errors)
 POST {{baseUrl}}/api/products
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "shopId": "{{shopId}}", "name": "Free thing", "price": 0 }
@@ -59,15 +75,19 @@ GET {{baseUrl}}/api/products/{{productId}}
 
 ### Update a product (200)
 PUT {{baseUrl}}/api/products/{{productId}}
+Authorization: Bearer {{seller}}
 Content-Type: application/json
 
 { "name": "Keyboard v2", "description": "Hot-swappable", "price": 24.50 }
 
 ### Delete a shop that still has products (409)
 DELETE {{baseUrl}}/api/shops/{{shopId}}
+Authorization: Bearer {{seller}}
 
 ### Delete the product (204)
 DELETE {{baseUrl}}/api/products/{{productId}}
+Authorization: Bearer {{seller}}
 
 ### Delete the now-empty shop (204)
 DELETE {{baseUrl}}/api/shops/{{shopId}}
+Authorization: Bearer {{seller}}

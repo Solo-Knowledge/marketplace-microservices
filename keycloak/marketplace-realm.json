@@ -1,0 +1,484 @@
+{
+  "realm": "marketplace",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "buyer"
+      },
+      {
+        "name": "seller"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "marketplace-cli",
+      "name": "Demo and load-test client (local development only)",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "username": "seller1",
+      "enabled": true,
+      "email": "seller1@example.test",
+      "emailVerified": true,
+      "firstName": "seller1",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "seller1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seller"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "username": "seller2",
+      "enabled": true,
+      "email": "seller2@example.test",
+      "emailVerified": true,
+      "firstName": "seller2",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "seller2",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seller"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "username": "buyer1",
+      "enabled": true,
+      "email": "buyer1@example.test",
+      "emailVerified": true,
+      "firstName": "buyer1",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "username": "buyer2",
+      "enabled": true,
+      "email": "buyer2@example.test",
+      "emailVerified": true,
+      "firstName": "buyer2",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer2",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "username": "buyer01",
+      "enabled": true,
+      "email": "buyer01@example.test",
+      "emailVerified": true,
+      "firstName": "buyer01",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer01",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "username": "buyer02",
+      "enabled": true,
+      "email": "buyer02@example.test",
+      "emailVerified": true,
+      "firstName": "buyer02",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer02",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "username": "buyer03",
+      "enabled": true,
+      "email": "buyer03@example.test",
+      "emailVerified": true,
+      "firstName": "buyer03",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer03",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "username": "buyer04",
+      "enabled": true,
+      "email": "buyer04@example.test",
+      "emailVerified": true,
+      "firstName": "buyer04",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer04",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "username": "buyer05",
+      "enabled": true,
+      "email": "buyer05@example.test",
+      "emailVerified": true,
+      "firstName": "buyer05",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer05",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "username": "buyer06",
+      "enabled": true,
+      "email": "buyer06@example.test",
+      "emailVerified": true,
+      "firstName": "buyer06",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer06",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "username": "buyer07",
+      "enabled": true,
+      "email": "buyer07@example.test",
+      "emailVerified": true,
+      "firstName": "buyer07",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer07",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "username": "buyer08",
+      "enabled": true,
+      "email": "buyer08@example.test",
+      "emailVerified": true,
+      "firstName": "buyer08",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer08",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "username": "buyer09",
+      "enabled": true,
+      "email": "buyer09@example.test",
+      "emailVerified": true,
+      "firstName": "buyer09",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer09",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "username": "buyer10",
+      "enabled": true,
+      "email": "buyer10@example.test",
+      "emailVerified": true,
+      "firstName": "buyer10",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer10",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000015",
+      "username": "buyer11",
+      "enabled": true,
+      "email": "buyer11@example.test",
+      "emailVerified": true,
+      "firstName": "buyer11",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer11",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000016",
+      "username": "buyer12",
+      "enabled": true,
+      "email": "buyer12@example.test",
+      "emailVerified": true,
+      "firstName": "buyer12",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer12",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "username": "buyer13",
+      "enabled": true,
+      "email": "buyer13@example.test",
+      "emailVerified": true,
+      "firstName": "buyer13",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer13",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "username": "buyer14",
+      "enabled": true,
+      "email": "buyer14@example.test",
+      "emailVerified": true,
+      "firstName": "buyer14",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer14",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "username": "buyer15",
+      "enabled": true,
+      "email": "buyer15@example.test",
+      "emailVerified": true,
+      "firstName": "buyer15",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer15",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "username": "buyer16",
+      "enabled": true,
+      "email": "buyer16@example.test",
+      "emailVerified": true,
+      "firstName": "buyer16",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer16",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "username": "buyer17",
+      "enabled": true,
+      "email": "buyer17@example.test",
+      "emailVerified": true,
+      "firstName": "buyer17",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer17",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "username": "buyer18",
+      "enabled": true,
+      "email": "buyer18@example.test",
+      "emailVerified": true,
+      "firstName": "buyer18",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer18",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000023",
+      "username": "buyer19",
+      "enabled": true,
+      "email": "buyer19@example.test",
+      "emailVerified": true,
+      "firstName": "buyer19",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer19",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "username": "buyer20",
+      "enabled": true,
+      "email": "buyer20@example.test",
+      "emailVerified": true,
+      "firstName": "buyer20",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "buyer20",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    }
+  ]
+}
