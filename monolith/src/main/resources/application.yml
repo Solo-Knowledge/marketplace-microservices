@@ -1,6 +1,23 @@
+server:
+  port: 8090
 spring:
   application:
     name: marketplace
+  http:
+    clients:
+      imperative:
+        # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
+        factory: jdk
+    # Order calls these directly, not through the gateway.
+    serviceclient:
+      inventory:
+        base-url: ${INVENTORY_URL:http://localhost:8082}
+        connect-timeout: 1s
+        read-timeout: ${INVENTORY_READ_TIMEOUT:2s}
+      payment:
+        base-url: ${PAYMENT_URL:http://localhost:8083}
+        connect-timeout: 1s
+        read-timeout: ${PAYMENT_READ_TIMEOUT:2s}
   datasource:
     url: jdbc:postgresql://localhost:5432/marketplace
     username: marketplace
@@ -20,6 +37,18 @@ spring:
           # and issuer-uri is still checked against the token's iss claim.
           issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
           jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
+      # The monolith's own identity, used when the order module calls inventory and payment.
+      client:
+        registration:
+          marketplace-monolith:
+            provider: keycloak
+            client-id: marketplace-monolith
+            # Local development only; set MONOLITH_CLIENT_SECRET anywhere else.
+            client-secret: ${MONOLITH_CLIENT_SECRET:monolith-dev-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
   modulith:
     events:
       # Flyway owns the schema (V4).
@@ -31,7 +60,3 @@ spring:
     web:
       pageable:
         max-page-size: 100
-marketplace:
-  payment:
-    fake:
-      decline-above: 10000.00

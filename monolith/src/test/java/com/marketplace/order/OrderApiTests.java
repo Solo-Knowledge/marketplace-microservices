@@ -6,6 +6,7 @@ import static com.marketplace.order.Shopping.read;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.marketplace.TestcontainersConfiguration;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,8 +19,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.wiremock.spring.ConfigureWireMock;
+import org.wiremock.spring.EnableWireMock;
+import org.wiremock.spring.InjectWireMock;
 
-@SpringBootTest
+@SpringBootTest(properties = RemoteStubs.TOKEN_URI)
+@EnableWireMock(@ConfigureWireMock(name = "remote",
+        baseUrlProperties = {RemoteStubs.INVENTORY_URL, RemoteStubs.PAYMENT_URL}))
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class OrderApiTests {
@@ -30,6 +36,9 @@ class OrderApiTests {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
+    @InjectWireMock("remote")
+    WireMockServer server;
+
     Shopping shopping;
     String shopId;
     String inStock;
@@ -39,9 +48,11 @@ class OrderApiTests {
     void setUp() {
         shopping = new Shopping(mvc, jdbcTemplate);
         shopping.clean();
+        var remote = new RemoteStubs(server).happyPath();
         shopId = shopping.shop("s1");
-        inStock = shopping.product("s1", shopId, "10.00", 100);
-        soldOut = shopping.product("s1", shopId, "10.00", 0);
+        inStock = shopping.product("s1", shopId, "10.00");
+        soldOut = shopping.product("s1", shopId, "10.00");
+        remote.outOfStock(soldOut);
     }
 
     @Test

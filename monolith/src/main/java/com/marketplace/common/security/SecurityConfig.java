@@ -30,11 +30,10 @@ class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(GET, "/api/shops/**", "/api/products/**", "/api/inventory/**").permitAll()
+                        .requestMatchers(GET, "/api/shops/**", "/api/products/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(POST, "/api/shops/**", "/api/products/**").hasRole(SELLER)
-                        .requestMatchers(PUT, "/api/shops/**", "/api/products/**", "/api/inventory/**")
-                        .hasRole(SELLER)
+                        .requestMatchers(PUT, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(DELETE, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(POST, "/api/orders/*/confirm").hasRole(SELLER)
                         .requestMatchers(GET, "/api/seller/**").hasRole(SELLER)

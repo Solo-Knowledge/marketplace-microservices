@@ -12,9 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -23,9 +21,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 class CheckoutService {
-
-    // One try and three retries.
-    private static final int MAX_ATTEMPTS = 4;
 
     private final CartApi cart;
     private final CatalogApi catalog;
@@ -52,11 +47,10 @@ class CheckoutService {
         UUID checkoutId = UUID.randomUUID();
         List<CheckoutOrder> placed = new ArrayList<>();
         linesByShop.forEach((shopId, shopLines) -> {
-            // A fresh list per attempt: lines are entities and must not be reused after a rollback.
-            Supplier<List<OrderLine>> lines = () -> shopLines.stream()
+            List<OrderLine> lines = shopLines.stream()
                     .map(line -> toOrderLine(line, products.get(line.productId())))
                     .toList();
-            Order order = placeWithRetry(checkoutId, buyerId, shopId, lines);
+            Order order = placer.place(checkoutId, buyerId, shopId, lines);
             // Right away, not after the loop: if a later shop fails unexpectedly, what is already paid
             // for must not stay in the cart to be bought again. Cancelled lines stay for a retry.
             if (order.getStatus() == OrderStatus.PAID) {
@@ -65,17 +59,6 @@ class CheckoutService {
             placed.add(CheckoutOrder.from(order));
         });
         return new CheckoutResponse(checkoutId, placed);
-    }
-
-    private Order placeWithRetry(UUID checkoutId, String buyerId, UUID shopId, Supplier<List<OrderLine>> lines) {
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            try {
-                return placer.place(checkoutId, buyerId, shopId, lines.get());
-            } catch (OptimisticLockingFailureException ex) {
-                // The transaction rolled back as a whole; read the stock again and start over.
-            }
-        }
-        return placer.recordContention(checkoutId, buyerId, shopId, lines.get());
     }
 
     private static void requireAllExist(List<CartLine> lines, Map<UUID, ProductSnapshot> products) {
