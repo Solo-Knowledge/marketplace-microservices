@@ -15,9 +15,11 @@ public class RemotePayment {
     private static final Logger log = LoggerFactory.getLogger(RemotePayment.class);
 
     private final PaymentClient client;
+    private final ResilientCalls calls;
 
-    RemotePayment(PaymentClient client) {
+    RemotePayment(PaymentClient client, ResilientCalls calls) {
         this.client = client;
+        this.calls = calls;
     }
 
     /**
@@ -26,7 +28,8 @@ public class RemotePayment {
      */
     public ChargeOutcome charge(UUID orderId, String buyerId, BigDecimal amount) {
         try {
-            ChargeResponse response = client.charge(new ChargeRequest(orderId, buyerId, amount));
+            ChargeResponse response = calls.once(ResilientCalls.PAYMENT,
+                    () -> client.charge(new ChargeRequest(orderId, buyerId, amount)));
             return switch (response.status()) {
                 case "SUCCEEDED" -> new ChargeOutcome.Succeeded();
                 case "DECLINED" -> new ChargeOutcome.Declined(
