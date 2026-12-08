@@ -4,9 +4,9 @@
 
 Dự án portfolio về thiết kế hệ phân tán bằng Java: một sàn thương mại điện tử nhiều người bán, bắt đầu từ modular monolith rồi tách dần thành microservice, mỗi bước xuất phát từ một vấn đề cụ thể. Xem [thiết kế và lộ trình](docs/superpowers/specs/2026-12-08-marketplace-microservices-design.md).
 
-**Trạng thái:** Giai đoạn 2/8 — modular monolith: catalog, tồn kho, giỏ hàng, đặt hàng, thanh toán giả lập; phân quyền người mua/người bán.
+**Trạng thái:** Giai đoạn 3/8 — Inventory và Payment đã tách thành service riêng, gateway là cửa vào duy nhất, checkout gọi REST đồng bộ có timeout, circuit breaker, bulkhead và retry. Mất nhất quán khi lỗi giữa chừng được tái hiện, chưa vá (chờ Saga ở giai đoạn 4).
 
-Java 25 · Spring Boot 4.1 · Spring Modulith 2.1 · Keycloak 26.8 · PostgreSQL 18 · Flyway · Testcontainers · Docker Compose · k6
+Java 25 · Spring Boot 4.1 · Spring Cloud Gateway 5.0 · Resilience4j 2.4 · Spring Modulith 2.1 · Keycloak 26.8 · PostgreSQL 18 · Flyway · Testcontainers · WireMock · Docker Compose · Toxiproxy · k6
 
 ## Chạy nhanh
 
@@ -23,11 +23,22 @@ bash scripts/seed-demo.sh   # 2 shop (Nhà Trà, Góc Sách), mỗi shop 3 sản
 bash scripts/smoke.sh
 ```
 
-Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tài khoản demo](#tài-khoản-demo), người mua vào trang sản phẩm, người bán vào "Shop của tôi". API chạy ở `http://localhost:8080`, Keycloak ở `http://localhost:8180`; cổng 8080, 8081, 8180 và 5432 phải đang trống. Muốn đổi mật khẩu database hoặc mật khẩu admin Keycloak (mặc định cho môi trường dev: `admin`/`admin`), sao chép `.env.example` thành `.env` trước lần chạy đầu tiên.
+Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tài khoản demo](#tài-khoản-demo), người mua vào trang sản phẩm, người bán vào "Shop của tôi". API đi qua gateway ở `http://localhost:8080` (Swagger UI: `http://localhost:8080/swagger-ui.html`), Keycloak ở `http://localhost:8180`. Muốn đổi mật khẩu database hoặc mật khẩu admin Keycloak (mặc định cho môi trường dev: `admin`/`admin`), sao chép `.env.example` thành `.env` trước lần chạy đầu tiên.
 
-Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
+| Cổng | App | Ghi chú |
+|---|---|---|
+| 8080 | gateway | cửa vào duy nhất cho API; `/internal/**` không có route (404) |
+| 8081 | web | giao diện người mua và người bán |
+| 8090 | monolith | catalog, giỏ hàng, đặt hàng; mở ra host chỉ để debug |
+| 8082 | inventory-service | tồn kho, giữ hàng; chỉ để debug |
+| 8083 | payment-service | thanh toán giả lập; chỉ để debug |
+| 8180 | Keycloak | đăng nhập |
+| 5432 | PostgreSQL | một container, ba database: `marketplace`, `inventory`, `payment` |
+| 8474 | Toxiproxy | chỉ ở [chế độ chaos](#chế-độ-chaos) |
 
-> Nếu còn volume dữ liệu từ giai đoạn 1, nên chạy `docker compose down -v` trước: shop tạo khi chưa có đăng nhập không thuộc về ai và sản phẩm cũ không có tồn kho.
+Các cổng này phải đang trống. Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
+
+> **Nâng cấp từ giai đoạn 2: chạy `docker compose down -v` trước.** Database `inventory` và `payment` chỉ được tạo khi volume PostgreSQL còn mới; tồn kho và thanh toán cũ không được chuyển sang, dữ liệu demo tạo lại bằng `seed-demo.sh`.
 
 ## Tài khoản demo
 
@@ -55,44 +66,45 @@ Client `marketplace-cli` bật *Direct Access Grants* (đổi mật khẩu lấy
 Cần JDK 25 và Docker (test dùng PostgreSQL thật qua Testcontainers, không cần Keycloak). Maven không cần cài, đã có Maven Wrapper.
 
 ```bash
-docker compose up -d postgres keycloak   # database và Keycloak
-./mvnw -pl monolith spring-boot:run      # chạy API (cổng 8080)
-./mvnw -pl web spring-boot:run           # chạy giao diện web (cổng 8081), ở terminal khác
-./mvnw verify                            # build và test cả hai module
+docker compose up -d postgres keycloak             # database và Keycloak
+./mvnw install -DskipTests                         # một lần: các app dùng module common
+./mvnw -pl monolith spring-boot:run                # monolith (cổng 8090)
+./mvnw -pl inventory-service spring-boot:run       # inventory (8082), mỗi app một terminal
+./mvnw -pl payment-service spring-boot:run         # payment (8083)
+./mvnw -pl gateway spring-boot:run                 # gateway (8080)
+./mvnw -pl web spring-boot:run                     # giao diện web (8081)
+./mvnw verify                                      # build và test mọi module
 ```
 
-Test của `web` không cần Keycloak hay monolith: MockMvc đăng nhập giả bằng OIDC và API được thay bằng `MockRestServiceServer`.
+Mặc định các app tìm nhau ở `localhost` với các cổng trên, nên không cần đặt biến môi trường. Test không cần Keycloak hay app khác: service bên kia được thay bằng WireMock, `web` dùng `MockRestServiceServer`.
 
-Nếu đã đặt mật khẩu trong `.env`, hãy `export POSTGRES_PASSWORD=...` trước khi chạy app bằng Maven (Maven không đọc `.env`).
+Nếu đã đặt mật khẩu trong `.env`, hãy `export POSTGRES_PASSWORD=...` (và `INVENTORY_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`) trước khi chạy app bằng Maven (Maven không đọc `.env`).
 
 ## Module
 
-Repo có hai app Spring Boot: `monolith` (API) và `web` (giao diện cho người mua và người bán).
+Repo có năm app Spring Boot và một thư viện dùng chung (`common`: lỗi dạng ProblemDetail, chuyển vai trò Keycloak; không chứa DTO nghiệp vụ).
 
 ```mermaid
 graph LR
     browser[Trình duyệt] -- cookie phiên --> web
     browser -. đăng nhập / đăng xuất .-> keycloak[Keycloak]
-    web -- "Bearer token của người dùng (token relay)" --> monolith
-    web -. đổi code lấy token .-> keycloak
+    web -- "token người dùng" --> gateway
+    gateway -- "/api/inventory/**" --> inventory[inventory-service]
+    gateway -- "/api/** còn lại" --> monolith["monolith<br/>catalog · cart · order"]
+    monolith -- "token service: giữ / chốt / trả hàng" --> inventory
+    monolith -- "token service: thu tiền" --> payment[payment-service]
+    inventory -- "token service: chủ sản phẩm" --> monolith
+    monolith --- db1[(marketplace)]
+    inventory --- db2[(inventory)]
+    payment --- db3[(payment)]
 ```
 
-`web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API bằng token của chính người dùng. Nó không có database và không chứa logic nghiệp vụ; monolith vẫn là nơi kiểm tra quyền. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
+- `web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API qua gateway bằng token của chính người dùng. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
+- `gateway` chỉ định tuyến, không kiểm tra JWT và không có logic nghiệp vụ. Nó không có route cho `/internal/**`, từ chối path mập mờ (`..`, `%2e`, `;`...), có timeout cho từng route và circuit breaker cho route inventory.
+- Gọi nội bộ (`/internal/**`) dùng token service lấy bằng client credentials (`marketplace-monolith`, `marketplace-inventory`), chỉ vai trò `service` gọi được; token người dùng nhận 403. Mỗi bên gọi tự định nghĩa client và DTO của mình.
+- Ba database nằm chung một container PostgreSQL, mỗi app một user riêng.
 
-Các module bên trong monolith:
-
-```mermaid
-graph TD
-    order --> cart
-    order --> catalog
-    order --> inventory
-    order --> payment
-    cart --> catalog
-    inventory --> catalog
-    catalog -. ProductCreated .-> inventory
-```
-
-Mũi tên liền là gọi đồng bộ qua API `public` của module; mũi tên đứt là domain event. Mọi module đều có thể dùng `common` (lỗi, web, bảo mật). Ranh giới được kiểm tra bằng `ModularityTests`, test này cũng sinh sơ đồ PlantUML vào `monolith/target/spring-modulith-docs/`.
+Lý do các quyết định: [ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md). Bên trong monolith, `order` gọi `cart` và `catalog` qua API `public` của module; ranh giới được kiểm tra bằng `ModularityTests`, test này cũng sinh sơ đồ PlantUML vào `monolith/target/spring-modulith-docs/`.
 
 ## API
 
@@ -112,7 +124,7 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 | PUT | `/api/products/{id}` | chủ shop | 200 (không đổi shop) | 400, 404 |
 | DELETE | `/api/products/{id}` | chủ shop | 204 | 404 |
 | GET | `/api/inventory/{productId}` | ai cũng được | 200 | 404 |
-| PUT | `/api/inventory/{productId}` | chủ shop | 200 | 400, 404, 409 (đang có người mua) |
+| PUT | `/api/inventory/{productId}` | chủ shop | 200 (lần đầu thì tạo dòng tồn kho) | 400, 403, 404 (sản phẩm không tồn tại), 409 (đang có người mua), 503 (catalog không phản hồi) |
 | GET | `/api/cart` | người mua | 200 | |
 | PUT | `/api/cart/items/{productId}` | người mua | 200 (đặt số lượng 1–99) | 400, 404 |
 | DELETE | `/api/cart/items/{productId}` | người mua | 204 | |
@@ -123,21 +135,45 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 | POST | `/api/orders/{id}/confirm` | chủ shop | 200 | 404, 409 (đơn chưa `PAID`) |
 
 - Thiếu hoặc sai token: 401. Sai vai trò hoặc không phải chủ shop: 403.
-- Tồn kho được tạo bất đồng bộ ngay sau khi tạo sản phẩm, nên trong khoảnh khắc đầu `/api/inventory/{productId}` có thể trả 404.
+- Sản phẩm mới chưa có tồn kho: `GET /api/inventory/{productId}` trả 404 cho đến lần đầu người bán đặt số lượng, và khi checkout thì coi như còn 0.
 - Phân trang: mặc định `size=20`, tối đa 100 phần tử mỗi trang. Shop và sản phẩm mặc định `sort=createdAt,desc`; đơn hàng luôn mới nhất trước.
 - Lỗi trả về dạng `application/problem+json` (RFC 9457); lỗi validation có thêm danh sách `errors` theo từng field.
 
 ### Checkout
 
-Một lần checkout tạo **một đơn cho mỗi shop**, chung `checkoutId`. Mỗi đơn chạy trong một transaction riêng: giữ hàng → thu tiền → chốt hoặc trả hàng. Đơn của shop này hỏng không ảnh hưởng đơn của shop khác; hàng của đơn bị huỷ vẫn ở lại giỏ.
+Một lần checkout tạo **một đơn cho mỗi shop**, chung `checkoutId`. Với mỗi đơn, monolith gọi inventory-service giữ hàng → payment-service thu tiền → inventory-service chốt hoặc trả hàng; mỗi lần đổi trạng thái đơn là một transaction ngắn, không có transaction chung giữa các service. Đơn của shop này hỏng không ảnh hưởng đơn của shop khác; hàng của đơn bị huỷ vẫn ở lại giỏ.
 
-`PENDING → RESERVED → PAID → SELLER_CONFIRMED`, hoặc `CANCELLED` với lý do `OUT_OF_STOCK`, `PAYMENT_DECLINED`, `CONTENTION`.
+`PENDING → RESERVED → PAID → SELLER_CONFIRMED`, hoặc `CANCELLED` với lý do `OUT_OF_STOCK`, `PAYMENT_DECLINED`, `CONTENTION`, `INVENTORY_UNAVAILABLE` (inventory lỗi, quá 2 s hoặc breaker đang mở), `PAYMENT_UNAVAILABLE` (tương tự với payment).
+
+Checkout vẫn trả `200` khi một service bên trong không phản hồi: đơn bị huỷ với lý do tương ứng, và trả về ngay khi breaker đang mở. Trạng thái các breaker: `http://localhost:8090/actuator/circuitbreakers`.
 
 Cổng thanh toán giả lập từ chối số tiền lớn hơn `10000.00` — đặt giá sản phẩm cao hơn mức này để xem hàng được trả lại kho.
 
 Request mẫu (cú pháp VS Code REST Client): [http/catalog.http](http/catalog.http), [http/checkout.http](http/checkout.http).
 
+## Chế độ chaos
+
+Ở chế độ chaos, monolith và gateway gọi inventory và payment qua [Toxiproxy](https://github.com/Shopify/toxiproxy) (proxy `inventory` ở cổng 18082, `payment` ở 18083, cấu hình trong [toxiproxy/toxiproxy.json](toxiproxy/toxiproxy.json)), nên có thể làm chậm hoặc cắt từng service. Bật bằng một lệnh, sau khi stack đã build:
+
+```bash
+INVENTORY_URL=http://toxiproxy:18082 PAYMENT_URL=http://toxiproxy:18083 GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
+```
+
+Về chế độ thường: `docker compose up -d` (container Toxiproxy vẫn chạy nhưng không ai gọi qua nó); dừng hẳn: `docker compose --profile chaos down`. Thêm độ trễ bằng tay qua API của Toxiproxy ở `http://localhost:8474`, ví dụ:
+
+```bash
+curl -X POST localhost:8474/proxies/inventory/toxics -H 'Content-Type: application/json' \
+  -d '{"name":"slow","type":"latency","stream":"downstream","attributes":{"latency":5000}}'
+curl -X DELETE localhost:8474/proxies/inventory/toxics/slow
+```
+
+Hai script tự bật chế độ chaos:
+
+- `bash scripts/demo-payment-timeout.sh` — **M1**: payment thu tiền nhưng trả lời sau timeout 2 s. In ra đơn `CANCELLED / PAYMENT_UNAVAILABLE` cạnh bản ghi thanh toán `SUCCEEDED`: khách mất tiền mà không có hàng. Giai đoạn 3 cố ý chưa vá; Saga ở giai đoạn 4 sẽ giải.
+- `RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh <mức>` — **K5**: tải trộn qua gateway trong 180 s, inventory chậm 5 s ở giây 60–120. Mức `1`–`4` lần lượt là: thread thường không timeout; thêm timeout 2 s; thêm breaker, bulkhead, retry; chuyển sang virtual threads. Có thêm `virtual-no-resilience` và `virtual-no-timeout`. In bảng p95 và tỉ lệ lỗi theo loại request và theo pha, lưu vào `scripts/k6/results/`. Kết quả và phân tích: [journal giai đoạn 3](docs/journal/phase-3-service-split.md).
+
 ## Tiến hoá
 
 - **Giai đoạn 1:** một app Spring Boot, một database, module Catalog chia package theo bounded context để giai đoạn 2 kiểm tra ranh giới module mà không phải dời file.
 - **Giai đoạn 2:** modular monolith hoàn chỉnh với checkout end-to-end ([ADR-001](docs/adr/0001-start-with-modular-monolith.md), [journal](docs/journal/phase-2-modular-monolith.md)). Baseline checkout với 20 người mua đồng thời, mọi thứ trên một máy: p50 15,6 ms, p95 27,6 ms, p99 128,5 ms, ≈ 645 checkout/giây, 0,06% đơn bị huỷ vì tranh chấp.
+- **Giai đoạn 3:** tách Inventory và Payment thành service riêng, mỗi service một database; gateway là cửa vào duy nhất; gọi nội bộ bằng token service; Resilience4j ở bên gọi ([ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md), [journal](docs/journal/phase-3-service-split.md)). K5: khi inventory chậm 5 s, xem sản phẩm từ p95 8,5 s (không timeout, không breaker) về 7 ms (có breaker). Checkout qua gateway: p50 66,7 ms, p95 120,8 ms, ≈ 204 checkout/giây, chậm khoảng 4 lần so với monolith. Mất nhất quán khi payment trả lời quá hạn (M1) tái hiện được, chờ Saga ở giai đoạn 4.

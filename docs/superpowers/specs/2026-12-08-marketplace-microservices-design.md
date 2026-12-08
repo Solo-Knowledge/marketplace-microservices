@@ -208,15 +208,15 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-08, tại commit `1022fd1` trên `main`. **Đã xong 2/8 giai đoạn.**
+Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge vào `main`). **Đã xong 3/8 giai đoạn.**
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
 | 1. Nền tảng & Catalog | ✅ Hoàn thành | |
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
-| 3. Tách service đầu tiên & giao tiếp đồng bộ | ⬜ Tiếp theo | Chưa có kế hoạch chi tiết |
-| 4. Event-driven & Saga ⭐ | ⬜ Chưa bắt đầu | Mốc "đủ để đưa vào portfolio" |
+| 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
+| 4. Event-driven & Saga ⭐ | ⬜ Tiếp theo | Mốc "đủ để đưa vào portfolio"; giải M1–M4 |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
@@ -231,27 +231,39 @@ Cập nhật ngày 2026-12-08, tại commit `1022fd1` trên `main`. **Đã xong 
 | Đo baseline bằng k6 | Đạt: p50 15,6 ms, p95 27,6 ms, p99 128,5 ms, ≈ 645 checkout/giây ([journal](../../journal/phase-2-modular-monolith.md)) |
 | ADR-001 | Đạt: [ADR-001](../../adr/0001-start-with-modular-monolith.md) |
 
+### Tiêu chí hoàn thành giai đoạn 3
+
+| Tiêu chí | Kết quả |
+|---|---|
+| Inventory và Payment là service riêng, mỗi service một database | Đạt: `inventory-service`, `payment-service`; database `inventory`, `payment` trong cùng container PostgreSQL |
+| Gateway là cửa vào duy nhất | Đạt: `gateway` (cổng 8080); `/internal/**` qua gateway trả 404, token người dùng gọi thẳng endpoint nội bộ nhận 403 (`smoke.sh` kiểm tra cả hai) |
+| Checkout gọi REST đồng bộ, có timeout, circuit breaker, bulkhead, retry có chọn lọc | Đạt: charge không retry; test bằng WireMock (`CheckoutTests`, `ResilienceTests`) |
+| K5: Inventory chậm thì hệ thống không sập | Đạt: xem sản phẩm p95 7 ms trong pha chậm (mức 3), so với 8,5 s ở mức 1; checkout `PAID` trở lại sau khi gỡ độ trễ mà không khởi động lại gì ([journal](../../journal/phase-3-service-split.md)) |
+| Mất nhất quán được quan sát và ghi lại | Đạt: M1 tái hiện bằng `PaymentTimeoutTests` và `scripts/demo-payment-timeout.sh`; M2–M4 mô tả trong journal, M3 quan sát được sau K5 |
+| ADR về ranh giới service | Đạt: [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md) |
+| Baseline qua gateway | Đo: p50 66,7 ms, p95 120,8 ms, p99 174,3 ms, ≈ 204 checkout/giây (giai đoạn 2: 15,6 / 27,6 / 128,5 ms, ≈ 645) |
+
 ### Kịch bản lỗi K1–K6
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
-| K1 | Một phần | Thanh toán bị từ chối thì trả hàng và huỷ đơn, trong một transaction | Bản phân tán bằng Saga | 4 |
+| K1 | Một phần | Thanh toán bị từ chối thì monolith gọi inventory trả hàng rồi huỷ đơn; không có transaction chung, nên lỗi giữa chừng để lại dữ liệu lệch (M1–M4) | Saga có bù trừ, reservation TTL | 4 |
 | K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
 | K3 | **Chưa đạt** | Hai checkout đồng thời của cùng người mua bị trừ tiền hai lần; có test tái hiện đang tắt | Idempotency key | 5 |
 | K4 | Chưa làm | | | 4 |
-| K5 | Chưa làm | | | 3 |
-| K6 | Chưa làm | Listener `ProductCreated` đã idempotent | Kafka, consumer idempotent | 4 |
+| K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
+| K6 | Chưa làm | Reserve, commit, release idempotent theo `orderId` | Kafka, consumer idempotent | 4 |
 
 ### Còn nợ so với thiết kế
 
-- **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README mới có sơ đồ module.
-- **Reservation TTL** (mục 6.3.1) chưa có: giữ hàng và thu tiền đang nằm trong cùng một transaction nên chưa cần; phải làm cùng Saga ở giai đoạn 4.
+- **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container dạng mermaid.
+- **Reservation TTL** (mục 6.3.1) chưa có. Từ giai đoạn 3 đã cần: hàng có thể kẹt ở `reserved` (M2–M4). Làm cùng Saga ở giai đoạn 4.
 - **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (giai đoạn 4).
-- **Compose profiles** (mục 4) chưa dùng; cần khi thêm hạ tầng observability và chaos.
+- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại, hoặc release đến trước một reserve bị trễ, thì hàng kẹt ở `reserved` (M2, M3); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt.
+- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 10 s trước khi nhận `504`.
+- Đã trả ở giai đoạn 3: **Compose profiles** (profile `chaos` cho Toxiproxy); lỗi tạo tồn kho từ `ProductCreated` chỉ được thử lại khi khởi động lại và bản ghi `event_publication` không được dọn (không còn listener: inventory tạo dòng tồn kho khi người bán đặt lần đầu).
 - Các lỗi nhỏ còn lại của giai đoạn 2:
   - Xoá sản phẩm không xoá dòng tồn kho.
-  - Nếu tạo tồn kho từ `ProductCreated` thất bại thì chỉ được thử lại khi app khởi động lại.
-  - Bản ghi đã hoàn thành trong `event_publication` không được dọn.
   - Dữ liệu từ giai đoạn 1 không có chủ shop thật và không có tồn kho.
   - Đổi số lượng trong giỏ khi đang checkout thì thay đổi bị mất.
   - Xác nhận đơn trả 403 hoặc 404, nên người bán đoán được ID đơn có tồn tại hay không.
