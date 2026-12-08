@@ -86,6 +86,13 @@ class ReservationApiTests {
         }
     }
 
+    // The gateway serves these in its Swagger UI, for anyone.
+    @Test
+    void apiDocs_arePublic() {
+        assertThat(mvc.get().uri("/v3/api-docs").exchange()).hasStatusOk()
+                .bodyJson().extractingPath("$.paths['/api/inventory/{productId}']").isNotNull();
+    }
+
     @Test
     void reserve_withoutToken_returns401() {
         var result = mvc.post().uri("/internal/reservations").contentType(APPLICATION_JSON)

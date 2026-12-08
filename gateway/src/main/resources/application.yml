@@ -1,0 +1,58 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: gateway
+  mvc:
+    problemdetails:
+      enabled: true
+  http:
+    clients:
+      imperative:
+        factory: jdk
+      connect-timeout: 1s
+      # The monolith route, which includes checkout: longer than checkout's own remote calls.
+      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:10s}
+  cloud:
+    circuitbreaker:
+      resilience4j:
+        # The inventory client's read timeout bounds each call; no second timer on top of it.
+        disable-time-limiter: true
+      bulkhead:
+        resilience4j:
+          enabled: false
+marketplace:
+  gateway:
+    monolith:
+      url: ${MONOLITH_URL:http://localhost:8090}
+    inventory:
+      url: ${INVENTORY_URL:http://localhost:8082}
+      read-timeout: ${GATEWAY_INVENTORY_TIMEOUT:2s}
+      breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
+# Same starting values as the monolith's breakers (phase 3 design, 6.6).
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 20
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 2s
+        wait-duration-in-open-state: 10s
+    instances:
+      inventory:
+        base-config: default
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers
+springdoc:
+  swagger-ui:
+    urls:
+      - name: monolith
+        url: /v3/api-docs/monolith
+      - name: inventory
+        url: /v3/api-docs/inventory

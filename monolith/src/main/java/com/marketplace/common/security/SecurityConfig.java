@@ -32,6 +32,7 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(GET, "/api/shops/**", "/api/products/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
+                        .requestMatchers(GET, "/v3/api-docs/**").permitAll()
                         // Read-only breaker states, for the K5 script.
                         .requestMatchers(GET, "/actuator/circuitbreakers/**").permitAll()
                         .requestMatchers(POST, "/api/shops/**", "/api/products/**").hasRole(SELLER)

@@ -34,6 +34,14 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- Before Spring Cloud's BOM, which pins an older Resilience4j: every r4j jar at one version. -->
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-bom</artifactId>
+                <version>${resilience4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>
@@ -49,6 +57,11 @@
             <dependency>
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
                 <version>${springdoc.version}</version>
             </dependency>
             <dependency>
@@ -69,6 +82,7 @@
         <module>monolith</module>
         <module>payment-service</module>
         <module>inventory-service</module>
+        <module>gateway</module>
         <module>web</module>
     </modules>
 </project>

@@ -36,6 +36,13 @@ class SecurityTests {
     @MockitoBean
     JwtDecoder jwtDecoder;
 
+    // The gateway serves these in its Swagger UI, for anyone.
+    @Test
+    void apiDocs_arePublic() {
+        assertThat(mvc.get().uri("/v3/api-docs").exchange()).hasStatusOk()
+                .bodyJson().extractingPath("$.paths['/api/products']").isNotNull();
+    }
+
     @Test
     void createShop_withoutToken_returns401Problem() {
         var result = createShop().exchange();

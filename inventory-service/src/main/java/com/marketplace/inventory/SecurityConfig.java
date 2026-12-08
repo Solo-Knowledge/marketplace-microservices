@@ -26,6 +26,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
+                        .requestMatchers(GET, "/v3/api-docs/**").permitAll()
                         .requestMatchers(GET, "/api/inventory/**").permitAll()
                         .requestMatchers(PUT, "/api/inventory/**").hasRole("SELLER")
                         .requestMatchers("/internal/**").hasRole("SERVICE")

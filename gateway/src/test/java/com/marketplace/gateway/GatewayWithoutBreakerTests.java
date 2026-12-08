@@ -1,0 +1,49 @@
+package com.marketplace.gateway;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.wiremock.spring.ConfigureWireMock;
+import org.wiremock.spring.EnableWireMock;
+import org.wiremock.spring.InjectWireMock;
+
+/** Levels 1 and 2 of the K5 ladder: no breaker on the inventory route, only its timeout. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
+@EnableWireMock({
+        @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
+        @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL")})
+class GatewayWithoutBreakerTests {
+
+    @LocalServerPort
+    int port;
+
+    @InjectWireMock("inventory")
+    WireMockServer inventory;
+
+    @Test
+    void slowInventory_withoutBreaker_returns504AfterTimeout() throws Exception {
+        inventory.stubFor(get(urlMatching("/api/inventory/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+        long started = System.nanoTime();
+        var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/inventory/1"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(504);
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(elapsedMillis).isBetween(300L, 900L);
+    }
+}
