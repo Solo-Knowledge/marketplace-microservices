@@ -16,7 +16,7 @@ Thêm `inventory`, `payment` (giả lập), `cart`, `order` bên cạnh `catalog
 
 ## Giới hạn đã biết
 
-- Bấm "Thanh toán" hai lần đồng thời có thể tạo hai đơn cho cùng một giỏ (kịch bản K3, giai đoạn 5).
+- **Bấm "Thanh toán" hai lần đồng thời thì bị trừ tiền hai lần:** cả hai request đọc cùng một giỏ, tạo hai đơn đã thanh toán và trừ kho hai lần. Đây là kịch bản K3, dự kiến giải ở giai đoạn 5; test `sameBuyerCheckingOutTwiceAtOnce_paysOnce` tái hiện lỗi và đang được tắt (`@Disabled`) cho đến lúc đó.
 - Bước dọn giỏ nằm ngoài transaction của đơn: app chết đúng giữa hai bước thì hàng đã trả tiền vẫn còn trong giỏ.
 - Tiền được "thu" bên trong transaction database. Làm được vì cổng thanh toán là giả lập; cổng thật không rollback được.
 
