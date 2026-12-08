@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
-# End-to-end check against a running stack. Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url]
+# End-to-end check against a running stack, through the gateway.
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
 KEYCLOAK_URL="${2:-http://localhost:8180}"
 WEB_URL="${3:-http://localhost:8081}"
+INVENTORY_URL="${4:-http://localhost:8082}"
+PAYMENT_URL="${5:-http://localhost:8083}"
+MONOLITH_URL="${6:-http://localhost:8090}"
 TIMEOUT_SECONDS=90
 FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
 
 wait_healthy "$BASE_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$MONOLITH_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$WEB_URL" "$TIMEOUT_SECONDS"
 
 seller=$(token seller1) || fail "no token for seller1"
@@ -18,6 +25,13 @@ buyer=$(token buyer1) || fail "no token for buyer1"
 echo "Anonymous and wrong-role requests are rejected"
 request 401 POST /api/shops "" '{"name":"No token","slug":"no-token"}'
 request 403 POST /api/shops "$buyer" '{"name":"Buyer","slug":"buyer-shop"}'
+
+echo "Internal endpoints: absent behind the gateway, closed to user tokens on the service itself"
+request 404 POST /internal/reservations "$buyer" '{}'
+status=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -X POST -H "Authorization: Bearer $buyer" \
+    -H 'Content-Type: application/json' -d '{}' "$INVENTORY_URL/internal/reservations") ||
+    fail "POST $INVENTORY_URL/internal/reservations: no response"
+[[ $status == 403 ]] || fail "POST $INVENTORY_URL/internal/reservations as buyer: expected 403, got $status"
 
 echo "Seller creates two shops with one product each"
 run="smoke-$(date +%s)"

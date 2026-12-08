@@ -1,4 +1,5 @@
-# One Dockerfile for every app in the repo: MODULE picks which one (monolith | web).
+# One Dockerfile for every app in the repo: MODULE picks which one
+# (monolith | inventory-service | payment-service | gateway | web).
 ARG MODULE=monolith
 
 FROM eclipse-temurin:25-jdk AS build
@@ -28,5 +29,5 @@ RUN useradd --system --no-create-home app
 COPY --from=build /workspace/app.jar app.jar
 USER app
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
-EXPOSE 8080 8081
+EXPOSE 8080 8081 8082 8083 8090
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

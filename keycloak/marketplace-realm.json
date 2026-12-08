@@ -10,6 +10,10 @@
       },
       {
         "name": "seller"
+      },
+      {
+        "name": "service",
+        "description": "Another marketplace service calling an internal endpoint"
       }
     ]
   },
@@ -29,12 +33,66 @@
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:8081/*"],
-      "webOrigins": ["http://localhost:8081"],
+      "redirectUris": [
+        "http://localhost:8081/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8081"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:8081/*"
       },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "marketplace-monolith",
+      "name": "Order module calling inventory and payment (secret: local development only)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "monolith-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "marketplace-inventory",
+      "name": "Inventory service calling the catalog (secret: local development only)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "inventory-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
       "protocolMappers": [
         {
           "name": "realm roles",
@@ -507,6 +565,22 @@
       ],
       "realmRoles": [
         "buyer"
+      ]
+    },
+    {
+      "username": "service-account-marketplace-monolith",
+      "enabled": true,
+      "serviceAccountClientId": "marketplace-monolith",
+      "realmRoles": [
+        "service"
+      ]
+    },
+    {
+      "username": "service-account-marketplace-inventory",
+      "enabled": true,
+      "serviceAccountClientId": "marketplace-inventory",
+      "realmRoles": [
+        "service"
       ]
     }
   ]

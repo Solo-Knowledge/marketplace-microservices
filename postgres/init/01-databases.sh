@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# One database and one user per service, in the one PostgreSQL container. The image runs this only
+# when the data volume is new: after upgrading from phase 2, run `docker compose down -v` once.
+set -euo pipefail
+
+create_database() {
+    local name=$1 password=$2
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+        -v name="$name" -v password="$password" <<'SQL'
+CREATE USER :"name" WITH PASSWORD :'password';
+CREATE DATABASE :"name" OWNER :"name";
+SQL
+}
+
+create_database inventory "${INVENTORY_DB_PASSWORD:-inventory}"
+create_database payment "${PAYMENT_DB_PASSWORD:-payment}"

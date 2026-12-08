@@ -53,7 +53,7 @@ Content-Type: application/json
 @productId = {{createProduct.response.body.$.id}}
 @priceyId = {{createPricey.response.body.$.id}}
 
-### Set stock (200; 404 for a moment right after creating the product)
+### Set stock (200; the first PUT creates the stock row)
 PUT {{baseUrl}}/api/inventory/{{productId}}
 Authorization: Bearer {{seller}}
 Content-Type: application/json
