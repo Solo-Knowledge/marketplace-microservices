@@ -19,10 +19,11 @@ final class ShopDtos {
     record UpdateShopRequest(@NotBlank @Size(max = 100) String name) {
     }
 
-    record ShopResponse(UUID id, String name, String slug, Instant createdAt, Instant updatedAt) {
+    record ShopResponse(UUID id, String name, String slug, String ownerId, Instant createdAt,
+            Instant updatedAt) {
 
         static ShopResponse from(Shop shop) {
-            return new ShopResponse(shop.getId(), shop.getName(), shop.getSlug(),
+            return new ShopResponse(shop.getId(), shop.getName(), shop.getSlug(), shop.getOwnerId(),
                     shop.getCreatedAt(), shop.getUpdatedAt());
         }
     }

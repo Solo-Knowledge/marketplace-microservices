@@ -1,5 +1,6 @@
 package com.marketplace.catalog;
 
+import static com.marketplace.TestUsers.seller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
@@ -131,7 +132,7 @@ class ProductApiTests {
         String id = JsonPath.read(created, "$.id");
         Instant createdUpdatedAt = Instant.parse(JsonPath.read(created, "$.updatedAt"));
 
-        var result = mvc.put().uri("/api/products/{id}", id).contentType(APPLICATION_JSON)
+        var result = mvc.put().with(seller("s1")).uri("/api/products/{id}", id).contentType(APPLICATION_JSON)
                 .content("{\"name\":\"Mouse\",\"description\":\"Wireless\",\"price\":25.50}").exchange();
 
         assertThat(result).hasStatusOk();
@@ -147,7 +148,7 @@ class ProductApiTests {
     void deleteProduct_returns204_thenGetReturns404() {
         var id = createProduct(shopA, "Keyboard", "19.99");
 
-        assertThat(mvc.delete().uri("/api/products/{id}", id)).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(mvc.delete().with(seller("s1")).uri("/api/products/{id}", id)).hasStatus(HttpStatus.NO_CONTENT);
         assertProblem(mvc.get().uri("/api/products/{id}", id).exchange(), HttpStatus.NOT_FOUND);
     }
 
@@ -155,15 +156,47 @@ class ProductApiTests {
     void deleteShop_withProducts_returns409() {
         createProduct(shopA, "Keyboard", "19.99");
 
-        var result = mvc.delete().uri("/api/shops/{id}", shopA).exchange();
+        var result = mvc.delete().with(seller("s1")).uri("/api/shops/{id}", shopA).exchange();
 
         assertProblem(result, HttpStatus.CONFLICT);
         assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("products");
         assertThat(mvc.get().uri("/api/shops/{id}", shopA)).hasStatusOk();
     }
 
+    @Test
+    void createProduct_inAnotherSellersShop_returns403() {
+        var result = mvc.post().with(seller("s2")).uri("/api/products").contentType(APPLICATION_JSON)
+                .content(productJson(shopA, "Keyboard", "19.99")).exchange();
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/products?shopId={id}", shopA))
+                .bodyJson().extractingPath("$.totalElements").isEqualTo(0);
+    }
+
+    @Test
+    void updateProduct_ofAnotherSellersShop_returns403() {
+        var id = createProduct(shopA, "Keyboard", "19.99");
+
+        var result = mvc.put().with(seller("s2")).uri("/api/products/{id}", id).contentType(APPLICATION_JSON)
+                .content("{\"name\":\"Hijacked\",\"price\":0.01}").exchange();
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/products/{id}", id)).bodyJson().extractingPath("$.name")
+                .isEqualTo("Keyboard");
+    }
+
+    @Test
+    void deleteProduct_ofAnotherSellersShop_returns403() {
+        var id = createProduct(shopA, "Keyboard", "19.99");
+
+        var result = mvc.delete().with(seller("s2")).uri("/api/products/{id}", id).exchange();
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/products/{id}", id)).hasStatusOk();
+    }
+
     private MvcTestResult post(String body) {
-        return mvc.post().uri("/api/products").contentType(APPLICATION_JSON).content(body).exchange();
+        return mvc.post().with(seller("s1")).uri("/api/products").contentType(APPLICATION_JSON).content(body).exchange();
     }
 
     private static String productJson(String shopId, String name, String price) {
@@ -171,7 +204,7 @@ class ProductApiTests {
     }
 
     private String createShop(String slug) {
-        return createdId(mvc.post().uri("/api/shops").contentType(APPLICATION_JSON)
+        return createdId(mvc.post().with(seller("s1")).uri("/api/shops").contentType(APPLICATION_JSON)
                 .content("{\"name\":\"%s\",\"slug\":\"%s\"}".formatted(slug, slug)).exchange());
     }
 

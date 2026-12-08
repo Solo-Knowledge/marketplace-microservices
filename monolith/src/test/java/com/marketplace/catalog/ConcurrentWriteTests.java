@@ -1,5 +1,6 @@
 package com.marketplace.catalog;
 
+import static com.marketplace.TestUsers.seller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
@@ -49,7 +50,7 @@ class ConcurrentWriteTests {
     @BeforeEach
     void setUp() {
         jdbcTemplate.execute("TRUNCATE products, shops");
-        jdbcTemplate.update("INSERT INTO shops VALUES (?, 'Shop', 'shop', now(), now())", shopId);
+        jdbcTemplate.update("INSERT INTO shops VALUES (?, 'Shop', 'shop', now(), now(), 's1')", shopId);
     }
 
     @Test
@@ -57,7 +58,7 @@ class ConcurrentWriteTests {
         insertProduct();
 
         var result = whileUncommitted("DELETE FROM products WHERE id = '" + productId + "'",
-                () -> mvc.delete().uri("/api/products/{id}", productId).exchange());
+                () -> mvc.delete().with(seller("s1")).uri("/api/products/{id}", productId).exchange());
 
         assertProblem(result, HttpStatus.CONFLICT);
     }
@@ -67,7 +68,7 @@ class ConcurrentWriteTests {
         insertProduct();
 
         var result = whileUncommitted("DELETE FROM products WHERE id = '" + productId + "'",
-                () -> mvc.put().uri("/api/products/{id}", productId).contentType(APPLICATION_JSON)
+                () -> mvc.put().with(seller("s1")).uri("/api/products/{id}", productId).contentType(APPLICATION_JSON)
                         .content("{\"name\":\"New\",\"price\":2.00}").exchange());
 
         assertProblem(result, HttpStatus.CONFLICT);
@@ -78,7 +79,7 @@ class ConcurrentWriteTests {
         var result = whileUncommitted(
                 "INSERT INTO products VALUES ('%s', '%s', 'P', NULL, 1.00, now(), now())"
                         .formatted(productId, shopId),
-                () -> mvc.delete().uri("/api/shops/{id}", shopId).exchange());
+                () -> mvc.delete().with(seller("s1")).uri("/api/shops/{id}", shopId).exchange());
 
         assertProblem(result, HttpStatus.CONFLICT);
         assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("products");
@@ -87,7 +88,7 @@ class ConcurrentWriteTests {
     @Test
     void createProduct_whileShopIsBeingDeleted_returns404() throws Exception {
         var result = whileUncommitted("DELETE FROM shops WHERE id = '" + shopId + "'",
-                () -> mvc.post().uri("/api/products").contentType(APPLICATION_JSON)
+                () -> mvc.post().with(seller("s1")).uri("/api/products").contentType(APPLICATION_JSON)
                         .content("{\"shopId\":\"%s\",\"name\":\"P\",\"price\":1.00}".formatted(shopId))
                         .exchange());
 

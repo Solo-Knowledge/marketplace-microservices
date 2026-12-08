@@ -22,6 +22,8 @@ class Shop {
 
     private String slug;
 
+    private String ownerId;
+
     @CreationTimestamp
     private Instant createdAt;
 
@@ -31,9 +33,10 @@ class Shop {
     protected Shop() {
     }
 
-    Shop(String name, String slug) {
+    Shop(String name, String slug, String ownerId) {
         this.name = name;
         this.slug = slug;
+        this.ownerId = ownerId;
     }
 
     void rename(String name) {
@@ -50,6 +53,10 @@ class Shop {
 
     String getSlug() {
         return slug;
+    }
+
+    String getOwnerId() {
+        return ownerId;
     }
 
     Instant getCreatedAt() {

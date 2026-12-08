@@ -4,6 +4,7 @@ import com.marketplace.catalog.ProductDtos.CreateProductRequest;
 import com.marketplace.catalog.ProductDtos.ProductResponse;
 import com.marketplace.catalog.ProductDtos.UpdateProductRequest;
 import com.marketplace.common.error.NotFoundException;
+import com.marketplace.common.security.CurrentUser;
 import com.marketplace.common.web.PageResponse;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
@@ -27,7 +28,7 @@ class ProductService {
 
     @Transactional
     ProductResponse create(CreateProductRequest request) {
-        shopService.require(request.shopId());
+        shopService.requireOwned(request.shopId(), CurrentUser.id());
         Product product = new Product(request.shopId(), request.name(), request.description(), request.price());
         try {
             return ProductResponse.from(productRepository.saveAndFlush(product));
@@ -54,7 +55,7 @@ class ProductService {
 
     @Transactional
     ProductResponse update(UUID id, UpdateProductRequest request) {
-        Product product = require(id);
+        Product product = requireOwned(id);
         product.update(request.name(), request.description(), request.price());
         // Flush so @UpdateTimestamp is set before the response is built.
         productRepository.flush();
@@ -63,7 +64,13 @@ class ProductService {
 
     @Transactional
     void delete(UUID id) {
-        productRepository.delete(require(id));
+        productRepository.delete(requireOwned(id));
+    }
+
+    private Product requireOwned(UUID id) {
+        Product product = require(id);
+        shopService.requireOwned(product.getShopId(), CurrentUser.id());
+        return product;
     }
 
     private Product require(UUID id) {

@@ -5,10 +5,12 @@ import com.marketplace.catalog.ShopDtos.ShopResponse;
 import com.marketplace.catalog.ShopDtos.UpdateShopRequest;
 import com.marketplace.common.error.ConflictException;
 import com.marketplace.common.error.NotFoundException;
+import com.marketplace.common.security.CurrentUser;
 import com.marketplace.common.web.PageResponse;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +29,8 @@ class ShopService {
     // The unique constraint is the source of truth.
     ShopResponse create(CreateShopRequest request) {
         try {
-            return ShopResponse.from(shopRepository.saveAndFlush(new Shop(request.name(), request.slug())));
+            return ShopResponse.from(shopRepository.saveAndFlush(
+                    new Shop(request.name(), request.slug(), CurrentUser.id())));
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("Slug '%s' is already taken".formatted(request.slug()));
         }
@@ -43,7 +46,7 @@ class ShopService {
 
     @Transactional
     ShopResponse rename(UUID id, UpdateShopRequest request) {
-        Shop shop = require(id);
+        Shop shop = requireOwned(id, CurrentUser.id());
         shop.rename(request.name());
         // Flush so @UpdateTimestamp is set before the response is built.
         shopRepository.flush();
@@ -52,7 +55,7 @@ class ShopService {
 
     @Transactional
     void delete(UUID id) {
-        Shop shop = require(id);
+        Shop shop = requireOwned(id, CurrentUser.id());
         if (productRepository.existsByShopId(id)) {
             throw stillHasProducts(id);
         }
@@ -69,7 +72,15 @@ class ShopService {
         return new ConflictException("Shop %s still has products; delete them first".formatted(id));
     }
 
-    Shop require(UUID id) {
+    Shop requireOwned(UUID shopId, String userId) {
+        Shop shop = require(shopId);
+        if (!shop.getOwnerId().equals(userId)) {
+            throw new AccessDeniedException("Shop %s belongs to another seller".formatted(shopId));
+        }
+        return shop;
+    }
+
+    private Shop require(UUID id) {
         return shopRepository.findById(id).orElseThrow(() -> new NotFoundException("Shop", id));
     }
 }

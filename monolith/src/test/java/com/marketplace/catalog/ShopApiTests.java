@@ -1,5 +1,6 @@
 package com.marketplace.catalog;
 
+import static com.marketplace.TestUsers.seller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
@@ -94,7 +95,7 @@ class ShopApiTests {
         String id = JsonPath.read(created, "$.id");
         Instant createdUpdatedAt = Instant.parse(JsonPath.read(created, "$.updatedAt"));
 
-        var result = mvc.put().uri("/api/shops/{id}", id).contentType(APPLICATION_JSON)
+        var result = mvc.put().with(seller("s1")).uri("/api/shops/{id}", id).contentType(APPLICATION_JSON)
                 .content("{\"name\":\"New\"}").exchange();
 
         assertThat(result).hasStatusOk();
@@ -145,12 +146,41 @@ class ShopApiTests {
     void deleteShop_returns204_thenGetReturns404() {
         var id = createShop("Shop A", "shop-a");
 
-        assertThat(mvc.delete().uri("/api/shops/{id}", id)).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(mvc.delete().with(seller("s1")).uri("/api/shops/{id}", id)).hasStatus(HttpStatus.NO_CONTENT);
         assertProblem(mvc.get().uri("/api/shops/{id}", id).exchange(), HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void createShop_setsOwnerFromToken() {
+        var result = post("{\"name\":\"Shop A\",\"slug\":\"shop-a\"}");
+
+        assertThat(result).hasStatus(HttpStatus.CREATED);
+        assertThat(result).bodyJson().extractingPath("$.ownerId").isEqualTo("s1");
+    }
+
+    @Test
+    void renameShop_ofAnotherSeller_returns403() {
+        var id = createShop("Shop A", "shop-a");
+
+        var result = mvc.put().with(seller("s2")).uri("/api/shops/{id}", id).contentType(APPLICATION_JSON)
+                .content("{\"name\":\"Hijacked\"}").exchange();
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/shops/{id}", id)).bodyJson().extractingPath("$.name").isEqualTo("Shop A");
+    }
+
+    @Test
+    void deleteShop_ofAnotherSeller_returns403() {
+        var id = createShop("Shop A", "shop-a");
+
+        var result = mvc.delete().with(seller("s2")).uri("/api/shops/{id}", id).exchange();
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/shops/{id}", id)).hasStatusOk();
+    }
+
     private MvcTestResult post(String body) {
-        return mvc.post().uri("/api/shops").contentType(APPLICATION_JSON).content(body).exchange();
+        return mvc.post().with(seller("s1")).uri("/api/shops").contentType(APPLICATION_JSON).content(body).exchange();
     }
 
     private String createShop(String name, String slug) {

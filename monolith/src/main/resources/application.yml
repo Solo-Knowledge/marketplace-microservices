@@ -12,6 +12,14 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Both are set on purpose: the keys come from jwk-set-uri (no discovery call at startup),
+          # and issuer-uri is still checked against the token's iss claim.
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
   data:
     web:
       pageable:
