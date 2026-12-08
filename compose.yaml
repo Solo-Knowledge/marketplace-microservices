@@ -1,15 +1,19 @@
 services:
+  # One container, one database and user per service (created by postgres/init on a new volume).
   postgres:
     image: postgres:18-alpine
     environment:
       POSTGRES_DB: marketplace
       POSTGRES_USER: marketplace
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
     ports:
-      - "5432:5432" # for running the app from the IDE or ./mvnw spring-boot:run
+      - "5432:5432" # for running the apps from the IDE or ./mvnw spring-boot:run
     volumes:
       # PostgreSQL 18 images expect the mount here, not at .../data
       - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
       interval: 5s
@@ -23,7 +27,7 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      # Tokens always name this issuer, while the app fetches signing keys over the Compose network.
+      # Tokens always name this issuer, while the apps reach Keycloak over the Compose network.
       KC_HOSTNAME: http://localhost:8180
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
@@ -45,7 +49,30 @@ services:
       retries: 40
       start_period: 20s
 
-  app:
+  # The only entry point from outside: routes /api/** and hides /internal/**.
+  gateway:
+    build:
+      context: .
+      args:
+        MODULE: gateway
+    depends_on:
+      monolith:
+        condition: service_started
+      inventory:
+        condition: service_started
+    environment:
+      MONOLITH_URL: http://monolith:8090
+      # Chaos mode points this at Toxiproxy (see README).
+      INVENTORY_URL: ${GATEWAY_INVENTORY_URL:-http://inventory:8082}
+      GATEWAY_INVENTORY_TIMEOUT: ${GATEWAY_INVENTORY_TIMEOUT:-2s}
+      GATEWAY_BREAKER_ENABLED: ${GATEWAY_BREAKER_ENABLED:-true}
+      SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
+    mem_limit: 320m
+    ports:
+      - "8080:8080"
+
+  # Catalog, cart and order. Calls inventory and payment directly, not through the gateway.
+  monolith:
     build:
       context: .
       args:
@@ -59,9 +86,53 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/marketplace
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      INVENTORY_URL: ${INVENTORY_URL:-http://inventory:8082}
+      PAYMENT_URL: ${PAYMENT_URL:-http://payment:8083}
+      INVENTORY_READ_TIMEOUT: ${INVENTORY_READ_TIMEOUT:-2s}
+      MARKETPLACE_RESILIENCE_ENABLED: ${MARKETPLACE_RESILIENCE_ENABLED:-true}
+      SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
     mem_limit: 512m
     ports:
-      - "8080:8080"
+      - "8090:8090" # for debugging; everything else goes through the gateway
+
+  inventory:
+    build:
+      context: .
+      args:
+        MODULE: inventory-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      CATALOG_URL: http://monolith:8090
+    mem_limit: 384m
+    ports:
+      - "8082:8082" # for debugging
+
+  payment:
+    build:
+      context: .
+      args:
+        MODULE: payment-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+    mem_limit: 384m
+    ports:
+      - "8083:8083" # for debugging
 
   # Buyer and seller UI. It signs users in with Keycloak and calls the API with their token.
   web:
@@ -70,12 +141,12 @@ services:
       args:
         MODULE: web
     depends_on:
-      app:
+      gateway:
         condition: service_started
       keycloak:
         condition: service_healthy
     environment:
-      MARKETPLACE_API_URL: http://app:8080
+      MARKETPLACE_API_URL: http://gateway:8080
       # The browser is sent to localhost:8180; this container fetches tokens over the Compose network.
       MARKETPLACE_KEYCLOAK_INTERNAL_URL: http://keycloak:8080
     mem_limit: 384m

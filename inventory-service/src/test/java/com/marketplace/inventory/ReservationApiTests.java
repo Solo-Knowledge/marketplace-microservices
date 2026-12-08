@@ -91,6 +91,9 @@ class ReservationApiTests {
     void apiDocs_arePublic() {
         assertThat(mvc.get().uri("/v3/api-docs").exchange()).hasStatusOk()
                 .bodyJson().extractingPath("$.paths['/api/inventory/{productId}']").isNotNull();
+        // Relative, so Swagger UI calls whatever host served the document: the gateway.
+        assertThat(mvc.get().uri("/v3/api-docs").exchange()).bodyJson().extractingPath("$.servers[0].url")
+                .isEqualTo("/");
     }
 
     @Test

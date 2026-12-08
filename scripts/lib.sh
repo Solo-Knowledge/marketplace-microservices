@@ -42,13 +42,8 @@ expect() {
     jq -e "$1" "$BODY" >/dev/null || fail "expected $1, got: $(cat "$BODY")"
 }
 
-# set_stock TOKEN PRODUCT_ID QUANTITY: the stock item appears shortly after the product does
+# set_stock TOKEN PRODUCT_ID QUANTITY: creates the stock row on first use
 set_stock() {
-    local deadline=$((SECONDS + 15))
-    until curl -fsS --max-time 5 -o /dev/null "$BASE_URL/api/inventory/$2" 2>/dev/null; do
-        ((SECONDS < deadline)) || fail "no stock item for product $2"
-        sleep 1
-    done
     request 200 PUT "/api/inventory/$2" "$1" "{\"available\":$3}"
 }
 

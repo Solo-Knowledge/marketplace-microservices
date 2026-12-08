@@ -25,8 +25,7 @@ jobs:
         with:
           name: surefire-reports
           path: |
-            monolith/target/surefire-reports
-            web/target/surefire-reports
+            */target/surefire-reports
 
   compose-smoke:
     needs: test
