@@ -8,5 +8,5 @@ interface ReservationRepository extends JpaRepository<Reservation, UUID> {
 
     boolean existsByOrderId(UUID orderId);
 
-    List<Reservation> findByOrderIdAndStatusOrderByProductId(UUID orderId, Reservation.Status status);
+    List<Reservation> findByOrderIdAndStatus(UUID orderId, Reservation.Status status);
 }
