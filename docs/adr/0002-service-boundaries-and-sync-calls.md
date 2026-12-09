@@ -14,6 +14,8 @@ Ràng buộc: một người làm, một máy cá nhân (~15 GB RAM), mọi th�
 
 **Tách Inventory và Payment trước.** Hai module này nằm giữa luồng checkout, nên tách chúng là đủ để thấy cả lỗi dây chuyền lẫn mất nhất quán. Payment không phụ thuộc ai; Inventory chỉ cần hỏi Catalog ai là chủ sản phẩm. Catalog, Cart, Order vẫn ở monolith (cổng 8090) đến giai đoạn 5.
 
+> **Đính chính (2026-12-09):** câu "Catalog, Cart, Order vẫn ở monolith đến giai đoạn 5" sai so với lộ trình trong [spec](../superpowers/specs/2026-12-08-marketplace-microservices-design.md). Theo spec, Order được tách ở giai đoạn 4; chỉ Catalog và Cart ở lại monolith đến giai đoạn 5. Câu này được viết lúc làm tài liệu giai đoạn 3, không có thảo luận nào dẫn tới, nên không phải một quyết định. Lý do tách Order ở giai đoạn 4 ghi ở mục 6.2.1 của spec.
+
 **Database-per-service trong một container PostgreSQL.** Mỗi service một database và một user riêng (`marketplace`, `inventory`, `payment`), tạo bằng script khởi tạo của container. Service không đọc database của nhau. Một container thay vì ba là để vừa RAM; ranh giới nằm ở user và database, không ở container.
 
 **Không dùng service discovery hay config server (Eureka, Consul, Config Server).** Mỗi service chạy một instance, địa chỉ là tên service trong Compose, cấu hình là biến môi trường. Giai đoạn 8 giao việc này cho Kubernetes Service và ConfigMap.
