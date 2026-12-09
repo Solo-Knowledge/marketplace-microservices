@@ -4,18 +4,23 @@ import com.marketplace.common.error.NotFoundException;
 import com.marketplace.common.web.PageResponse;
 import com.marketplace.order.OrderDtos.OrderResponse;
 import com.marketplace.order.OrderDtos.OrderSummary;
+import com.marketplace.common.error.ConflictException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional(readOnly = true)
@@ -28,11 +33,14 @@ class OrderService {
     private final OrderRepository orders;
     private final OrderEvents events;
     private final SagaCommands commands;
+    private final TransactionTemplate tx;
 
-    OrderService(OrderRepository orders, OrderEvents events, SagaCommands commands) {
+    OrderService(OrderRepository orders, OrderEvents events, SagaCommands commands,
+            PlatformTransactionManager txManager) {
         this.orders = orders;
         this.events = events;
         this.commands = commands;
+        this.tx = new TransactionTemplate(txManager);
     }
 
     PageResponse<OrderSummary> listForBuyer(String buyerId, Pageable pageable) {
@@ -78,6 +86,87 @@ class OrderService {
         commands.releaseStock(order.getId());
         events.publish(order, "OrderCancelled");
         return OrderResponse.from(order);
+    }
+
+    /**
+     * Starts a payment attempt for a reserved order; an order already being paid just comes back unchanged. When
+     * a concurrent change wins the race on the order's version, the order is read again: it is being paid, or
+     * the request conflicts. Runs without a transaction of its own so the failed commit can be caught here.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    OrderResponse pay(UUID orderId, String buyerId) {
+        try {
+            return tx.execute(status -> startPayment(orderId, buyerId));
+        } catch (OptimisticLockingFailureException ex) {
+            log.debug("Order {} changed while starting its payment, reading it again", orderId);
+            return tx.execute(status -> {
+                Order order = ownOrder(orderId, buyerId);
+                if (order.getStatus() == OrderStatus.PAYING) {
+                    return OrderResponse.from(order);
+                }
+                throw new ConflictException("Order %s is %s and cannot be paid".formatted(orderId, order.getStatus()));
+            });
+        }
+    }
+
+    private OrderResponse startPayment(UUID orderId, String buyerId) {
+        Order order = ownOrder(orderId, buyerId);
+        if (order.getStatus() == OrderStatus.PAYING) {
+            return OrderResponse.from(order);
+        }
+        if (order.getStatus() == OrderStatus.RESERVED && order.isPaymentOverdue(Instant.now())) {
+            throw new ConflictException("The payment deadline has passed");
+        }
+        order.startPayment(UUID.randomUUID());
+        commands.chargePayment(order);
+        events.publish(order, "OrderPaymentStarted");
+        return OrderResponse.from(order);
+    }
+
+    /** The payment attempt succeeded: the order is paid and inventory is told to make the reservation final. */
+    @Transactional
+    void paymentSucceeded(UUID orderId, UUID attemptId) {
+        currentAttempt(orderId, attemptId, "PaymentSucceeded").ifPresent(order -> {
+            order.paymentSucceeded();
+            commands.commitStock(order.getId());
+            events.publish(order, "OrderPaid");
+        });
+    }
+
+    /** The payment attempt failed: the buyer may try again until the deadline, after which the order expires. */
+    @Transactional
+    void paymentFailed(UUID orderId, UUID attemptId, String reason, Instant now) {
+        currentAttempt(orderId, attemptId, "PaymentFailed").ifPresent(order -> {
+            order.paymentFailed(reason, now);
+            if (order.getStatus() == OrderStatus.CANCELLED) {
+                commands.releaseStock(order.getId());
+                events.publish(order, "OrderCancelled");
+            } else {
+                events.publish(order, "OrderPaymentFailed");
+            }
+        });
+    }
+
+    // Someone else's order is reported as missing, so ids cannot be probed.
+    private Order ownOrder(UUID orderId, String buyerId) {
+        return orders.findById(orderId)
+                .filter(order -> order.getBuyerId().equals(buyerId))
+                .orElseThrow(() -> new NotFoundException("Order", orderId));
+    }
+
+    // A result for an attempt that is not the current one (a duplicate, a late answer) is skipped.
+    private Optional<Order> currentAttempt(UUID orderId, UUID attemptId, String messageType) {
+        Order order = orders.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("{} for unknown order {}, ignoring", messageType, orderId);
+            return Optional.empty();
+        }
+        if (order.getStatus() != OrderStatus.PAYING || !order.isCurrentAttempt(attemptId)) {
+            log.info("{} for attempt {} of order {} which is {}, ignoring", messageType, attemptId, orderId,
+                    order.getStatus());
+            return Optional.empty();
+        }
+        return Optional.of(order);
     }
 
     /** Inventory holds the stock: an order still waiting for it is now reserved, with a time limit to pay. */
