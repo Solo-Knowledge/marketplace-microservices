@@ -91,7 +91,7 @@ wait_cart_empty_of() {
 
 # Chaos mode: the gateway reaches inventory through Toxiproxy.
 # Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
-TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:8474}"
+TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:${TOXIPROXY_API_PORT:-8474}}"
 chaos_up() {
     GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
 }

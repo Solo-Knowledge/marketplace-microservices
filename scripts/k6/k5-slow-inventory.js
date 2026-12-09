@@ -1,6 +1,7 @@
-// K5: a slow inventory service under steady mixed load. Run it with scripts/k5-slow-inventory.sh.
+// K5 (phase 4a): a slow inventory service under steady mixed load. Run it with scripts/k5-slow-inventory.sh.
 // Three 60 s phases: normal, inventory 5 s late each way (Toxiproxy), normal again.
 // Traffic: 70% product list, 20% checkout of one product, 10% stock lookup, at a fixed arrival rate.
+// Checkout is the order service's: it answers PENDING without calling inventory, so it should not slow down.
 import { check, fail } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
@@ -14,7 +15,7 @@ const RATE = Number(__ENV.RATE || 50);
 const PRE_VUS = Number(__ENV.PRE_VUS || 100);
 const MAX_VUS = Number(__ENV.MAX_VUS || 1000);
 const LEVEL = __ENV.LEVEL || 'adhoc';
-const RESULT = __ENV.RESULT || `/results/k5-level-${LEVEL}.json`;
+const RESULT = __ENV.RESULT || '/results/k5-level-3-phase-4.json';
 const PHASE_SECONDS = 60;
 const BUYERS = 20;
 const PRODUCTS = 20;
@@ -22,7 +23,7 @@ const KINDS = ['view_products', 'checkout', 'view_stock', 'probe_monolith'];
 const PHASES = ['1', '2', '3'];
 const TIMEOUT = '30s';
 
-const paid = new Rate('checkout_paid');
+const pending = new Rate('checkout_pending');
 
 // One submetric per kind and phase; the thresholds are always true and only make k6 report them.
 const thresholds = {};
@@ -34,7 +35,7 @@ for (const kind of KINDS) {
     }
 }
 for (const phase of PHASES) {
-    thresholds[`checkout_paid{phase:${phase}}`] = ['rate>=0'];
+    thresholds[`checkout_pending{phase:${phase}}`] = ['rate>=0'];
 }
 
 export const options = {
@@ -117,9 +118,7 @@ function tags(kind) {
 }
 
 export function setup() {
-    for (const proxy of ['inventory', 'payment']) {
-        clearToxics(proxy);
-    }
+    clearToxics('inventory');
     const seller = token('seller1');
     const shop = required(http.post(`${BASE_URL}/api/shops`,
         JSON.stringify({ name: 'K5 load', slug: `k5-${Date.now()}` }), { headers: json(seller) }), 201);
@@ -159,7 +158,7 @@ export default function ({ buyers, products }) {
         const response = http.post(`${BASE_URL}/api/checkout`, null, { headers: json(buyer), tags: t, timeout: TIMEOUT });
         if (response.status === 200) {
             for (const order of response.json('orders')) {
-                paid.add(order.status === 'PAID', { phase: t.phase });
+                pending.add(order.status === 'PENDING', { phase: t.phase });
             }
         }
     } else {
@@ -172,12 +171,13 @@ export function probeMonolith() {
     http.get(`${MONOLITH_URL}/api/products?page=0&size=20`, { tags: tags('probe_monolith'), timeout: TIMEOUT });
 }
 
+// Only the gateway's breakers are sampled: the order service keeps /actuator/circuitbreakers closed
+// (401) and inventory does not expose it.
 export function logBreakers() {
     const t = { kind: 'control', phase: phase() };
     const elapsed = Math.round((Date.now() - exec.scenario.startTime) / 1000);
-    const monolith = http.get(`${MONOLITH_URL}/actuator/circuitbreakers`, { tags: t, timeout: '4s' });
     const gateway = http.get(`${BASE_URL}/actuator/circuitbreakers`, { tags: t, timeout: '4s' });
-    console.log(`BREAKERS ${JSON.stringify({ second: elapsed, monolith: states(monolith), gateway: states(gateway) })}`);
+    console.log(`BREAKERS ${JSON.stringify({ second: elapsed, gateway: states(gateway) })}`);
 }
 
 function states(response) {
@@ -228,14 +228,14 @@ export function handleSummary(data) {
             });
         }
     }
-    const checkoutPaid = PHASES.map((phase) => ({
-        phase: Number(phase), rate: value(data, `checkout_paid{phase:${phase}}`, 'rate'),
+    const checkoutPending = PHASES.map((phase) => ({
+        phase: Number(phase), rate: value(data, `checkout_pending{phase:${phase}}`, 'rate'),
     }));
     const result = {
         level: LEVEL, rate: RATE, preAllocatedVUs: PRE_VUS, maxVUs: MAX_VUS,
         droppedIterations: value(data, 'dropped_iterations', 'count') || 0,
         maxVUsUsed: value(data, 'vus_max', 'max'),
-        rows, checkoutPaid,
+        rows, checkoutPending,
     };
     const fmt = (v, d) => (v === null || v === undefined ? '-' : Number(v).toFixed(d));
     let table = `\nK5 level ${LEVEL}, ${RATE} req/s, dropped iterations ${result.droppedIterations}\n`;
@@ -245,6 +245,6 @@ export function handleSummary(data) {
             + `${fmt(r.medianMs, 0).padStart(11)}${fmt(r.p95Ms, 0).padStart(10)}`
             + `${(r.errorRate === null ? '-' : (100 * r.errorRate).toFixed(1) + '%').padStart(8)}\n`;
     }
-    table += `checkout PAID: ${checkoutPaid.map((c) => `phase ${c.phase} ${c.rate === null ? '-' : (100 * c.rate).toFixed(0) + '%'}`).join(', ')}\n`;
+    table += `checkout PENDING: ${checkoutPending.map((c) => `phase ${c.phase} ${c.rate === null ? '-' : (100 * c.rate).toFixed(0) + '%'}`).join(', ')}\n`;
     return { stdout: table, [RESULT]: JSON.stringify(result, null, 2) };
 }
