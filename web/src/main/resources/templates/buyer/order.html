@@ -7,24 +7,39 @@
 
     <dl>
         <dt>Shop</dt>
-        <dd th:text="${shopName}">Shop</dd>
+        <dd th:text="${order.shopName}">Shop</dd>
         <dt>Ngày đặt</dt>
         <dd th:text="${@labels.time(order.createdAt)}">01/12/2026 10:00</dd>
         <dt>Trạng thái</dt>
         <dd>
-            <!-- Polls itself while the order is still being processed, then stops. -->
+            <!-- Polls itself while the order is still in progress, then stops. Pay and cancel swap it too. -->
             <th:block th:fragment="status-badge">
-                <span th:if="${@labels.inProgress(order.status)}"
-                      th:attr="hx-get=@{/orders/{id}/status(id=${order.id})}" hx-trigger="every 3s" hx-swap="outerHTML">
+                <div class="order-status" hx-swap="outerHTML" th:with="poll=${@labels.inProgress(order.status)}"
+                     th:attr="hx-get=${poll} ? @{/orders/{id}/status(id=${order.id})}, hx-trigger=${poll} ? 'every 3s'">
                     <th:block th:insert="~{:: status-text}"></th:block>
-                </span>
-                <span th:unless="${@labels.inProgress(order.status)}">
-                    <th:block th:insert="~{:: status-text}"></th:block>
-                </span>
+                    <div th:if="${order.status == 'RESERVED'}" class="order-actions">
+                        <p th:if="${order.paymentFailure}"
+                           th:text="|Lần thanh toán trước không thành công: ${@labels.paymentFailure(order.paymentFailure)}|">
+                            Lần thanh toán trước không thành công</p>
+                        <!-- Counted down in the browser (see layout.html) against the ISO instant as the API sent it. -->
+                        <p th:if="${order.paymentDeadline}">
+                            <span th:attr="data-deadline=${order.paymentDeadline}">còn --:-- để thanh toán</span>
+                            <strong data-expired hidden>Đã quá hạn thanh toán</strong>
+                        </p>
+                        <div data-buttons role="group">
+                            <button type="button" hx-target="closest .order-status" hx-swap="outerHTML" hx-disabled-elt="this"
+                                    th:attr="hx-post=@{/orders/{id}/pay(id=${order.id})}">Thanh toán</button>
+                            <button type="button" class="secondary" hx-target="closest .order-status" hx-swap="outerHTML"
+                                    hx-disabled-elt="this"
+                                    th:attr="hx-post=@{/orders/{id}/cancel(id=${order.id})}">Huỷ đơn</button>
+                        </div>
+                    </div>
+                </div>
             </th:block>
             <th:block th:if="false">
                 <th:block th:fragment="status-text">
                     <strong th:text="${@labels.status(order.status)}">Trạng thái</strong>
+                    <span th:if="${order.status == 'PAYING'}">Đang thanh toán…</span>
                     <span th:if="${order.cancelReason}" th:text="|· ${@labels.cancelReason(order.cancelReason)}|">· Lý do</span>
                 </th:block>
             </th:block>

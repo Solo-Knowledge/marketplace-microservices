@@ -1,7 +1,6 @@
 package com.marketplace.web.buyer;
 
 import com.marketplace.web.PageLinks;
-import com.marketplace.web.api.ApiDtos.OrderDetail;
 import com.marketplace.web.api.MarketplaceApi;
 import java.util.Map;
 import java.util.UUID;
@@ -9,6 +8,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /** The buyer's orders. The API only returns the caller's own orders (404 for anyone else's). */
@@ -31,10 +31,7 @@ class OrderPageController {
 
     @GetMapping("/orders/{id}")
     String order(@PathVariable UUID id, Model model) {
-        OrderDetail order = api.getOrder(id);
-        model.addAttribute("order", order);
-        model.addAttribute("shopName",
-                ProductPageController.shopNames(api).getOrDefault(order.shopId(), order.shopId().toString()));
+        model.addAttribute("order", api.getOrder(id));
         return "buyer/order";
     }
 
@@ -42,6 +39,19 @@ class OrderPageController {
     @GetMapping("/orders/{id}/status")
     String status(@PathVariable UUID id, Model model) {
         model.addAttribute("order", api.getOrder(id));
+        return "buyer/order :: status-badge";
+    }
+
+    /** Starts a payment attempt; the API answers 202 and the status polling picks up the outcome. */
+    @PostMapping("/orders/{id}/pay")
+    String pay(@PathVariable UUID id, Model model) {
+        model.addAttribute("order", api.pay(id));
+        return "buyer/order :: status-badge";
+    }
+
+    @PostMapping("/orders/{id}/cancel")
+    String cancel(@PathVariable UUID id, Model model) {
+        model.addAttribute("order", api.cancel(id));
         return "buyer/order :: status-badge";
     }
 }
