@@ -58,12 +58,42 @@ wait_healthy() {
     done
 }
 
-# Chaos mode: the monolith and the gateway reach inventory and payment through Toxiproxy.
+# wait_status ORDER_ID STATUS TOKEN [SECONDS=30]: polls GET /api/orders/ID every 0.5 s until it has STATUS
+wait_status() {
+    local order_id=$1 wanted=$2 bearer=$3 timeout=${4:-30}
+    local deadline=$((SECONDS + timeout)) status="" last="no answer"
+    while ((SECONDS < deadline)); do
+        status=$(call GET "/api/orders/$order_id" "$bearer") || true
+        if [[ $status == 200 ]]; then
+            last=$(jq -r .status "$BODY")
+            [[ $last == "$wanted" ]] && return 0
+        else
+            last="HTTP $status"
+        fi
+        sleep 0.5
+    done
+    fail "order $order_id did not reach $wanted within ${timeout}s, last status: $last"
+}
+
+# wait_cart_empty_of PRODUCT_ID TOKEN [SECONDS=10]: until the buyer's cart no longer holds the product
+wait_cart_empty_of() {
+    local product_id=$1 bearer=$2 timeout=${3:-10}
+    local deadline=$((SECONDS + timeout))
+    while ((SECONDS < deadline)); do
+        if [[ $(call GET /api/cart "$bearer") == 200 ]] &&
+            jq -e --arg p "$product_id" '[.items[].productId] | index($p) | not' "$BODY" >/dev/null; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    fail "product $product_id is still in the cart after ${timeout}s"
+}
+
+# Chaos mode: the gateway reaches inventory through Toxiproxy.
 # Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
 TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:8474}"
 chaos_up() {
-    INVENTORY_URL=http://toxiproxy:18082 PAYMENT_URL=http://toxiproxy:18083 \
-        GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
+    GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
 }
 
 # toxic_latency PROXY MILLIS STREAM...: one latency toxic per stream (upstream, downstream)

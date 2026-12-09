@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
     ports:
       - "5432:5432" # for running the apps from the IDE or ./mvnw spring-boot:run
     volumes:
@@ -49,6 +50,38 @@ services:
       retries: 40
       start_period: 20s
 
+  # Single-node Kafka in KRaft mode (broker and controller in one). Topics are created by the
+  # services' own configuration, never automatically.
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      # Inside Compose use kafka:9092; from the host (IDE, tests) use localhost:9094.
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    mem_limit: 768m
+    ports:
+      - "9094:9094" # for running the apps from the IDE
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
   # The only entry point from outside: routes /api/** and hides /internal/**.
   gateway:
     build:
@@ -60,9 +93,13 @@ services:
         condition: service_started
       inventory:
         condition: service_started
+      order:
+        condition: service_started
     environment:
       MONOLITH_URL: http://monolith:8090
-      GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-30s}
+      GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-10s}
+      ORDER_URL: http://order:8084
+      GATEWAY_ORDER_TIMEOUT: ${GATEWAY_ORDER_TIMEOUT:-10s}
       # Chaos mode points this at Toxiproxy (see README).
       INVENTORY_URL: ${GATEWAY_INVENTORY_URL:-http://inventory:8082}
       GATEWAY_INVENTORY_TIMEOUT: ${GATEWAY_INVENTORY_TIMEOUT:-2s}
@@ -72,7 +109,8 @@ services:
     ports:
       - "8080:8080"
 
-  # Catalog, cart and order. Calls inventory and payment directly, not through the gateway.
+  # Catalog and cart. Reacts to inventory and payment messages through Kafka and answers the order
+  # service's internal cart calls.
   monolith:
     build:
       context: .
@@ -81,6 +119,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
@@ -88,10 +128,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
-      INVENTORY_URL: ${INVENTORY_URL:-http://inventory:8082}
-      PAYMENT_URL: ${PAYMENT_URL:-http://payment:8083}
-      INVENTORY_READ_TIMEOUT: ${INVENTORY_READ_TIMEOUT:-2s}
-      MARKETPLACE_RESILIENCE_ENABLED: ${MARKETPLACE_RESILIENCE_ENABLED:-true}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
     mem_limit: 512m
     ports:
@@ -105,6 +142,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
@@ -113,6 +152,7 @@ services:
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
       CATALOG_URL: http://monolith:8090
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     mem_limit: 384m
     ports:
       - "8082:8082" # for debugging
@@ -125,18 +165,47 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
-      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     mem_limit: 384m
     ports:
       - "8083:8083" # for debugging
 
-  # Chaos mode only (--profile chaos): sits between the monolith/gateway and the inventory and
-  # payment services so scripts can add latency. Turn it on with the one command in the README.
+  # Checkout, payment and cancellation. Gets the cart from the monolith, talks to inventory and
+  # payment only through Kafka.
+  order:
+    build:
+      context: .
+      args:
+        MODULE: order-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      MONOLITH_URL: http://monolith:8090
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ORDER_PAYMENT_DEADLINE: ${ORDER_PAYMENT_DEADLINE:-15m}
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
+    mem_limit: 384m
+    ports:
+      - "8084:8084" # for debugging
+
+  # Chaos mode only (--profile chaos): sits between the gateway and the inventory service so
+  # scripts can add latency. Turn it on with the one command in the README.
   toxiproxy:
     image: ghcr.io/shopify/toxiproxy:2.12.0
     profiles: ["chaos"]
@@ -167,3 +236,4 @@ services:
 
 volumes:
   pgdata:
+  kafkadata:

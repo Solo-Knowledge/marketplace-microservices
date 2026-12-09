@@ -41,7 +41,7 @@ Content-Type: application/json
 
 { "shopId": "{{shopId}}", "name": "Keyboard", "price": 19.99 }
 
-### A product above the fake card limit of 10000.00 (201)
+### A product above the fake wallet limit (phase 4a) of 10000.00 (201)
 # @name createPricey
 POST {{baseUrl}}/api/products
 Authorization: Bearer {{seller}}
@@ -81,7 +81,7 @@ Content-Type: application/json
 GET {{baseUrl}}/api/cart
 Authorization: Bearer {{buyer}}
 
-### Check out (200, order is PAID)
+### Check out (200; orders start PENDING and become RESERVED within a moment)
 # @name checkout
 POST {{baseUrl}}/api/checkout
 Authorization: Bearer {{buyer}}
@@ -93,8 +93,12 @@ Authorization: Bearer {{buyer}}
 GET {{baseUrl}}/api/orders?page=0&size=10
 Authorization: Bearer {{buyer}}
 
-### One order with its lines (200)
+### One order with its lines (200; wait for RESERVED before paying)
 GET {{baseUrl}}/api/orders/{{orderId}}
+Authorization: Bearer {{buyer}}
+
+### Pay the order (202, status PAYING; a moment later PAID)
+POST {{baseUrl}}/api/orders/{{orderId}}/pay
 Authorization: Bearer {{buyer}}
 
 ### The shop's paid orders (200)
@@ -112,13 +116,25 @@ Content-Type: application/json
 
 { "quantity": 1 }
 
-### Check out: payment declined, order CANCELLED, stock returned
+### Check out the expensive product
+# @name checkoutPricey
 POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{buyer}}
+
+###
+@priceyOrderId = {{checkoutPricey.response.body.$.orders[0].orderId}}
+
+### Pay: declined, the order goes back to RESERVED with paymentFailure INSUFFICIENT_FUNDS
+POST {{baseUrl}}/api/orders/{{priceyOrderId}}/pay
+Authorization: Bearer {{buyer}}
+
+### See the failure (200)
+GET {{baseUrl}}/api/orders/{{priceyOrderId}}
+Authorization: Bearer {{buyer}}
+
+### Cancel it (200, CANCELLED / BUYER_CANCELLED); the stock is released
+POST {{baseUrl}}/api/orders/{{priceyOrderId}}/cancel
 Authorization: Bearer {{buyer}}
 
 ### Stock is back to 5 (200)
 GET {{baseUrl}}/api/inventory/{{priceyId}}
-
-### The declined item stays in the cart; remove it (204)
-DELETE {{baseUrl}}/api/cart/items/{{priceyId}}
-Authorization: Bearer {{buyer}}
