@@ -9,6 +9,8 @@ import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 
 import com.marketplace.TestcontainersConfiguration;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +57,35 @@ class InternalProductApiTests {
     }
 
     @Test
+    void products_asService_returnsNamePriceShopNameAndOwner_skippingUnknownIds() {
+        var result = products(service(), productId + "," + UUID.randomUUID());
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.products.length()").isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.products[0].productId").isEqualTo(productId);
+        assertThat(result).bodyJson().extractingPath("$.products[0].name").isEqualTo("P");
+        assertThat(result).bodyJson().extractingPath("$.products[0].price").isEqualTo(1.0);
+        assertThat(result).bodyJson().extractingPath("$.products[0].shopId").isEqualTo(shopId);
+        assertThat(result).bodyJson().extractingPath("$.products[0].shopName").isEqualTo("Shop");
+        assertThat(result).bodyJson().extractingPath("$.products[0].ownerId").isEqualTo("seller-1");
+    }
+
+    @Test
+    void products_moreThan100Ids_returns400() {
+        String ids = IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID().toString())
+                .collect(Collectors.joining(","));
+
+        assertThat(products(service(), ids)).hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentTypeCompatibleWith(APPLICATION_PROBLEM_JSON);
+        assertThat(products(service(), "")).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void products_rejectUserTokens() {
+        assertThat(products(buyer("b1"), productId)).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
     void unknownProduct_returns404() {
         var result = product(service(), UUID.randomUUID().toString());
 
@@ -71,6 +102,10 @@ class InternalProductApiTests {
 
     private MvcTestResult product(RequestPostProcessor caller, String id) {
         return mvc.get().uri("/internal/products/{id}", id).with(caller).exchange();
+    }
+
+    private MvcTestResult products(RequestPostProcessor caller, String ids) {
+        return mvc.get().uri("/internal/products?ids={ids}", ids).with(caller).exchange();
     }
 
     private static String createdId(MvcTestResult result) {

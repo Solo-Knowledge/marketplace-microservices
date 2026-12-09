@@ -18,6 +18,10 @@ spring:
         base-url: ${PAYMENT_URL:http://localhost:8083}
         connect-timeout: 1s
         read-timeout: ${PAYMENT_READ_TIMEOUT:2s}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      auto-offset-reset: earliest
   datasource:
     url: jdbc:postgresql://localhost:5432/marketplace
     username: marketplace
