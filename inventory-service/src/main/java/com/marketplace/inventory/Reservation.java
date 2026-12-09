@@ -53,6 +53,10 @@ class Reservation {
         this.status = Status.RELEASED;
     }
 
+    UUID getOrderId() {
+        return orderId;
+    }
+
     UUID getProductId() {
         return productId;
     }

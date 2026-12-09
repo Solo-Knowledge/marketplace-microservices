@@ -3,6 +3,15 @@ server:
 spring:
   application:
     name: inventory-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: inventory-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
   datasource:
     url: jdbc:postgresql://localhost:5432/inventory
     username: inventory
@@ -33,6 +42,10 @@ spring:
           keycloak:
             token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
 marketplace:
+  inventory:
+    # A reservation the order never settled is released after this, checked every expiry-check-interval.
+    reservation-ttl: ${INVENTORY_RESERVATION_TTL:24h}
+    expiry-check-interval: 1h
   catalog:
     url: ${CATALOG_URL:http://localhost:8090}
     connect-timeout: 1s

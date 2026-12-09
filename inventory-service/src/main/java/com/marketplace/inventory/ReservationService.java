@@ -1,8 +1,8 @@
 package com.marketplace.inventory;
 
-import com.marketplace.common.error.ConflictException;
 import com.marketplace.common.error.NotFoundException;
 import com.marketplace.inventory.ReservationResult.Insufficient;
+import com.marketplace.inventory.ReservationResult.Released;
 import com.marketplace.inventory.ReservationResult.Reserved;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,66 +11,69 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Reserves, commits and releases stock for an order. Every call is safe to repeat with the same order
- * id, because the caller retries after a timeout without knowing whether its first call got through.
- * Reserve retries a lost race on a stock row itself, each attempt in its own transaction; commit and
- * release lock the rows instead, so they never lose one.
+ * id, because commands are delivered at least once. Each call runs in the caller's transaction, so the
+ * caller can record the message as processed and write its reply atomically with the stock change; a lost
+ * race on a stock row surfaces as an {@link org.springframework.dao.OptimisticLockingFailureException}
+ * for the caller to retry. Commit and release lock the rows instead, so they never lose one.
  */
 @Service
 class ReservationService {
 
-    // One try and three retries.
-    private static final int MAX_ATTEMPTS = 4;
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
 
     private final StockItemRepository stockItems;
     private final ReservationRepository reservations;
     private final ReleasedOrderRepository releasedOrders;
-    private final TransactionTemplate transactions;
 
     ReservationService(StockItemRepository stockItems, ReservationRepository reservations,
-            ReleasedOrderRepository releasedOrders, TransactionTemplate transactions) {
+            ReleasedOrderRepository releasedOrders) {
         this.stockItems = stockItems;
         this.reservations = reservations;
         this.releasedOrders = releasedOrders;
-        this.transactions = transactions;
     }
 
     /** Reserves every line or, if any is short, nothing at all. */
+    @Transactional(propagation = Propagation.MANDATORY)
     ReservationResult reserve(UUID orderId, List<ReservationLine> lines) {
-        return withRetry(() -> transactions.execute(status -> reserveOnce(orderId, lines)));
+        return reserveOnce(orderId, lines);
     }
 
     /** Turns the order's reservations into a sale. Does nothing if there are none left. */
+    @Transactional(propagation = Propagation.MANDATORY)
     void commit(UUID orderId) {
-        transactions.executeWithoutResult(status -> {
-            for (Reservation reservation : openReservations(orderId)) {
-                lock(reservation.getProductId()).commit(reservation.getQuantity());
-                reservation.markCommitted();
-            }
-        });
+        List<Reservation> open = openReservations(orderId);
+        if (open.isEmpty() && reservations.existsByOrderIdAndStatus(orderId, Reservation.Status.RELEASED)) {
+            log.error("Order {} committed after its reservation was released; reconcile manually", orderId);
+            return;
+        }
+        for (Reservation reservation : open) {
+            lock(reservation.getProductId()).commit(reservation.getQuantity());
+            reservation.markCommitted();
+        }
     }
 
     /**
-     * Returns the order's reserved stock, and remembers the order as released: the caller releases after
-     * giving up on a slow reserve, which may still arrive later and must then hold nothing.
+     * Returns the order's reserved stock, and remembers the order as released: a release can overtake a
+     * slow reserve, which must then hold nothing.
      */
+    @Transactional(propagation = Propagation.MANDATORY)
     void release(UUID orderId) {
-        transactions.executeWithoutResult(status -> {
-            if (!releasedOrders.existsById(orderId)) {
-                releasedOrders.save(new ReleasedOrder(orderId));
-            }
-            for (Reservation reservation : openReservations(orderId)) {
-                lock(reservation.getProductId()).release(reservation.getQuantity());
-                reservation.markReleased();
-            }
-        });
+        if (!releasedOrders.existsById(orderId)) {
+            releasedOrders.save(new ReleasedOrder(orderId));
+        }
+        for (Reservation reservation : openReservations(orderId)) {
+            lock(reservation.getProductId()).release(reservation.getQuantity());
+            reservation.markReleased();
+        }
     }
 
     private ReservationResult reserveOnce(UUID orderId, List<ReservationLine> lines) {
@@ -80,7 +83,8 @@ class ReservationService {
         }
         // Released before this reserve arrived: the order is cancelled, holding stock for it would strand it.
         if (releasedOrders.existsById(orderId)) {
-            throw new ConflictException("Order " + orderId + " was already released");
+            log.warn("Reserve for order {} arrived after its release; holding nothing", orderId);
+            return new Released();
         }
         // Sorted by product id: every transaction then locks stock rows in the same order, so two
         // orders for the same products cannot deadlock.
@@ -106,21 +110,6 @@ class ReservationService {
         // Write now, so a conflict surfaces inside this attempt.
         stockItems.flush();
         return new Reserved();
-    }
-
-    private <T> T withRetry(Supplier<T> attempt) {
-        for (int i = 1; i < MAX_ATTEMPTS; i++) {
-            try {
-                return attempt.get();
-            } catch (OptimisticLockingFailureException ex) {
-                // The transaction rolled back as a whole; read the stock again and start over.
-            }
-        }
-        try {
-            return attempt.get();
-        } catch (OptimisticLockingFailureException ex) {
-            throw new ConflictException("Stock is changing too fast, try again");
-        }
     }
 
     // Sorted here, not by the database: PostgreSQL orders UUIDs differently from UUID.compareTo, and

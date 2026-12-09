@@ -1,10 +1,9 @@
 package com.marketplace.inventory;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.marketplace.common.error.ConflictException;
 import com.marketplace.inventory.ReservationResult.Insufficient;
+import com.marketplace.inventory.ReservationResult.Released;
 import com.marketplace.inventory.ReservationResult.Reserved;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -28,6 +29,12 @@ class ReservationServiceTests {
 
     @Autowired
     ReservationService inventory;
+
+    @Autowired
+    ReservationExpiry expiry;
+
+    @Autowired
+    TransactionTemplate transactions;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -38,7 +45,7 @@ class ReservationServiceTests {
 
     @BeforeEach
     void setUp() {
-        jdbcTemplate.execute("TRUNCATE stock_items, reservations, released_orders");
+        jdbcTemplate.execute("TRUNCATE stock_items, reservations, released_orders, outbox");
         stock(productA, 5);
         stock(productB, 1);
     }
@@ -68,7 +75,7 @@ class ReservationServiceTests {
                 .isEqualTo(new Insufficient(List.of(unknown)));
     }
 
-    // The order module retries after a timeout without knowing whether the first call got through.
+    // Commands are delivered at least once, so the same reserve can arrive twice.
     @Test
     void reserve_sameOrderTwice_reservesOnce() {
         assertThat(reserve(orderId, new ReservationLine(productA, 2))).isEqualTo(new Reserved());
@@ -83,7 +90,7 @@ class ReservationServiceTests {
     void commit_clearsReserved() {
         reserve(orderId, new ReservationLine(productA, 2));
 
-        inventory.commit(orderId);
+        commit(orderId);
 
         assertStock(productA, 3, 0);
     }
@@ -92,7 +99,7 @@ class ReservationServiceTests {
     void release_returnsStock() {
         reserve(orderId, new ReservationLine(productA, 2));
 
-        inventory.release(orderId);
+        release(orderId);
 
         assertStock(productA, 5, 0);
     }
@@ -101,29 +108,28 @@ class ReservationServiceTests {
     void releaseTwice_isNoOp() {
         reserve(orderId, new ReservationLine(productA, 2));
 
-        inventory.release(orderId);
-        inventory.release(orderId);
-        inventory.commit(orderId);
+        release(orderId);
+        release(orderId);
+        commit(orderId);
 
         assertStock(productA, 5, 0);
     }
 
     @Test
     void release_unknownOrder_isNoOp() {
-        inventory.release(UUID.randomUUID());
+        release(UUID.randomUUID());
 
         assertStock(productA, 5, 0);
         assertStock(productB, 1, 0);
     }
 
-    // The order gave up on a slow reserve and released; the reserve then arrives. It must hold nothing,
+    // The order was cancelled and released; the reserve then arrives. It must hold nothing,
     // or the stock stays reserved for a cancelled order.
     @Test
     void reserve_arrivingAfterReleaseOfSameOrder_holdsNothing() {
-        inventory.release(orderId);
+        release(orderId);
 
-        assertThatThrownBy(() -> reserve(orderId, new ReservationLine(productA, 2)))
-                .isInstanceOf(ConflictException.class);
+        assertThat(reserve(orderId, new ReservationLine(productA, 2))).isEqualTo(new Released());
 
         assertStock(productA, 5, 0);
     }
@@ -136,7 +142,7 @@ class ReservationServiceTests {
         orders.forEach(order -> reserve(order, new ReservationLine(productA, 1)));
 
         var failures = runConcurrently(orders.stream().<Supplier<Void>>map(order -> () -> {
-            inventory.commit(order);
+            commit(order);
             return null;
         }).toList());
 
@@ -157,7 +163,7 @@ class ReservationServiceTests {
                     () -> reserveList(UUID.randomUUID(), ab), () -> reserveList(UUID.randomUUID(), ba))));
         }
 
-        assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(ConflictException.class));
+        assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(OptimisticLockingFailureException.class));
     }
 
     // Java compares UUIDs as signed numbers, PostgreSQL as unsigned bytes: these two sort differently in
@@ -173,20 +179,52 @@ class ReservationServiceTests {
 
         for (int round = 0; round < 50; round++) {
             var reserved = UUID.randomUUID();
-            inventory.reserve(reserved, both);
+            reserve(reserved, both.toArray(ReservationLine[]::new));
             failures.addAll(runConcurrently(List.of(
                     () -> {
-                        inventory.release(reserved);
+                        release(reserved);
                         return null;
                     },
                     () -> reserveList(UUID.randomUUID(), both))));
         }
 
-        assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(ConflictException.class));
+        assertThat(failures).allSatisfy(failure -> assertThat(failure).isInstanceOf(OptimisticLockingFailureException.class));
+    }
+
+    @Test
+    void releaseExpired_releasesOnlyReservationsOlderThanTtl() {
+        var fresh = UUID.randomUUID();
+        reserve(orderId, new ReservationLine(productA, 2));
+        reserve(fresh, new ReservationLine(productA, 1));
+        jdbcTemplate.update("UPDATE reservations SET created_at = now() - interval '25 hours' WHERE order_id = ?",
+                orderId);
+
+        assertThat(expiry.releaseExpired()).isEqualTo(1);
+
+        assertStock(productA, 4, 1);
+        assertThat(jdbcTemplate.queryForList("SELECT status FROM reservations WHERE order_id = ?", String.class,
+                orderId)).containsExactly("RELEASED");
+        assertThat(jdbcTemplate.queryForList("SELECT status FROM reservations WHERE order_id = ?", String.class,
+                fresh)).containsExactly("RESERVED");
+        assertThat(expiry.releaseExpired()).isZero();
+    }
+
+    // The sale came too late: the TTL already gave the stock back. Flag it, do not touch the stock.
+    @Test
+    void commitAfterTtlRelease_changesNothing() {
+        reserve(orderId, new ReservationLine(productA, 2));
+        jdbcTemplate.update("UPDATE reservations SET created_at = now() - interval '25 hours'");
+        expiry.releaseExpired();
+
+        commit(orderId);
+
+        assertStock(productA, 5, 0);
+        assertThat(jdbcTemplate.queryForList("SELECT status FROM reservations WHERE order_id = ?", String.class,
+                orderId)).containsExactly("RELEASED");
     }
 
     private Void reserveList(UUID order, List<ReservationLine> lines) {
-        inventory.reserve(order, lines);
+        reserve(order, lines.toArray(ReservationLine[]::new));
         return null;
     }
 
@@ -214,8 +252,17 @@ class ReservationServiceTests {
         return failures;
     }
 
+    // Commands run inside the listener's transaction; a lost race is the listener's to retry.
     private ReservationResult reserve(UUID order, ReservationLine... lines) {
-        return inventory.reserve(order, List.of(lines));
+        return transactions.execute(status -> inventory.reserve(order, List.of(lines)));
+    }
+
+    private void commit(UUID order) {
+        transactions.executeWithoutResult(status -> inventory.commit(order));
+    }
+
+    private void release(UUID order) {
+        transactions.executeWithoutResult(status -> inventory.release(order));
     }
 
     private void stock(UUID productId, int available) {

@@ -2,7 +2,6 @@ package com.marketplace.inventory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.marketplace.common.error.ConflictException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -13,7 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -23,6 +24,9 @@ class ConcurrentReserveTests {
 
     @Autowired
     ReservationService inventory;
+
+    @Autowired
+    TransactionTemplate transactions;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -39,9 +43,7 @@ class ConcurrentReserveTests {
             var running = IntStream.range(0, ORDERS).mapToObj(i -> CompletableFuture.supplyAsync(() -> {
                 try {
                     start.await();
-                    return (Object) inventory.reserve(UUID.randomUUID(), List.of(new ReservationLine(product, 1)));
-                } catch (ConflictException ex) {
-                    return ex;
+                    return (Object) reserveWithRetry(UUID.randomUUID(), List.of(new ReservationLine(product, 1)));
                 } catch (InterruptedException ex) {
                     throw new IllegalStateException(ex);
                 }
@@ -53,10 +55,20 @@ class ConcurrentReserveTests {
         assertThat(outcomes).filteredOn(ReservationResult.Reserved.class::isInstance).hasSize(3);
         assertThat(outcomes).filteredOn(outcome -> !(outcome instanceof ReservationResult.Reserved))
                 .hasSize(7)
-                .allSatisfy(outcome -> assertThat(outcome)
-                        .isInstanceOfAny(ReservationResult.Insufficient.class, ConflictException.class));
+                .allSatisfy(outcome -> assertThat(outcome).isInstanceOf(ReservationResult.Insufficient.class));
         var row = jdbcTemplate.queryForMap("SELECT available, reserved FROM stock_items WHERE product_id = ?",
                 product);
         assertThat(row).containsEntry("available", 0).containsEntry("reserved", 3);
+    }
+
+    // What the command listener does: each try is its own transaction, a lost race starts over.
+    private ReservationResult reserveWithRetry(UUID orderId, List<ReservationLine> lines) {
+        while (true) {
+            try {
+                return transactions.execute(status -> inventory.reserve(orderId, lines));
+            } catch (OptimisticLockingFailureException ex) {
+                // Read the stock again.
+            }
+        }
     }
 }

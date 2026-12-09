@@ -11,4 +11,8 @@ public sealed interface ReservationResult {
 
     record Insufficient(List<UUID> productIds) implements ReservationResult {
     }
+
+    /** The order was released before this reserve arrived, so nothing is held for it. */
+    record Released() implements ReservationResult {
+    }
 }
