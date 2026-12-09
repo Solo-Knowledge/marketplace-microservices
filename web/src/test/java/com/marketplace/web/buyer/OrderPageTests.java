@@ -200,6 +200,46 @@ class OrderPageTests {
         api.verify();
     }
 
+    /** The element that polls must not own the buttons, or every poll would replace them. */
+    @Test
+    void reservedOrder_pollingElementDoesNotContainTheButtons() throws Exception {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        String body = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        int pollStart = body.indexOf("hx-trigger=\"every 3s\"");
+        assertThat(pollStart).isPositive();
+        // The element carrying the poll is a span around the status text, not a block that wraps the buttons.
+        assertThat(body.substring(body.lastIndexOf('<', pollStart))).startsWith("<span");
+        int pollEnd = body.indexOf("</span>", pollStart);
+        assertThat(body.substring(pollStart, pollEnd)).doesNotContain("<button", "hx-post");
+        assertThat(body.indexOf(">Thanh toán</button>")).isGreaterThan(pollEnd);
+    }
+
+    @Test
+    void statusPoll_unchangedStatus_doesNotResendTheButtons() {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}/status?seen=RESERVED:", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Chờ thanh toán", "hx-trigger=\"every 3s\"")
+                .doesNotContain("<button", "hx-swap-oob");
+    }
+
+    @Test
+    void statusPoll_changedStatus_swapsTheActionsOutOfBand() {
+        expectOrder("PAYING", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}/status?seen=RESERVED:", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("Đang thanh toán…", "hx-swap-oob=\"outerHTML\"",
+                "id=\"order-actions-" + ORDER + "\"").doesNotContain("<button");
+    }
+
     @Test
     void orderPage_takesShopNameFromTheOrder() {
         expectOrder("PAID", null, null);   // no /api/shops/** expectation: a lookup would fail the request

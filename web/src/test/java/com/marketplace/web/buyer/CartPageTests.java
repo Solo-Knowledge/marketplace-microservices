@@ -138,7 +138,7 @@ class CartPageTests {
         var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Đang giữ hàng", "hx-get=\"/orders/" + pending + "/status\"",
+        assertThat(result).bodyText().contains("Đang giữ hàng", "hx-get=\"/orders/" + pending + "/status?seen=PENDING:\"",
                 "hx-trigger=\"every 3s\"");
     }
 
