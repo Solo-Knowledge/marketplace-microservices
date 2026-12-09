@@ -1,0 +1,102 @@
+server:
+  port: 8084
+spring:
+  application:
+    name: order-service
+  http:
+    clients:
+      imperative:
+        # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
+        factory: jdk
+    # Checkout calls the monolith directly, not through the gateway.
+    serviceclient:
+      monolith:
+        base-url: ${MONOLITH_URL:http://localhost:8090}
+        connect-timeout: 1s
+        read-timeout: 2s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orders
+    username: orders
+    password: ${ORDERS_DB_PASSWORD:orders}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
+      # The service's own identity, used when it calls the monolith.
+      client:
+        registration:
+          marketplace-order:
+            provider: keycloak
+            client-id: marketplace-order
+            # Local development only; set ORDER_CLIENT_SECRET anywhere else.
+            client-secret: ${ORDER_CLIENT_SECRET:order-dev-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers
+# Starting values from the phase 3 design (6.6), to be tuned after measuring.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 20
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 2s
+        wait-duration-in-open-state: 10s
+        # A 4xx is an answer, not an outage; a full bulkhead says nothing about the service.
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+    instances:
+      monolith:
+        base-config: default
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 20
+        max-wait-duration: 0
+    instances:
+      monolith:
+        base-config: default
+  retry:
+    instances:
+      monolith:
+        # Total attempts, the first one included.
+        max-attempts: 2
+        wait-duration: 100ms
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - io.github.resilience4j.bulkhead.BulkheadFullException
