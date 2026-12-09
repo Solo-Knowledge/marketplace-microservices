@@ -17,12 +17,13 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-/** Levels 1 and 2 of the K5 ladder: no breaker on the inventory route, only its timeout. */
+/** Levels 1 and 2 of the K5 ladder: no breaker on the inventory and order routes, only its timeout. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
+        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
 @EnableWireMock({
         @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
-        @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL")})
+        @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
+        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
 class GatewayWithoutBreakerTests {
 
     @LocalServerPort
@@ -30,6 +31,23 @@ class GatewayWithoutBreakerTests {
 
     @InjectWireMock("inventory")
     WireMockServer inventory;
+
+    @InjectWireMock("order")
+    WireMockServer order;
+
+    @Test
+    void slowOrderService_withoutBreaker_returns504AfterTimeout() throws Exception {
+        order.stubFor(get(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+        long started = System.nanoTime();
+        var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/orders/1"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(504);
+        assertThat(elapsedMillis).isBetween(300L, 900L);
+    }
 
     @Test
     void slowInventory_withoutBreaker_returns504AfterTimeout() throws Exception {

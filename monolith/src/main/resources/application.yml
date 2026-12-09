@@ -3,21 +3,6 @@ server:
 spring:
   application:
     name: marketplace
-  http:
-    clients:
-      imperative:
-        # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
-        factory: jdk
-    # Order calls these directly, not through the gateway.
-    serviceclient:
-      inventory:
-        base-url: ${INVENTORY_URL:http://localhost:8082}
-        connect-timeout: 1s
-        read-timeout: ${INVENTORY_READ_TIMEOUT:2s}
-      payment:
-        base-url: ${PAYMENT_URL:http://localhost:8083}
-        connect-timeout: 1s
-        read-timeout: ${PAYMENT_READ_TIMEOUT:2s}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
     consumer:
@@ -41,18 +26,6 @@ spring:
           # and issuer-uri is still checked against the token's iss claim.
           issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
           jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
-      # The monolith's own identity, used when the order module calls inventory and payment.
-      client:
-        registration:
-          marketplace-monolith:
-            provider: keycloak
-            client-id: marketplace-monolith
-            # Local development only; set MONOLITH_CLIENT_SECRET anywhere else.
-            client-secret: ${MONOLITH_CLIENT_SECRET:monolith-dev-secret}
-            authorization-grant-type: client_credentials
-        provider:
-          keycloak:
-            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
   modulith:
     events:
       # Flyway owns the schema (V4).
@@ -68,51 +41,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,circuitbreakers
-marketplace:
-  resilience:
-    # false: no breaker, bulkhead or retry (levels 1 and 2 of the K5 measurements).
-    enabled: ${MARKETPLACE_RESILIENCE_ENABLED:true}
-# Starting values from the phase 3 design (6.6), to be tuned after measuring.
-resilience4j:
-  circuitbreaker:
-    configs:
-      default:
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 20
-        minimum-number-of-calls: 20
-        failure-rate-threshold: 50
-        slow-call-rate-threshold: 50
-        slow-call-duration-threshold: 2s
-        wait-duration-in-open-state: 10s
-        # A 4xx is an answer, not an outage; a full bulkhead says nothing about the service.
-        ignore-exceptions:
-          - org.springframework.web.client.HttpClientErrorException
-          - io.github.resilience4j.bulkhead.BulkheadFullException
-    instances:
-      inventory:
-        base-config: default
-      payment:
-        base-config: default
-  bulkhead:
-    configs:
-      default:
-        max-concurrent-calls: 20
-        max-wait-duration: 0
-    instances:
-      inventory:
-        base-config: default
-      payment:
-        base-config: default
-  # Inventory only: payment calls are never retried.
-  retry:
-    instances:
-      inventory:
-        max-attempts: 3
-        wait-duration: 100ms
-        retry-exceptions:
-          - org.springframework.web.client.ResourceAccessException
-          - org.springframework.web.client.HttpServerErrorException
-        ignore-exceptions:
-          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
-          - io.github.resilience4j.bulkhead.BulkheadFullException
+        include: health

@@ -60,11 +60,11 @@
       ]
     },
     {
-      "clientId": "marketplace-monolith",
-      "name": "Order module calling inventory and payment (secret: local development only)",
+      "clientId": "marketplace-order",
+      "name": "Order service calling the catalog and cart (secret: local development only)",
       "enabled": true,
       "publicClient": false,
-      "secret": "monolith-dev-secret",
+      "secret": "order-dev-secret",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -568,9 +568,9 @@
       ]
     },
     {
-      "username": "service-account-marketplace-monolith",
+      "username": "service-account-marketplace-order",
       "enabled": true,
-      "serviceAccountClientId": "marketplace-monolith",
+      "serviceAccountClientId": "marketplace-order",
       "realmRoles": [
         "service"
       ]

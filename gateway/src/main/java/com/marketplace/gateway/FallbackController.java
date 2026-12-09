@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Where the inventory route's circuit breaker sends callers when it will not, or cannot, forward. */
+/** Where the inventory and order routes' circuit breakers sends callers when it will not, or cannot, forward. */
 @RestController
 class FallbackController {
 
@@ -15,6 +15,15 @@ class FallbackController {
     ResponseEntity<ProblemDetail> inventory() {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Inventory is not responding, try again later");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
+    }
+
+    @RequestMapping("/fallback/order")
+    ResponseEntity<ProblemDetail> order() {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "The order service is not responding");
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
