@@ -1,7 +1,8 @@
 # Thiết kế: Sàn TMĐT nhiều người bán — dự án portfolio microservice & hệ phân tán bằng Java
 
 - Ngày: 2026-12-08
-- Trạng thái: chờ duyệt
+- Cập nhật: 2026-12-09 — chốt nghiệp vụ thanh toán, outbox và việc tách Order cho giai đoạn 4 (mục 2, 3, 6.2, 6.2.1, 6.3–6.3.4, 6.8, 7, 9 và mục mới 10)
+- Trạng thái: đã duyệt (2026-12-09)
 
 ## 1. Mục đích và lý do
 
@@ -15,18 +16,18 @@ Thời gian: khoảng 4–5 giờ/ngày (~30 giờ/tuần). Lộ trình đầy �
 
 Một sàn thương mại điện tử **nhiều người bán**:
 
-- **Người mua** xem sản phẩm, cho vào giỏ hàng (có thể chứa sản phẩm của nhiều shop) và checkout.
-- **Hệ thống** tạo **một đơn độc lập cho mỗi shop**; với từng đơn: giữ hàng trong kho, thu tiền, tạo vận đơn (chi tiết ở 6.3.1).
+- **Người mua** xem sản phẩm, cho vào giỏ hàng (có thể chứa sản phẩm của nhiều shop), checkout, rồi **thanh toán từng đơn bằng ví điện tử** (giả lập) trước hạn chót.
+- **Hệ thống** tạo **một đơn độc lập cho mỗi shop**; với từng đơn: giữ hàng trong kho, chờ người mua thanh toán, tạo vận đơn sau khi người bán xác nhận (chi tiết ở 6.3.1).
 - **Người bán** quản lý sản phẩm, tồn kho và xác nhận đã chuẩn bị hàng cho đơn của shop mình.
 
 ### Các kịch bản lỗi phải xử lý (có chủ đích, đây là "phần trình diễn")
 
 | # | Kịch bản | Kỳ vọng |
 |---|----------|---------|
-| K1 | Thanh toán thất bại sau khi đã giữ hàng | Hàng được trả lại kho, đơn chuyển trạng thái huỷ |
+| K1 | Thanh toán thất bại sau khi đã giữ hàng | Người mua được thử lại đến hạn chót; quá hạn mà chưa thanh toán được thì hàng được trả lại kho, đơn chuyển trạng thái huỷ |
 | K2 | Flash sale: 1.000 người cùng mua 10 sản phẩm | Bán đúng 10, không bán vượt, không bán thiếu |
 | K3 | Người dùng bấm "Thanh toán" hai lần / client retry | Chỉ trừ tiền một lần |
-| K4 | Payment service chết | Order service vẫn nhận đơn; đơn được xử lý tiếp khi Payment sống lại |
+| K4 | Payment service hoặc nhà cung cấp ví chết | Order service vẫn nhận đơn; đơn đang thanh toán được xử lý tiếp khi chúng sống lại; không có đơn nào bị trừ tiền mà không có hàng |
 | K5 | Một service chậm bất thường | Không gây lỗi dây chuyền toàn hệ thống |
 | K6 | Message bị gửi trùng hoặc đến sai thứ tự | Kết quả cuối vẫn đúng |
 
@@ -40,6 +41,8 @@ Một sàn thương mại điện tử **nhiều người bán**:
 **Phi mục tiêu** (không làm, có thể thêm sau)
 - Đánh giá/bình luận, khuyến mãi phức tạp, tìm kiếm nâng cao, chat, gợi ý sản phẩm.
 - Tích hợp cổng thanh toán hay đơn vị vận chuyển thật (dùng giả lập).
+- Thanh toán khi nhận hàng (COD) *(người làm dự án quyết định, 2026-12-09)*.
+- Ví và đối soát chi trả cho người bán: đây là một miền riêng (sổ cái, phí sàn) và không phục vụ kịch bản nào trong K1–K6 *(đề xuất của người viết, 2026-12-09)*.
 - Frontend đầy đủ (xem mục 6.8).
 - Triển khai production trên cloud trả phí.
 
@@ -71,7 +74,7 @@ Một sàn thương mại điện tử **nhiều người bán**:
 
 ## 6. Kiến trúc và công nghệ
 
-> Các lựa chọn trong mục này là **đề xuất của người viết thiết kế**, không phải do người làm dự án quyết định; có thể thay đổi.
+> Các lựa chọn trong mục này là **đề xuất của người viết thiết kế**, không phải do người làm dự án quyết định, trừ chỗ ghi rõ *(người làm dự án chọn)*; có thể thay đổi.
 
 ### 6.1 Ngôn ngữ và framework
 - **Java 25 (LTS)** — dùng record, sealed interface, pattern matching. Virtual threads chưa bật mặc định: giai đoạn 3 đo K5 với thread thường trước (có thêm một phép đo với virtual threads), giai đoạn 5 mới bật làm mặc định và đo dưới tải.
@@ -85,48 +88,116 @@ Một sàn thương mại điện tử **nhiều người bán**:
 |---------|-------------------|---------|
 | Catalog | Sản phẩm, shop, giá | PostgreSQL |
 | Cart | Giỏ hàng | Redis |
-| Order | Đơn cha, đơn con theo shop, điều phối Saga | PostgreSQL |
+| Order | Đơn theo từng shop (gom bằng `checkoutId`), điều phối Saga, hạn chót thanh toán | PostgreSQL |
 | Inventory | Tồn kho, giữ hàng (reservation) | PostgreSQL (+ Redis cho flash sale) |
-| Payment | Thanh toán giả lập, idempotency | PostgreSQL |
-| Shipping | Vận đơn giả lập theo đơn con | PostgreSQL |
-| Notification | Gửi thông báo (log/email giả lập) | không/ít |
+| Payment | Thanh toán của sàn: các lần thử thanh toán, gọi nhà cung cấp ví, idempotent theo lần thử (6.3.3) | PostgreSQL |
+| Shipping | Vận đơn giả lập theo từng đơn, tự chuyển trạng thái như một đơn vị vận chuyển | PostgreSQL |
+| Notification | Gửi email giả lập cho người mua và người bán, xem trong Mailpit | không/ít |
 | Order Query | Read model lịch sử đơn (CQRS) | PostgreSQL hoặc Elasticsearch/OpenSearch — chốt ở giai đoạn 7 |
 
-Hạ tầng chung: **API Gateway** (Spring Cloud Gateway), **Keycloak** (OAuth2/OIDC), **Kafka** (chế độ KRaft), **PostgreSQL**, **Redis**.
+Hạ tầng chung: **API Gateway** (Spring Cloud Gateway), **Keycloak** (OAuth2/OIDC), **Kafka** (chế độ KRaft), **PostgreSQL**, **Redis**, **Mailpit** (máy chủ email giả, xem hộp thư trên web; từ giai đoạn 4).
+
+**Ngoài sàn:** `wallet-provider` giả lập **nhà cung cấp ví điện tử bên ngoài** và giữ số dư của người mua (6.3.3). Nó không phải bounded context của sàn nên không nằm trong bảng trên *(người làm dự án đề xuất, 2026-12-09)*.
 
 Không dùng Eureka/Config Server: trong Docker Compose dùng DNS của Compose, trên Kubernetes dùng Service DNS và ConfigMap. Ghi lý do thành ADR.
 
-### 6.3 Luồng checkout (đích ở giai đoạn 4)
-Saga **dạng điều phối (orchestration)** đặt trong Order service, chạy **riêng cho từng đơn (mỗi shop một đơn)**:
+### 6.2.1 Tách Order ở giai đoạn 4 *(người làm dự án chọn, 2026-12-09)*
+
+Spec đặt đích là mỗi bounded context thành một service: hướng 1 ở mục 5 là tách từng module, và mỗi lần tách làm lộ ra một vấn đề phân tán thật. Khi bắt đầu giai đoạn 4, việc tách Order được xem lại và giữ nguyên, vì có lý do giải thích được (theo phản mục tiêu ở mục 3):
+
+1. **Ghi hai nơi.** Đặt đơn (database của Order) và xoá giỏ (database của monolith) không còn chung một transaction. Giải bằng outbox cộng một consumer ở phía giỏ hàng. Đây là ví dụ outbox thứ hai, nằm ngoài Saga, và là choreography thật giữa hai service.
+2. **Sở hữu dữ liệu.** Order không đọc dữ liệu của Catalog, nên lúc đặt đơn nó chụp lại tên, giá sản phẩm và chủ shop (`sellerId`). Xác nhận đơn và danh sách đơn của shop kiểm tra quyền bằng `sellerId` đã chụp, không hỏi Catalog.
+3. **Phụ thuộc đồng bộ chỉ còn lúc checkout:** Order gọi monolith để đọc giỏ và tra cứu sản phẩm theo lô, có timeout và circuit breaker như giai đoạn 3.
+4. **Cô lập lỗi, trình diễn được.** Tắt monolith: các đơn đã tạo vẫn đi hết Saga (thanh toán, giao hàng). Tắt Order: người mua vẫn xem sản phẩm và thêm vào giỏ.
+
+Nếu không tách lúc này, giai đoạn 5 phải gánh thêm việc tách Order bên cạnh flash sale, Redis và hai lần tách khác, và Saga đã viết trong monolith phải chuyển ra một lần nữa.
+
+**Phạm vi:** chỉ tách **Order**; Catalog và Cart ở lại monolith đến giai đoạn 5 như lộ trình.
+- Monolith mở endpoint `/internal/**` cho Order: đọc giỏ của người mua, tra cứu sản phẩm theo lô (tên, giá, shop, chủ shop). Gateway chuyển `/api/checkout`, `/api/orders/**` và `/api/seller/shops/*/orders` sang Order.
+- Monolith có một consumer Kafka để xoá dòng khỏi giỏ khi nhận event đặt đơn. Ở giai đoạn 5, Cart service nhận lại consumer này.
+- Mặt trái: giữa lúc tạo đơn và lúc giỏ được xoá có một khoảng trễ, bằng độ trễ của outbox. Người mua checkout lại trong khoảng đó thì tạo đơn trùng. Đây là một dạng của K3, giải bằng idempotency key ở giai đoạn 5.
+- Đã cân nhắc cách khác: tách Order cùng Cart thành một service "giao dịch", như ByteDance và Taobao xếp giỏ hàng vào miền giao dịch. Cách này bỏ được việc ghi hai nơi, nhưng phải sửa lộ trình giai đoạn 5.
+
+**Đối chiếu production** (tìm hiểu ngày 2026-12-09): các sàn lớn chia hệ thống theo **miền nghiệp vụ**, và đơn hàng/giao dịch luôn là một miền riêng. Taobao tách thành các "trung tâm" (người dùng, giao dịch, sản phẩm, shop) năm 2008–2009. Meituan tách hệ thống đơn hàng độc lập năm 2014. Shopee có đội Order riêng, và Douyin e-commerce chạy trên hàng nghìn microservice. Shopify là ngoại lệ: giữ lõi là modular monolith, chỉ tách vài phần có lý do riêng, vì họ ưu tiên tránh chi phí của hệ phân tán. Ở các sàn trên, mỗi lần tách đều có lý do cụ thể, và tách quá nhỏ có cái giá đo được: năm 2023 Douyin Live phải giảm bớt số service. Nguồn: [Shopee Insider](https://shopee.sg/blog/shopee-insider-backend-engineering-how-we-built-a-robust-server-to-support-hundreds-of-billions-of-requests-in-a-day/), [ByteDance đa vùng (InfoQ 2024)](https://www.infoq.cn/article/ItqowHjhW23S5yhYYg5v), [Douyin Live (QCon 2023)](https://qcon.infoq.cn/202309/beijing/presentation/5426), [Taobao (QCon 2015, PDF)](https://docs.huihoo.com/infoq/qconshanghai/2015/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/QCon%E4%B8%8A%E6%B5%B72015-%E6%B7%98%E5%AE%9D%E6%8A%80%E6%9C%AF%E5%8F%91%E5%B1%95%E5%8E%86%E7%A8%8B%E5%92%8C%E6%9E%B6%E6%9E%84%E7%BB%8F%E9%AA%8C%E5%88%86%E4%BA%AB-%E7%8E%8B%E6%99%B6%E6%98%B1%EF%BC%88%E6%B2%88%E8%AF%A2%EF%BC%89.pdf), [Meituan](https://tech.meituan.com/2016/09/09/mt-waimai-order-evolution.html), [Shopify](https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity).
+
+### 6.3 Luồng checkout và thanh toán (đích ở giai đoạn 4)
+Saga **dạng điều phối (orchestration)** đặt trong Order service, chạy **riêng cho từng đơn (mỗi shop một đơn)**. Checkout chỉ tạo đơn rồi trả lời ngay. Giữ hàng và thanh toán chạy bất đồng bộ, người mua theo dõi trạng thái trên trang đơn.
 
 ```
 Order: tạo đơn (PENDING) ──► Inventory: giữ hàng
-    ├─ thất bại ──► Order: CANCELLED
-    └─ thành công (RESERVED) ──► Payment: thu tiền
-          ├─ thất bại / hết TTL ──► Inventory: trả hàng ──► Order: CANCELLED
-          └─ thành công ──► Order: PAID ──► người bán xác nhận ──► SELLER_CONFIRMED
-                                              └─► (event) Shipping, Notification
+  ├─ hết hàng ──► Order: CANCELLED (OUT_OF_STOCK)
+  └─ giữ được ──► Order: RESERVED ("Chờ thanh toán", đếm ngược tới hạn chót)
+        ├─ người mua bấm "Thanh toán" ──► Order: PAYING ──► Payment ──► wallet-provider: trừ tiền
+        │     ├─ ví không đủ tiền ──► Order: RESERVED (còn hạn thì thử lại được)
+        │     └─ trừ được ──► Order: PAID ──► Inventory: chốt hàng
+        │           └─ người bán xác nhận ──► SELLER_CONFIRMED
+        │                 └─ (event) Shipping ──► SHIPPING ──► DELIVERED
+        ├─ quá hạn chót ──► Inventory: trả hàng ──► Order: CANCELLED (PAYMENT_EXPIRED)
+        └─ người mua huỷ ──► Inventory: trả hàng ──► Order: CANCELLED (BUYER_CANCELLED)
 ```
 
-Giao tiếp giữa các bước qua Kafka, phát message bằng **Transactional Outbox**, consumer **idempotent**. Shipping và Notification nghe event theo kiểu **choreography** — để repo minh hoạ cả hai kiểu và có ADR so sánh.
+Order, Inventory và Payment trao đổi lệnh và kết quả qua Kafka, phát message bằng **Transactional Outbox** (6.3.4), consumer **idempotent**. Shipping, Notification và việc xoá dòng khỏi giỏ hàng nghe event theo kiểu **choreography**, để repo minh hoạ cả hai kiểu và có ADR so sánh. Riêng Payment gọi wallet-provider bằng REST đồng bộ, vì đó là API của một bên ngoài sàn (6.3.3).
 
-### 6.3.1 Quy tắc nghiệp vụ của checkout
+*(Quyết định của người viết)* Shipping là đơn vị vận chuyển giả lập: sau khi người bán xác nhận, nó tạo vận đơn, rồi tự chuyển sang "đang giao" và "đã giao" sau một khoảng thời gian cấu hình được. Notification gửi email cho người mua khi đơn chờ thanh toán, thanh toán thất bại, đã thanh toán, bị huỷ, đang giao và đã giao; gửi cho người bán khi shop có đơn mới đã thanh toán.
+
+### 6.3.1 Quy tắc nghiệp vụ của checkout và thanh toán
 
 **Đơn nhiều shop — mỗi shop là một đơn độc lập** *(người làm dự án chọn, lý do: giữ nghiệp vụ đơn giản khi mới bắt đầu)*:
 - Một lần checkout giỏ hàng nhiều shop tạo ra **N đơn độc lập, mỗi shop một đơn**. Các đơn chỉ chung một `checkoutId` để người mua xem gộp; ngoài ra không ràng buộc nhau.
 - **Mỗi đơn chạy Saga riêng và thanh toán riêng.** Shop A hết hàng thì chỉ đơn của shop A bị huỷ; đơn của shop B vẫn đi tiếp.
-- Phản hồi checkout trả về trạng thái từng đơn, để người mua biết đơn nào thành công.
+- Phản hồi checkout trả về danh sách đơn vừa tạo. Người mua theo dõi trạng thái từng đơn, vì giữ hàng và thanh toán chạy bất đồng bộ.
 
-**Xác nhận của người bán** *(quyết định của người viết, để giữ đơn giản)*: chỉ xảy ra **sau khi đã thanh toán** và chỉ có nghĩa "đã chuẩn bị hàng" → kích hoạt Shipping. Người bán **không từ chối đơn** trong phạm vi dự án, nên không cần luồng hoàn tiền. Hoàn tiền/từ chối đơn là ứng viên mở rộng sau giai đoạn 8.
+**Thanh toán trả trước bằng ví điện tử** *(người làm dự án chọn, 2026-12-09)*:
+- Người mua thanh toán **từng đơn** bằng ví điện tử giả lập (6.3.3). Không có thanh toán khi nhận hàng (COD). Đơn giữ được hàng thì chuyển sang "Chờ thanh toán", kèm **hạn chót thanh toán** tính từ lúc giữ hàng thành công (mặc định 15 phút, cấu hình được).
+- Thanh toán thất bại (ví không đủ tiền) thì đơn quay về "Chờ thanh toán", và người mua **được thử lại đến hạn chót**. Quá hạn mà chưa thanh toán được thì đơn bị huỷ, hàng được trả về kho.
+- **Order là bên duy nhất quyết định khi nào đơn hết hạn.** Inventory chỉ có **TTL lưới an toàn 24 giờ**, để dọn hàng kẹt khi Order mất dấu đơn (kiểu M4). Giới hạn đã biết: nếu nhà cung cấp ví chết lâu hơn 24 giờ trong lúc đơn đang thanh toán, hàng có thể đã về kho trước khi tiền bị trừ. Trường hợp này phải đối soát thủ công.
 
-Vòng đời một đơn: `PENDING → RESERVED → PAID → SELLER_CONFIRMED → SHIPPING → DELIVERED`, hoặc `CANCELLED` nếu giữ hàng thất bại, thanh toán thất bại, hay reservation hết hạn.
+**Chi tiết luồng thanh toán** *(quyết định của người viết)*:
+- Mỗi lần bấm "Thanh toán" là một **lần thử**. Trong lúc chờ kết quả, đơn ở trạng thái `PAYING`, và bấm thêm không tạo lần thử mới.
+- **Hạn chót chỉ chặn việc bắt đầu một lần thử.** Lần thử đã bắt đầu thì kết quả về lúc nào cũng được tính, và Order không bao giờ huỷ đơn đang `PAYING`. Nhờ vậy không có chuyện tiền đã bị trừ mà đơn bị huỷ (M1), và dự án **không cần hoàn tiền**. Lần thử thất bại khi đã quá hạn thì đơn bị huỷ ngay.
+- Người mua tự huỷ được đơn khi đơn còn "Chờ thanh toán" (`RESERVED`). Từ `PAYING` trở đi thì không.
+- Các dòng đã đặt được xoá khỏi giỏ ngay khi tạo đơn, và không quay lại giỏ nếu đơn bị huỷ. Mỗi đơn có nút "Thanh toán" riêng, không có nút thanh toán tất cả.
+- Người bán thấy cả đơn "Chờ thanh toán" của shop mình (lọc được theo trạng thái), nhưng chỉ xác nhận được đơn đã thanh toán.
 
-**Giữ hàng có thời hạn** *(quyết định của người viết)*: mỗi lần giữ hàng có TTL (mặc định 15 phút, cấu hình được). Một job định kỳ giải phóng các reservation hết hạn và Saga huỷ đơn tương ứng. Với K4: Order vẫn nhận đơn khi Payment chết; nếu Payment sống lại trong TTL thì đơn được xử lý tiếp, quá TTL thì đơn bị huỷ và hàng được trả về kho — nhờ vậy K2 (không bán thiếu) và K4 không mâu thuẫn.
+**Xác nhận của người bán** *(quyết định của người viết, để giữ đơn giản)*: chỉ xảy ra **sau khi đã thanh toán** và chỉ có nghĩa "đã chuẩn bị hàng" → kích hoạt Shipping. Người bán **không từ chối đơn** trong phạm vi dự án, nên không cần luồng hoàn tiền. Hoàn tiền/từ chối đơn là ứng viên mở rộng sau giai đoạn 8 (mục 10).
+
+Vòng đời một đơn: `PENDING → RESERVED ⇄ PAYING → PAID → SELLER_CONFIRMED → SHIPPING → DELIVERED`, hoặc `CANCELLED` khi hết hàng (`OUT_OF_STOCK`), quá hạn thanh toán (`PAYMENT_EXPIRED`) hay người mua huỷ (`BUYER_CANCELLED`).
+
+**Hạn chót thanh toán thay cho TTL giữ hàng** *(cập nhật 2026-12-09)*: bản trước của spec cho mỗi lần giữ hàng một TTL do Inventory tự giải phóng. Nay thời hạn giữ hàng chính là hạn chót thanh toán do Order giữ (ở trên). Với K4: Order vẫn nhận đơn và nhận lệnh thanh toán khi Payment hoặc nhà cung cấp ví chết. Đơn đang thanh toán giữ hàng cho đến khi có kết quả; đơn không được thanh toán thì hết hạn và trả hàng về kho. Nhờ vậy K2 (không bán thiếu) và K4 (không mất tiền mà không có hàng) không mâu thuẫn.
 
 **Flash sale** *(quyết định của người viết)*: đi qua **cùng luồng Saga** với checkout thường, không làm đường tắt riêng. Redis đóng vai trò **cổng chặn** (giảm bộ đếm nguyên tử trước khi tạo đơn) để cắt bớt tải; **PostgreSQL vẫn là nguồn sự thật** về tồn kho. Khi reservation bị huỷ/hết hạn, bộ đếm Redis được cộng lại. Tiêu chí K2: **đúng 10 đơn được thanh toán thành công, không hơn**; lượng còn lại bị từ chối rõ ràng.
 
 ### 6.3.2 Thiết kế event để dựng lại read model *(quyết định của người viết)*
 Ngay từ giai đoạn 4, event nghiệp vụ của Order mang **đầy đủ trạng thái cần cho phía đọc** (event-carried state transfer), không chỉ ID. Topic dùng cho read model đặt retention vô hạn (hoặc compaction theo khoá đơn hàng) để giai đoạn 7 có thể replay từ Kafka.
+
+### 6.3.3 Ví điện tử giả lập (wallet-provider) và Payment *(chốt 2026-12-09)*
+
+**Vì sao ví là service riêng, nằm ngoài sàn** *(người làm dự án đề xuất)*: sàn quản lý đơn, không quản lý số dư của người mua. `wallet-provider` đóng vai nhà cung cấp ví/cổng thanh toán bên ngoài: nó là bên trả lời người mua đã bị trừ tiền hay chưa. Payment là phần của sàn làm việc với nhà cung cấp đó. Người làm dự án chọn kiểu **trừ tiền thẳng từ ví đã liên kết, server gọi server** (không có trang chuyển hướng, không có webhook) và mức giả lập **đơn giản**.
+
+**wallet-provider** *(chi tiết là quyết định của người viết)*:
+- `POST /wallets/{buyerId}/debits` với `{merchantTxnId, amount}`, trả `SUCCEEDED` hoặc `INSUFFICIENT_FUNDS`. Idempotent theo `merchantTxnId`: gửi lại cùng mã thì nhận lại kết quả lần đầu, không trừ thêm; cùng mã mà khác số tiền thì trả `409`.
+- `POST /wallets/{buyerId}/top-ups` với `{amount}`, chỉ dùng cho script và dữ liệu demo. Ví được tạo ở lần nạp đầu tiên.
+- Database `wallet`: `wallets(buyer_id, balance)` và `debits(merchant_txn_id UNIQUE, buyer_id, amount, status, created_at)`. Trừ tiền trong một transaction bằng `UPDATE … WHERE balance >= ?`, nên số dư không bao giờ âm.
+- Xác thực bằng API key tĩnh, giống khoá merchant mà nhà cung cấp thật cấp cho sàn. Không dùng Keycloak, vì nhà cung cấp không dựa vào hệ thống đăng nhập của sàn. Không có Kafka, không có outbox. Trong profile `chaos`, Payment gọi wallet-provider qua Toxiproxy để tái hiện K4 và trường hợp trả lời chậm.
+- **Không làm:** hoàn tiền, giao diện, hiển thị số dư trên web, hạn mức, phí, nhiều loại tiền, webhook, API tra cứu giao dịch.
+
+**Payment** *(quyết định của người viết)*:
+- Mỗi lần thử có một `merchantTxnId` cố định. Payment **ghi lần thử vào database trước**, rồi mới gọi wallet-provider.
+- Hết thời gian chờ mà chưa có câu trả lời thì **gửi lại đúng `merchantTxnId` đó**, giãn cách tăng dần (tối đa khoảng 30 giây, không giới hạn số lần), cho tới khi có câu trả lời dứt khoát. Một job định kỳ quét các lần thử chưa rõ kết quả, nên Payment chết giữa chừng thì khởi động lại vẫn làm tiếp. Lệnh trùng từ Kafka bị bỏ qua.
+- Cùng với quy tắc "không huỷ đơn đang `PAYING`" (6.3.1), trả lời chậm hay mất trả lời (M1) không thể khiến người mua bị trừ tiền hai lần, hay bị trừ tiền mà đơn bị huỷ.
+- Bỏ quy tắc giả "đơn trên 10.000 thì bị từ chối" của `FakePaymentGateway`. Thanh toán thất bại giờ chỉ có một lý do thật: ví không đủ tiền.
+
+### 6.3.4 Transactional Outbox: tự viết *(người làm dự án chọn, 2026-12-09)*
+
+Chọn sau khi so sánh với Debezium (CDC qua Kafka Connect). Mỗi service phát message (Order, Inventory, Payment, Shipping) có bảng `outbox`, ghi **cùng transaction** với dữ liệu nghiệp vụ. Một job trong chính service quét bảng định kỳ (polling publisher), gửi lên Kafka, đợi Kafka xác nhận rồi mới đánh dấu đã gửi. Dòng đã gửi được dọn định kỳ. Phần dùng chung đặt trong module `common`.
+
+- **Lý do:** mỗi giai đoạn chỉ thêm một nhóm công nghệ chính (mục 4), và ở giai đoạn 4 nhóm đó là Kafka. Kafka Connect thêm một JVM (ước khoảng 0,7–1 GB, chưa đo) và một hệ thống phải theo dõi (replication slot, WAL), tức đụng phản mục tiêu "hạ tầng phình to". Tự viết thì người đọc repo thấy rõ cơ chế at-least-once, thứ tự theo khoá và chỗ có thể gửi trùng. Độ trễ vài trăm mili giây của job quét không ảnh hưởng K1, K4, K6.
+- **Chuẩn bị sẵn** *(quyết định của người viết)*, để các giai đoạn sau không phải làm lại:
+  - Tên cột theo mặc định của Outbox Event Router (Debezium): `id`, `aggregatetype` (chọn topic), `aggregateid` (key của message, giữ thứ tự theo đơn), `payload`. Cột `type` (loại event) được job gửi đặt vào header Kafka; Debezium làm được việc tương tự bằng `table.fields.additional.placement`.
+  - Cột `tracingspancontext` lưu ngữ cảnh trace (JSON, có `traceparent`) để giai đoạn 6 nối trace từ request HTTP qua Kafka. Đây cũng là tên cột mặc định Debezium dùng để đọc ngữ cảnh trace.
+  - Job gửi lấy advisory lock của PostgreSQL (`pg_try_advisory_lock`) trước mỗi lượt quét. Khi chạy nhiều instance (HPA ở giai đoạn 8), chỉ một instance gửi, nên không gửi trùng hay sai thứ tự.
+- Gửi theo kiểu at-least-once, nên mọi consumer phải **idempotent**. Message không xử lý được sau vài lần thử thì sang **dead-letter topic**.
+- ADR về outbox có mục **"khi nào chuyển sang Debezium"**: khi cần độ trễ thấp, khi việc quét bảng thành gánh nặng cho database, hoặc khi nhiều service cần một nền tảng CDC chung. Thử CDC thật nằm ở mục 10.
 
 ### 6.4 Kiểm thử
 - JUnit 5, AssertJ, **Testcontainers** (Postgres, Kafka, Redis thật trong test).
@@ -150,9 +221,11 @@ Micrometer + **OpenTelemetry** → stack Grafana (Prometheus/Tempo/Loki, có th�
 - Sơ đồ C4 (context, container) cập nhật theo từng giai đoạn.
 
 ### 6.8 Giao diện demo
-Không làm frontend đầy đủ. "Bộ demo" gồm: Swagger/OpenAPI qua Gateway, collection HTTP (Bruno hoặc file `.http`), script kịch bản K1–K6, dashboard Grafana.
+Không làm frontend đầy đủ. "Bộ demo" gồm: Swagger/OpenAPI qua Gateway, collection HTTP (Bruno hoặc file `.http`), script kịch bản K1–K6, dashboard Grafana, hộp thư Mailpit (email do Notification gửi, từ giai đoạn 4).
 
 **Đã làm (trước giai đoạn 3):** giao diện web cho **người mua và người bán** — app Spring Boot riêng `web` (Thymeleaf + HTMX, cổng 8081), đăng nhập Keycloak phía server và gọi API bằng token của người dùng. Xem [thiết kế web UI](2026-12-08-web-ui-buyer-seller-design.md). Giao diện admin/monitor hệ thống vẫn để sau, cùng giai đoạn 5–6.
+
+**Giai đoạn 4 thêm vào web** *(quyết định của người viết)*: nút "Thanh toán" cho từng đơn và đồng hồ đếm ngược tới hạn chót; người bán lọc được đơn "Chờ thanh toán". Web không hiển thị số dư ví, vì ví thuộc nhà cung cấp bên ngoài; người chạy demo nạp tiền bằng script.
 
 ## 7. Lộ trình 8 giai đoạn
 
@@ -174,13 +247,14 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 - **Hoàn thành khi:** chạy được kịch bản **K5** (Toxiproxy làm chậm Inventory → circuit breaker mở, hệ thống không sập); quan sát và ghi lại vấn đề **mất nhất quán** khi Payment lỗi giữa chừng — đây là "nỗi đau" dẫn tới giai đoạn 4; ADR về ranh giới service.
 
 ### Giai đoạn 4 — Event-driven & Saga (3–4 tuần) ⭐ mốc "đủ để đưa vào portfolio"
-- **Công nghệ:** Kafka (topic, partition, consumer group, offset), Spring for Apache Kafka, Transactional Outbox, idempotent consumer, Saga orchestration vs choreography, dead-letter topic.
-- **Xây:** checkout chuyển sang Saga bất đồng bộ qua Kafka; outbox trong Order/Inventory/Payment; tách **Order** thành service; thêm **Shipping** và **Notification** nghe event.
-- **Hoàn thành khi:** chạy được **K1**, **K4**, **K6** bằng script; README có sơ đồ Saga + mô tả các kịch bản lỗi; ADR về outbox và orchestration vs choreography.
+- **Công nghệ:** Kafka (topic, partition, consumer group, offset), Spring for Apache Kafka, Transactional Outbox (tự viết, 6.3.4), idempotent consumer, Saga orchestration vs choreography, dead-letter topic.
+- **Xây:** checkout chuyển sang Saga bất đồng bộ qua Kafka, có bước người mua bấm "Thanh toán" và hạn chót thanh toán (6.3, 6.3.1); outbox trong Order/Inventory/Payment/Shipping; tách **Order** thành service (6.2.1), Catalog và Cart ở lại monolith đến giai đoạn 5; thêm **wallet-provider** giả lập nhà cung cấp ví (6.3.3); thêm **Shipping** và **Notification** nghe event, email xem trong Mailpit.
+- **Hoàn thành khi:** chạy được **K1**, **K4**, **K6** bằng script; M1–M4 có test chứng minh không còn xảy ra; README có sơ đồ Saga + mô tả các kịch bản lỗi; ADR về outbox (có mục "khi nào chuyển sang Debezium"), về orchestration vs choreography, và về việc tách Order.
+- **Lưu ý:** phạm vi đã lớn hơn lúc ước tính 3–4 tuần (thêm wallet-provider và bước người mua thanh toán); kế hoạch giai đoạn 4 sẽ ước lượng lại.
 
 ### Giai đoạn 5 — Đồng thời & tải cao (3 tuần)
 - **Công nghệ:** race condition, pessimistic vs optimistic locking, Redis (atomic operation, Lua script), idempotency key, rate limiting, virtual threads dưới tải.
-- **Xây:** chức năng **flash sale** trong Inventory; idempotency key cho Payment API; rate limit ở Gateway; **Cart** chuyển sang service riêng dùng Redis; tách **Catalog** — phần cuối cùng còn lại của monolith — thành service riêng. Từ đây hệ thống hoàn toàn là microservice (quyết định của người viết).
+- **Xây:** chức năng **flash sale** trong Inventory; idempotency key cho API checkout, để client retry không tạo đơn trùng (thanh toán đã idempotent theo lần thử từ giai đoạn 4); rate limit ở Gateway; **Cart** chuyển sang service riêng dùng Redis, nhận lại consumer xoá giỏ (6.2.1); tách **Catalog** — phần cuối cùng còn lại của monolith — thành service riêng. Từ đây hệ thống hoàn toàn là microservice (quyết định của người viết).
 - **Hoàn thành khi:** **K2** và **K3** pass dưới load test k6, có bảng so sánh các chiến lược khoá (độ đúng + throughput); bài journal có số liệu.
 
 ### Giai đoạn 6 — Observability & chịu lỗi (2–3 tuần)
@@ -208,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge vào `main`). **Đã xong 3/8 giai đoạn.**
+Cập nhật ngày 2026-12-09, trên `main`. **Đã xong 3/8 giai đoạn**; giai đoạn 4 đang thiết kế.
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -216,7 +290,7 @@ Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
-| 4. Event-driven & Saga ⭐ | ⬜ Tiếp theo | Mốc "đủ để đưa vào portfolio"; giải M1–M4 |
+| 4. Event-driven & Saga ⭐ | 🔄 Đang thiết kế | Mốc "đủ để đưa vào portfolio"; giải M1–M4. Đã chốt nghiệp vụ thanh toán, outbox và việc tách Order (6.2.1, 6.3–6.3.4) |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
@@ -247,25 +321,34 @@ Cập nhật ngày 2026-12-08, trên nhánh `phase3-split-services` (chờ merge
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
-| K1 | Một phần | Thanh toán bị từ chối thì monolith gọi inventory trả hàng rồi huỷ đơn; không có transaction chung, nên lỗi giữa chừng để lại dữ liệu lệch (M1–M4) | Saga có bù trừ, reservation TTL | 4 |
+| K1 | Một phần | Thanh toán bị từ chối thì monolith gọi inventory trả hàng rồi huỷ đơn; không có transaction chung, nên lỗi giữa chừng để lại dữ liệu lệch (M1–M4) | Thử lại đến hạn chót; quá hạn thì Saga trả hàng và huỷ đơn (6.3.1) | 4 |
 | K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
-| K3 | **Chưa đạt** | Hai checkout đồng thời của cùng người mua bị trừ tiền hai lần; có test tái hiện đang tắt | Idempotency key | 5 |
-| K4 | Chưa làm | | | 4 |
+| K3 | **Chưa đạt** | Hai checkout đồng thời của cùng người mua bị trừ tiền hai lần; có test tái hiện đang tắt | Giai đoạn 4: checkout không tự thu tiền nữa; bấm "Thanh toán" hai lần chỉ tạo một lần thử, mỗi lần thử trừ tiền nhiều nhất một lần (6.3.3). Giai đoạn 5: idempotency key cho checkout để chặn đơn trùng | 4, 5 |
+| K4 | Chưa làm | | Lệnh thanh toán chờ trong Kafka đến khi Payment sống lại; Payment gửi lại cùng `merchantTxnId` khi nhà cung cấp ví chết hoặc chậm; Order không huỷ đơn đang `PAYING` | 4 |
 | K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
-| K6 | Chưa làm | Reserve, commit, release idempotent theo `orderId` | Kafka, consumer idempotent | 4 |
+| K6 | Chưa làm | Reserve, commit, release idempotent theo `orderId` | Kafka, outbox, consumer idempotent, dead-letter topic | 4 |
 
 ### Còn nợ so với thiết kế
 
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container dạng mermaid.
-- **Reservation TTL** (mục 6.3.1) chưa có. Từ giai đoạn 3 đã cần: hàng có thể kẹt ở `reserved` (M2–M4). Làm cùng Saga ở giai đoạn 4.
+- **Reservation TTL** chưa có. Từ giai đoạn 3 đã cần: hàng có thể kẹt ở `reserved` (M2–M4). Giai đoạn 4 thay bằng hạn chót thanh toán do Order giữ, cộng TTL lưới an toàn 24 giờ ở Inventory (6.3.1).
 - **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (giai đoạn 4).
-- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại thì hàng kẹt ở `reserved` (M2, M3; trường hợp release đến trước reserve bị trễ đã được chặn bằng `released_orders`, còn khe khi hai lời gọi chạy đồng thời); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt.
-- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 30 s trước khi nhận `504`, và giỏ từ ba shop trở lên khi inventory treo vẫn có thể vượt mức này (cần hạn chót cho cả lần checkout).
+- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại thì hàng kẹt ở `reserved` (M2, M3; trường hợp release đến trước reserve bị trễ đã được chặn bằng `released_orders`, còn khe khi hai lời gọi chạy đồng thời); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt. Giai đoạn 4 giải M1 bằng lần thử thanh toán gửi lại được với cùng `merchantTxnId` (6.3.3), và M2–M4 bằng Saga qua Kafka, outbox và hạn chót.
+- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 30 s trước khi nhận `504`, và giỏ từ ba shop trở lên khi inventory treo vẫn có thể vượt mức này (cần hạn chót cho cả lần checkout). Giai đoạn 4 chuyển checkout sang Order, và checkout không còn chờ Inventory hay Payment, nên vấn đề này hết với checkout. Các route còn lại của monolith vẫn chưa có circuit breaker.
 - Đã trả ở giai đoạn 3: **Compose profiles** (profile `chaos` cho Toxiproxy); lỗi tạo tồn kho từ `ProductCreated` chỉ được thử lại khi khởi động lại và bản ghi `event_publication` không được dọn (không còn listener: inventory tạo dòng tồn kho khi người bán đặt lần đầu).
 - Các lỗi nhỏ còn lại của giai đoạn 2:
   - Xoá sản phẩm không xoá dòng tồn kho.
   - Dữ liệu từ giai đoạn 1 không có chủ shop thật và không có tồn kho.
   - Đổi số lượng trong giỏ khi đang checkout thì thay đổi bị mất.
-  - Xác nhận đơn trả 403 hoặc 404, nên người bán đoán được ID đơn có tồn tại hay không.
+  - Xác nhận đơn trả 403 hoặc 404, nên người bán đoán được ID đơn có tồn tại hay không. Giai đoạn 4: Order kiểm tra quyền bằng `sellerId` đã chụp và trả 404 cho cả hai trường hợp.
   - Tạo shop báo mọi lỗi ràng buộc dữ liệu là "slug đã được dùng".
-  - Lỗi bất ngờ ở một shop giữa chừng trả 500, phản hồi không cho biết các đơn đã thanh toán trước đó.
+  - Lỗi bất ngờ ở một shop giữa chừng trả 500, phản hồi không cho biết các đơn đã thanh toán trước đó. Dự kiến hết ở giai đoạn 4, vì checkout không còn thanh toán.
+
+## 10. Mở rộng sau giai đoạn 8
+
+Các việc có thể làm thêm sau khi xong lộ trình 8 giai đoạn. Chúng không thuộc phạm vi chính, và mỗi việc làm riêng được.
+
+- **Outbox bằng CDC (Debezium)** *(người làm dự án chọn đưa vào, 2026-12-09)*. Thay job gửi của một service (đề xuất: Order) bằng Kafka Connect, Debezium và Outbox Event Router, chạy trong profile Compose `cdc`. Hai cách chạy song song được nhờ bảng outbox đã dùng tên cột của Debezium. Đo và so với job tự viết: độ trễ từ lúc commit đến lúc consumer nhận, tải lên PostgreSQL, RAM. Kết quả ghi vào journal, và ADR về outbox cập nhật trạng thái.
+- **Người bán từ chối đơn, kèm hoàn tiền** (chuyển từ 6.3.1). Cần thêm thao tác hoàn tiền ở wallet-provider và một nhánh bù trừ trong Saga.
+
+Không đưa vào danh sách này: thanh toán khi nhận hàng (COD) và ví người bán (xem phi mục tiêu ở mục 3).
