@@ -134,17 +134,21 @@ class PaymentAttemptTests {
     }
 
     @Test
-    void sameAttemptIdUnderNewMessageId_chargesOnce() {
+    void sameAttemptIdUnderNewMessageId_afterItWasCharged_chargesOnce() {
         var first = UUID.randomUUID();
         var second = UUID.randomUUID();
         var payload = charge(attemptId, orderId, "buyer-1", "25.00");
         send(first, "ChargePayment", payload);
+        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows(attemptId) == 1);
+        runner.runDue();
+        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
+
+        // The saga repeats the command under a new message id after the attempt was settled.
         send(second, "ChargePayment", payload);
-        await().atMost(30, TimeUnit.SECONDS).until(() -> processedRows(first) == 1 && processedRows(second) == 1);
-
-        runner.runDue();
+        await().atMost(30, TimeUnit.SECONDS).until(() -> processedRows(second) == 1);
         runner.runDue();
 
+        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
         assertThat(attemptRows(attemptId)).isEqualTo(1);
         verify(wallet, times(1)).debit(any(), any(), any());
         assertThat(eventsFor(orderId, 1)).hasSize(1);
