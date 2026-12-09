@@ -1,0 +1,161 @@
+package com.marketplace.order;
+
+import com.marketplace.common.error.ConflictException;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.jspecify.annotations.Nullable;
+
+/** One buyer's order with one shop. The status only moves through the methods below. */
+@Entity
+@Table(name = "orders")
+class Order {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    private UUID checkoutId;
+
+    private String buyerId;
+
+    private UUID shopId;
+
+    private String shopName;
+
+    private String sellerId;
+
+    @Enumerated(EnumType.STRING)
+    private OrderStatus status;
+
+    @Enumerated(EnumType.STRING)
+    private CancelReason cancelReason;
+
+    private BigDecimal total;
+
+    private @Nullable Instant paymentDeadline;
+
+    private @Nullable UUID paymentAttemptId;
+
+    private @Nullable String paymentFailure;
+
+    @Version
+    private long version;
+
+    @CreationTimestamp
+    private Instant createdAt;
+
+    @UpdateTimestamp
+    private Instant updatedAt;
+
+    @OneToMany(cascade = CascadeType.ALL)
+    @JoinColumn(name = "order_id", nullable = false)
+    @BatchSize(size = 100) // one query for the lines of a whole page of orders
+    private List<OrderLine> lines = new ArrayList<>();
+
+    protected Order() {
+    }
+
+    Order(UUID checkoutId, String buyerId, UUID shopId, String shopName, String sellerId,
+            List<OrderLine> lines) {
+        this.checkoutId = checkoutId;
+        this.buyerId = buyerId;
+        this.shopId = shopId;
+        this.shopName = shopName;
+        this.sellerId = sellerId;
+        this.status = OrderStatus.PENDING;
+        this.lines.addAll(lines);
+        this.total = lines.stream().map(OrderLine::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    void confirmBySeller() {
+        move(OrderStatus.SELLER_CONFIRMED, OrderStatus.PAID);
+    }
+
+    private void move(OrderStatus target, OrderStatus... allowedFrom) {
+        if (!List.of(allowedFrom).contains(status)) {
+            throw new ConflictException("Order %s is %s and cannot become %s".formatted(id, status, target));
+        }
+        status = target;
+    }
+
+    UUID getId() {
+        return id;
+    }
+
+    UUID getCheckoutId() {
+        return checkoutId;
+    }
+
+    String getBuyerId() {
+        return buyerId;
+    }
+
+    UUID getShopId() {
+        return shopId;
+    }
+
+    String getShopName() {
+        return shopName;
+    }
+
+    String getSellerId() {
+        return sellerId;
+    }
+
+    OrderStatus getStatus() {
+        return status;
+    }
+
+    @Nullable CancelReason getCancelReason() {
+        return cancelReason;
+    }
+
+    BigDecimal getTotal() {
+        return total;
+    }
+
+    @Nullable Instant getPaymentDeadline() {
+        return paymentDeadline;
+    }
+
+    @Nullable UUID getPaymentAttemptId() {
+        return paymentAttemptId;
+    }
+
+    @Nullable String getPaymentFailure() {
+        return paymentFailure;
+    }
+
+    long getVersion() {
+        return version;
+    }
+
+    Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    List<OrderLine> getLines() {
+        return lines;
+    }
+}

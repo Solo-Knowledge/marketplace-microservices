@@ -82,6 +82,7 @@
         <module>monolith</module>
         <module>payment-service</module>
         <module>inventory-service</module>
+        <module>order-service</module>
         <module>gateway</module>
         <module>web</module>
     </modules>
