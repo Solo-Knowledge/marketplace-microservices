@@ -213,7 +213,7 @@ services:
     volumes:
       - ./toxiproxy:/config:ro
     ports:
-      - "8474:8474" # control API, used by the chaos scripts
+      - "${TOXIPROXY_API_PORT:-8474}:8474" # control API, used by the chaos scripts
 
   # Buyer and seller UI. It signs users in with Keycloak and calls the API with their token.
   web:

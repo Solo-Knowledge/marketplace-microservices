@@ -1,9 +1,11 @@
-// Checkout baseline: 20 buyers, each looping "put one product in the cart, check out", no think time.
+// Checkout baseline (phase 4a): 20 buyers, each looping "put one product in the cart, check out, wait
+// until the cart is empty". Only the checkout is measured; the wait (up to 5 s) is not.
+// Checkout answers PENDING: the stock is reserved asynchronously afterwards.
 // Run it with scripts/k6/run-baseline.sh against a running stack.
 import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
-import { Counter, Rate } from 'k6/metrics';
+import { Counter } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
@@ -14,7 +16,6 @@ const HOLD_MS = 120000;
 
 // Checkouts finished while all 20 buyers were active; divide by 120 s for throughput.
 const steadyCheckouts = new Counter('steady_checkouts');
-const contention = new Rate('orders_cancelled_contention');
 
 export const options = {
     scenarios: {
@@ -109,16 +110,23 @@ export default function ({ buyers, products }) {
     const checkout = http.post(`${BASE_URL}/api/checkout`, null, params(buyer, 'checkout'));
     const ok = check(checkout, {
         'checkout answered 200': (r) => r.status === 200,
-        'every order paid': (r) => r.status === 200 && r.json('orders').every((o) => o.status === 'PAID'),
+        'every order PENDING': (r) => r.status === 200 && r.json('orders').every((o) => o.status === 'PENDING'),
     });
-    if (checkout.status === 200) {
-        for (const order of checkout.json('orders')) {
-            contention.add(order.cancelReason === 'CONTENTION');
-        }
-    }
 
     const elapsed = exec.instance.currentTestRunDuration;
     if (ok && elapsed >= RAMP_MS && elapsed < RAMP_MS + HOLD_MS) {
         steadyCheckouts.add(1);
     }
+
+    // The cart is emptied once the stock is reserved; not measured (tagged apart from the checkout).
+    const deadline = Date.now() + 5000;
+    let empty = false;
+    while (!empty && Date.now() < deadline) {
+        const cart = http.get(`${BASE_URL}/api/cart`, params(buyer, 'cart_poll'));
+        empty = cart.status === 200 && cart.json('items').length === 0;
+        if (!empty) {
+            sleep(0.1);
+        }
+    }
+    check(empty, { 'cart empty within 5 s': (e) => e });
 }

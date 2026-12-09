@@ -1,0 +1,381 @@
+{
+  "level": "3",
+  "rate": 50,
+  "preAllocatedVUs": 100,
+  "maxVUs": 1000,
+  "droppedIterations": 0,
+  "maxVUsUsed": 109,
+  "rows": [
+    {
+      "kind": "view_products",
+      "phase": 1,
+      "requests": 2147,
+      "medianMs": 3.682838,
+      "p95Ms": 5.431447999999999,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_products",
+      "phase": 2,
+      "requests": 2137,
+      "medianMs": 3.198595,
+      "p95Ms": 4.2440502,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_products",
+      "phase": 3,
+      "requests": 2078,
+      "medianMs": 3.0169345,
+      "p95Ms": 4.0509689,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 1,
+      "requests": 568,
+      "medianMs": 10.509848,
+      "p95Ms": 13.788771899999997,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 2,
+      "requests": 565,
+      "medianMs": 9.544601,
+      "p95Ms": 17.38609759999998,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 3,
+      "requests": 609,
+      "medianMs": 9.80743,
+      "p95Ms": 327.115961,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_stock",
+      "phase": 1,
+      "requests": 285,
+      "medianMs": 4.390809,
+      "p95Ms": 6.648209200000003,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_stock",
+      "phase": 2,
+      "requests": 298,
+      "medianMs": 2.0672040000000003,
+      "p95Ms": 2003.4399655999998,
+      "errorRate": 0.9966442953020134
+    },
+    {
+      "kind": "view_stock",
+      "phase": 3,
+      "requests": 314,
+      "medianMs": 3.499059,
+      "p95Ms": 4.5506459,
+      "errorRate": 0.14012738853503184
+    },
+    {
+      "kind": "probe_monolith",
+      "phase": 1,
+      "requests": 60,
+      "medianMs": 2.233603,
+      "p95Ms": 3.793347849999999,
+      "errorRate": 0
+    },
+    {
+      "kind": "probe_monolith",
+      "phase": 2,
+      "requests": 60,
+      "medianMs": 2.220579,
+      "p95Ms": 3.556526149999999,
+      "errorRate": 0
+    },
+    {
+      "kind": "probe_monolith",
+      "phase": 3,
+      "requests": 61,
+      "medianMs": 2.195168,
+      "p95Ms": 3.885686,
+      "errorRate": 0
+    }
+  ],
+  "checkoutPending": [
+    {
+      "phase": 1,
+      "rate": 1
+    },
+    {
+      "phase": 2,
+      "rate": 1
+    },
+    {
+      "phase": 3,
+      "rate": 1
+    }
+  ],
+  "breakers": [
+    {
+      "second": 0,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 5,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 10,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 15,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 20,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 25,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 30,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 35,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 40,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 45,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 50,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 55,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 60,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 65,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 70,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 75,
+      "gateway": {
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 80,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 85,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 90,
+      "gateway": {
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 95,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 100,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 105,
+      "gateway": {
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 110,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 115,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 120,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "HALF_OPEN"
+      }
+    },
+    {
+      "second": 125,
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 130,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "OPEN"
+      }
+    },
+    {
+      "second": 135,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 140,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 145,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 150,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 155,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 160,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 165,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 170,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 175,
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 180,
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    }
+  ]
+}
