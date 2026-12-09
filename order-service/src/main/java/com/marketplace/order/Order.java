@@ -93,6 +93,32 @@ class Order {
         this.paymentDeadline = paymentDeadline;
     }
 
+    /** A buyer-started attempt to pay: the order is held in PAYING until the attempt has a result. */
+    void startPayment(UUID attemptId) {
+        move(OrderStatus.PAYING, OrderStatus.RESERVED);
+        this.paymentAttemptId = attemptId;
+        this.paymentFailure = null;
+    }
+
+    boolean isCurrentAttempt(UUID attemptId) {
+        return attemptId != null && attemptId.equals(paymentAttemptId);
+    }
+
+    void paymentSucceeded() {
+        move(OrderStatus.PAID, OrderStatus.PAYING);
+    }
+
+    /** Back to RESERVED for another try while there is time left; past the deadline the order expires. */
+    void paymentFailed(String reason, Instant now) {
+        move(OrderStatus.RESERVED, OrderStatus.PAYING);
+        if (paymentDeadline == null || now.isBefore(paymentDeadline)) {
+            paymentFailure = reason;
+        } else {
+            status = OrderStatus.CANCELLED;
+            cancelReason = CancelReason.PAYMENT_EXPIRED;
+        }
+    }
+
     /** A pending order can only be cancelled for lack of stock; a reserved one for any reason. */
     void cancel(CancelReason reason) {
         boolean allowed = status == OrderStatus.RESERVED
