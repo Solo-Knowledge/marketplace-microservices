@@ -14,3 +14,4 @@ SQL
 
 create_database inventory "${INVENTORY_DB_PASSWORD:-inventory}"
 create_database payment "${PAYMENT_DB_PASSWORD:-payment}"
+create_database orders "${ORDERS_DB_PASSWORD:-orders}"

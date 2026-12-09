@@ -4,11 +4,5 @@
     "listen": "0.0.0.0:18082",
     "upstream": "inventory:8082",
     "enabled": true
-  },
-  {
-    "name": "payment",
-    "listen": "0.0.0.0:18083",
-    "upstream": "payment:8083",
-    "enabled": true
   }
 ]

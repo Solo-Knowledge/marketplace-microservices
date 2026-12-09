@@ -46,7 +46,7 @@ seed_shop seller1 "Nhà Trà" nha-tra \
     "Ấm đất Bát Tràng|Ấm men lam, dung tích 300 ml|35.00" \
     "Bộ chén sứ 6 chiếc|Chén nhỏ uống trà|18.90"
 
-# The last product costs more than the fake gateway accepts (10000.00): paying for it is declined.
+# The last product costs more than the fake wallet limit (phase 4a, 10000.00): paying for it is declined.
 seed_shop seller2 "Góc Sách" goc-sach \
     "Sổ tay giấy dó|Khổ A5, 120 trang|6.50" \
     "Tuyển tập truyện ngắn|Bìa mềm|9.80" \
