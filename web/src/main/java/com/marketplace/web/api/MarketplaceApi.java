@@ -102,4 +102,10 @@ public interface MarketplaceApi {
 
     @PostExchange("/orders/{id}/confirm")
     OrderDetail confirmOrder(@PathVariable UUID id);
+
+    @PostExchange("/orders/{id}/pay")
+    OrderDetail pay(@PathVariable UUID id);
+
+    @PostExchange("/orders/{id}/cancel")
+    OrderDetail cancel(@PathVariable UUID id);
 }

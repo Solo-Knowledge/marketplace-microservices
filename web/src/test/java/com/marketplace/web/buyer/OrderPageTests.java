@@ -6,6 +6,9 @@ import static com.marketplace.web.ApiJson.pageJson;
 import static com.marketplace.web.ApiJson.problemJson;
 import static com.marketplace.web.ApiJson.shopJson;
 import static com.marketplace.web.MockApiServer.API;
+import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static com.marketplace.web.WebTestUsers.buyer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
@@ -72,7 +75,7 @@ class OrderPageTests {
                 .with(buyer("b1")).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("hx-trigger=\"every 3s\"", "Đang xử lý");
+        assertThat(result).bodyText().contains("hx-trigger=\"every 3s\"", "Đang giữ hàng");
     }
 
     @Test
@@ -91,12 +94,120 @@ class OrderPageTests {
     void orderPage_withUnknownStatus_showsRawValue() {
         api.expect(requestTo(API + "/api/orders/" + ORDER))
                 .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, "SHIPPING", null, "19.99"), APPLICATION_JSON));
-        api.expect(requestTo(startsWith(API + "/api/shops")))
-                .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));
 
         var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
 
         assertThat(result).hasStatusOk();
         assertThat(result).bodyText().contains("SHIPPING", "Ấm trà", "Shop A");
+    }
+
+    private static final String DEADLINE = "2026-12-09T08:15:00Z";
+
+    private void expectOrder(String status, String deadline, String failure) {
+        api.expect(requestTo(API + "/api/orders/" + ORDER))
+                .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, status, null, "19.99", deadline, failure),
+                        APPLICATION_JSON));
+    }
+
+    @Test
+    void reservedOrder_showsPayAndCancelButtons() {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Chờ thanh toán", ">Thanh toán</button>", ">Huỷ đơn</button>",
+                "/orders/" + ORDER + "/pay", "/orders/" + ORDER + "/cancel");
+    }
+
+    @Test
+    void reservedOrder_rendersDeadlineAsIsoInstant() {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("data-deadline=\"2026-12-09T08:15:00Z\"", "để thanh toán");
+    }
+
+    @Test
+    void reservedOrderWithFailure_showsLastFailure() {
+        expectOrder("RESERVED", DEADLINE, "INSUFFICIENT_FUNDS");
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("Lần thanh toán trước không thành công: ví không đủ tiền");
+    }
+
+    @Test
+    void reservedOrderWithoutFailure_hidesFailureLine() {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().doesNotContain("Lần thanh toán trước");
+    }
+
+    @Test
+    void payingOrder_showsNoButtons() {
+        expectOrder("PAYING", null, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("Đang thanh toán…")
+                .doesNotContain(">Thanh toán</button>", ">Huỷ đơn</button>", "data-deadline=\"");
+    }
+
+    @Test
+    void pay_callsApiAndShowsPaying() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER + "/pay")).andExpect(method(POST))
+                .andRespond(withStatus(HttpStatus.ACCEPTED).contentType(APPLICATION_JSON)
+                        .body(orderDetailJson(ORDER, SHOP_A, "PAYING", null, "19.99", DEADLINE, null)));
+
+        var result = mvc.post().uri("/orders/{id}/pay", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).with(csrf()).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đang thanh toán…").doesNotContain(">Thanh toán</button>", "<html");
+        api.verify();
+    }
+
+    @Test
+    void pay_api409_showsTheApiMessage() {
+        String detail = "Order " + ORDER + " is not waiting for payment";
+        api.expect(requestTo(API + "/api/orders/" + ORDER + "/pay")).andExpect(method(POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(409, detail)));
+
+        var result = mvc.post().uri("/orders/{id}/pay", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).with(csrf()).exchange();
+
+        assertThat(result).hasStatusOk().hasHeader("HX-Retarget", "#alerts");
+        assertThat(result).bodyText().contains(detail);
+        api.verify();
+    }
+
+    @Test
+    void cancel_callsApiAndShowsCancelled() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER + "/cancel")).andExpect(method(POST))
+                .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, "CANCELLED", "BUYER_CANCELLED", "19.99",
+                        DEADLINE, null), APPLICATION_JSON));
+
+        var result = mvc.post().uri("/orders/{id}/cancel", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).with(csrf()).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đã huỷ", "Bạn đã huỷ đơn").doesNotContain(">Huỷ đơn</button>", "<html");
+        api.verify();
+    }
+
+    @Test
+    void orderPage_takesShopNameFromTheOrder() {
+        expectOrder("PAID", null, null);   // no /api/shops/** expectation: a lookup would fail the request
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Shop A");
+        api.verify();
     }
 }

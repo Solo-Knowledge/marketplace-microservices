@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 class SellerOrderController {
 
     /** Statuses a seller can filter on; "" means all. */
-    static final List<String> FILTERS = List.of("", "PAID", "SELLER_CONFIRMED", "CANCELLED");
+    static final List<String> FILTERS = List.of("", "RESERVED", "PAYING", "PAID", "SELLER_CONFIRMED", "CANCELLED");
 
     private final MarketplaceApi api;
 

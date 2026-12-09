@@ -38,15 +38,22 @@ public final class ApiJson {
                 .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total);
     }
 
-    /** An order with one line: 2 × "Ấm trà" at half the total. */
+    /** An order with one line: 2 × "Ấm trà" at half the total, from "Shop A", with no deadline or failure. */
     public static String orderDetailJson(UUID id, UUID shopId, String status, String cancelReason, String total) {
+        return orderDetailJson(id, shopId, status, cancelReason, total, null, null);
+    }
+
+    /** Same, with the payment deadline (an ISO-8601 instant) and the last payment failure code. */
+    public static String orderDetailJson(UUID id, UUID shopId, String status, String cancelReason, String total,
+            String paymentDeadline, String paymentFailure) {
         var half = new java.math.BigDecimal(total).divide(java.math.BigDecimal.TWO);
         return """
-                {"id":"%s","checkoutId":"%s","shopId":"%s","status":"%s","cancelReason":%s,"total":%s,
+                {"id":"%s","checkoutId":"%s","shopId":"%s","shopName":"Shop A","status":"%s","cancelReason":%s,"total":%s,
+                 "paymentDeadline":%s,"paymentFailure":%s,
                  "createdAt":"2026-12-02T09:30:00Z","updatedAt":"2026-12-02T09:30:01Z",
                  "lines":[{"productId":"%s","productName":"Ấm trà","unitPrice":%s,"quantity":2,"lineTotal":%s}]}"""
-                .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total, UUID.randomUUID(),
-                        half, total);
+                .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total,
+                        quoted(paymentDeadline), quoted(paymentFailure), UUID.randomUUID(), half, total);
     }
 
     private static String quoted(String value) {

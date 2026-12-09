@@ -18,18 +18,25 @@ public class OrderLabels {
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private static final Map<String, String> STATUSES = Map.of(
-            "PENDING", "Đang xử lý",
-            "RESERVED", "Đã giữ hàng",
+            "PENDING", "Đang giữ hàng",
+            "RESERVED", "Chờ thanh toán",
+            "PAYING", "Đang thanh toán",
             "PAID", "Đã thanh toán",
             "SELLER_CONFIRMED", "Đã chuẩn bị hàng",
             "CANCELLED", "Đã huỷ");
 
     private static final Map<String, String> CANCEL_REASONS = Map.of(
             "OUT_OF_STOCK", "Hết hàng",
-            "PAYMENT_DECLINED", "Thanh toán bị từ chối",
-            "CONTENTION", "Nhiều người cùng mua, vui lòng thử lại",
-            "INVENTORY_UNAVAILABLE", "Kho hàng tạm thời không phản hồi, vui lòng thử lại",
-            "PAYMENT_UNAVAILABLE", "Thanh toán tạm thời không phản hồi");
+            "PAYMENT_EXPIRED", "Quá hạn thanh toán",
+            "BUYER_CANCELLED", "Bạn đã huỷ đơn");
+
+    private static final Map<String, String> PAYMENT_FAILURES = Map.of(
+            "INSUFFICIENT_FUNDS", "ví không đủ tiền");
+
+    /** Why the last payment attempt failed, as shown after "Lần thanh toán trước không thành công: ". */
+    public @Nullable String paymentFailure(@Nullable String code) {
+        return code == null ? null : PAYMENT_FAILURES.getOrDefault(code, code);
+    }
 
     public String status(String status) {
         return STATUSES.getOrDefault(status, status);
@@ -46,6 +53,6 @@ public class OrderLabels {
 
     /** Statuses that will still change on their own; pages poll while an order is in one. */
     public boolean inProgress(String status) {
-        return "PENDING".equals(status) || "RESERVED".equals(status);
+        return "PENDING".equals(status) || "RESERVED".equals(status) || "PAYING".equals(status);
     }
 }

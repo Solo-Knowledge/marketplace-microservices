@@ -108,7 +108,7 @@ class CartPageTests {
                 .andRespond(withSuccess("""
                         {"checkoutId":"%s","orders":[
                           {"orderId":"%s","shopId":"%s","status":"PAID","cancelReason":null,"total":19.99},
-                          {"orderId":"%s","shopId":"%s","status":"CANCELLED","cancelReason":"PAYMENT_DECLINED","total":20000.00}]}"""
+                          {"orderId":"%s","shopId":"%s","status":"CANCELLED","cancelReason":"OUT_OF_STOCK","total":20000.00}]}"""
                         .formatted(UUID.randomUUID(), UUID.randomUUID(), SHOP_A, UUID.randomUUID(), SHOP_B),
                         APPLICATION_JSON));
         api.expect(requestTo(startsWith(API + "/api/shops")))
@@ -118,7 +118,7 @@ class CartPageTests {
         var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Shop A", "Shop B", "Đã thanh toán", "Đã huỷ", "Thanh toán bị từ chối")
+        assertThat(result).bodyText().contains("Shop A", "Shop B", "Đã thanh toán", "Đã huỷ", "Hết hàng")
                 .doesNotContain("hx-trigger=\"every 3s\"");
         api.verify();
     }
@@ -138,8 +138,24 @@ class CartPageTests {
         var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Đang xử lý", "hx-get=\"/orders/" + pending + "/status\"",
+        assertThat(result).bodyText().contains("Đang giữ hàng", "hx-get=\"/orders/" + pending + "/status\"",
                 "hx-trigger=\"every 3s\"");
+    }
+
+    @Test
+    void checkout_reservedOrder_rendersWithoutPaymentDetails() {
+        api.expect(requestTo(API + "/api/checkout")).andExpect(method(POST))
+                .andRespond(withSuccess("""
+                        {"checkoutId":"%s","orders":[
+                          {"orderId":"%s","shopId":"%s","status":"RESERVED","cancelReason":null,"total":19.99}]}"""
+                        .formatted(UUID.randomUUID(), UUID.randomUUID(), SHOP_A), APPLICATION_JSON));
+        api.expect(requestTo(startsWith(API + "/api/shops")))
+                .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));
+
+        var result = mvc.post().uri("/checkout").with(buyer("b1")).with(csrf()).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Chờ thanh toán", ">Thanh toán</button>");
     }
 
     @Test

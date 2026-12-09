@@ -48,5 +48,32 @@
     <div id="alerts" aria-live="polite"></div>
     <th:block th:replace="${content}">Nội dung</th:block>
 </main>
+<!--
+  Payment countdown. One timer for the whole page: it looks up every [data-deadline] on each tick, so
+  content swapped in by HTMX polling is picked up without re-initialising anything. The deadline is an
+  ISO-8601 instant (with Z), so Date.parse gives the same moment in every time zone.
+-->
+<script>
+    function tick() {
+        document.querySelectorAll('[data-deadline]').forEach(function (el) {
+            var left = Math.floor((Date.parse(el.dataset.deadline) - Date.now()) / 1000);
+            if (isNaN(left)) { return; }
+            if (left <= 0) {
+                var actions = el.closest('.order-actions');
+                actions.querySelectorAll('[data-buttons]').forEach(function (b) { b.hidden = true; });
+                actions.querySelectorAll('[data-expired]').forEach(function (b) { b.hidden = false; });
+                el.hidden = true;
+                return;
+            }
+            var mm = String(Math.floor(left / 60)).padStart(2, '0');
+            var ss = String(left % 60).padStart(2, '0');
+            el.textContent = 'còn ' + mm + ':' + ss + ' để thanh toán';
+        });
+    }
+    tick();
+    setInterval(tick, 1000);
+    // A swapped-in order shows its countdown at once, not up to a second later.
+    document.addEventListener('htmx:afterSwap', tick);
+</script>
 </body>
 </html>

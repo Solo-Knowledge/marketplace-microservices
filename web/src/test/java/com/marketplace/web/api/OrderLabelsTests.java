@@ -9,10 +9,44 @@ class OrderLabelsTests {
     private final OrderLabels labels = new OrderLabels();
 
     @Test
-    void labelsForUnavailableReasons() {
-        assertThat(labels.cancelReason("INVENTORY_UNAVAILABLE"))
-                .isEqualTo("Kho hàng tạm thời không phản hồi, vui lòng thử lại");
-        assertThat(labels.cancelReason("PAYMENT_UNAVAILABLE")).isEqualTo("Thanh toán tạm thời không phản hồi");
+    void statusLabels() {
+        assertThat(labels.status("PENDING")).isEqualTo("Đang giữ hàng");
+        assertThat(labels.status("RESERVED")).isEqualTo("Chờ thanh toán");
+        assertThat(labels.status("PAYING")).isEqualTo("Đang thanh toán");
+        assertThat(labels.status("PAID")).isEqualTo("Đã thanh toán");
+        assertThat(labels.status("SELLER_CONFIRMED")).isEqualTo("Đã chuẩn bị hàng");
+        assertThat(labels.status("CANCELLED")).isEqualTo("Đã huỷ");
+    }
+
+    @Test
+    void cancelReasonLabels() {
+        assertThat(labels.cancelReason("OUT_OF_STOCK")).isEqualTo("Hết hàng");
+        assertThat(labels.cancelReason("PAYMENT_EXPIRED")).isEqualTo("Quá hạn thanh toán");
+        assertThat(labels.cancelReason("BUYER_CANCELLED")).isEqualTo("Bạn đã huỷ đơn");
+        assertThat(labels.cancelReason(null)).isNull();
+    }
+
+    @Test
+    void removedReasons_areShownAsTheyAre() {
+        assertThat(labels.cancelReason("PAYMENT_DECLINED")).isEqualTo("PAYMENT_DECLINED");
+        assertThat(labels.cancelReason("INVENTORY_UNAVAILABLE")).isEqualTo("INVENTORY_UNAVAILABLE");
+    }
+
+    @Test
+    void paymentFailureLabel() {
+        assertThat(labels.paymentFailure("INSUFFICIENT_FUNDS")).isEqualTo("ví không đủ tiền");
+        assertThat(labels.paymentFailure("SOMETHING_NEW")).isEqualTo("SOMETHING_NEW");
+        assertThat(labels.paymentFailure(null)).isNull();
+    }
+
+    @Test
+    void inProgress_isPendingReservedAndPayingOnly() {
+        assertThat(labels.inProgress("PENDING")).isTrue();
+        assertThat(labels.inProgress("RESERVED")).isTrue();
+        assertThat(labels.inProgress("PAYING")).isTrue();
+        assertThat(labels.inProgress("PAID")).isFalse();
+        assertThat(labels.inProgress("SELLER_CONFIRMED")).isFalse();
+        assertThat(labels.inProgress("CANCELLED")).isFalse();
     }
 
     @Test

@@ -50,6 +50,15 @@ public final class ApiDtos {
     public record CheckoutOrder(UUID orderId, UUID shopId, String status, @Nullable String cancelReason,
             BigDecimal total) {
 
+        /** The checkout answer carries no payment details; these keep the shared status badge uniform. */
+        public @Nullable String paymentDeadline() {
+            return null;
+        }
+
+        public @Nullable String paymentFailure() {
+            return null;
+        }
+
         /** Same name as on the other order shapes, so the status badge fragment can show it. */
         public UUID id() {
             return orderId;
@@ -67,8 +76,13 @@ public final class ApiDtos {
             BigDecimal lineTotal) {
     }
 
-    public record OrderDetail(UUID id, UUID checkoutId, UUID shopId, String status, @Nullable String cancelReason,
-            BigDecimal total, Instant createdAt, Instant updatedAt, List<OrderLine> lines) {
+    /**
+     * {@code paymentDeadline} stays the ISO-8601 instant text the API sent (e.g. {@code 2026-12-09T08:15:00Z});
+     * the browser counts down to it, so it is never reformatted here.
+     */
+    public record OrderDetail(UUID id, UUID checkoutId, UUID shopId, @Nullable String shopName, String status,
+            @Nullable String cancelReason, BigDecimal total, @Nullable String paymentDeadline,
+            @Nullable String paymentFailure, Instant createdAt, Instant updatedAt, List<OrderLine> lines) {
     }
 
     public record CreateShop(String name, String slug) {
