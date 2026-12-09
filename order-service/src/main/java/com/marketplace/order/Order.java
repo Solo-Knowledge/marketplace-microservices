@@ -88,6 +88,26 @@ class Order {
         move(OrderStatus.SELLER_CONFIRMED, OrderStatus.PAID);
     }
 
+    void markReserved(Instant paymentDeadline) {
+        move(OrderStatus.RESERVED, OrderStatus.PENDING);
+        this.paymentDeadline = paymentDeadline;
+    }
+
+    /** A pending order can only be cancelled for lack of stock; a reserved one for any reason. */
+    void cancel(CancelReason reason) {
+        boolean allowed = status == OrderStatus.RESERVED
+                || (status == OrderStatus.PENDING && reason == CancelReason.OUT_OF_STOCK);
+        if (!allowed) {
+            throw new ConflictException("Order %s is %s and cannot be cancelled as %s".formatted(id, status, reason));
+        }
+        status = OrderStatus.CANCELLED;
+        cancelReason = reason;
+    }
+
+    boolean isPaymentOverdue(Instant now) {
+        return status == OrderStatus.RESERVED && paymentDeadline != null && !paymentDeadline.isAfter(now);
+    }
+
     private void move(OrderStatus target, OrderStatus... allowedFrom) {
         if (!List.of(allowedFrom).contains(status)) {
             throw new ConflictException("Order %s is %s and cannot become %s".formatted(id, status, target));

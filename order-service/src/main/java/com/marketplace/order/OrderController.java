@@ -44,4 +44,9 @@ class OrderController {
     OrderResponse confirm(@PathVariable UUID id) {
         return orders.confirm(id, CurrentUser.id());
     }
+
+    @PostMapping("/api/orders/{id}/cancel")
+    OrderResponse cancel(@PathVariable UUID id) {
+        return orders.cancelByBuyer(id, CurrentUser.id());
+    }
 }

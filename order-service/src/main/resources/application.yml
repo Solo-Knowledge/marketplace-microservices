@@ -56,6 +56,11 @@ spring:
     web:
       pageable:
         max-page-size: 100
+marketplace:
+  order:
+    # How long a buyer has to pay once the stock is held.
+    payment-deadline: ${ORDER_PAYMENT_DEADLINE:15m}
+    deadline-check-interval: 5s
 management:
   endpoints:
     web:
