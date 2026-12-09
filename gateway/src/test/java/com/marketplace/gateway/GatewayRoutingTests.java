@@ -1,5 +1,6 @@
 package com.marketplace.gateway;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -7,6 +8,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,13 +34,14 @@ import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "GATEWAY_INVENTORY_TIMEOUT=300ms",
+        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms",
         "resilience4j.circuitbreaker.configs.default.sliding-window-size=4",
         "resilience4j.circuitbreaker.configs.default.minimum-number-of-calls=4",
         "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=10s"})
 @EnableWireMock({
         @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
-        @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL")})
+        @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
+        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
 class GatewayRoutingTests {
 
     @LocalServerPort
@@ -50,6 +53,9 @@ class GatewayRoutingTests {
     @InjectWireMock("inventory")
     WireMockServer inventory;
 
+    @InjectWireMock("order")
+    WireMockServer order;
+
     @Autowired
     CircuitBreakerRegistry breakers;
 
@@ -60,6 +66,9 @@ class GatewayRoutingTests {
         breakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
         monolith.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"monolith\"}")));
         inventory.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"inventory\"}")));
+        order.resetAll();
+        order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
+        order.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
     }
 
     @Test
@@ -109,10 +118,10 @@ class GatewayRoutingTests {
 
     @Test
     void authorizationHeader_isForwarded() throws Exception {
-        send("/api/orders", "Bearer abc");
+        send("/api/products", "Bearer abc");
         send("/api/inventory/1", "Bearer xyz");
 
-        monolith.verify(getRequestedFor(urlEqualTo("/api/orders")).withHeader("Authorization", equalTo("Bearer abc")));
+        monolith.verify(getRequestedFor(urlEqualTo("/api/products")).withHeader("Authorization", equalTo("Bearer abc")));
         inventory.verify(getRequestedFor(urlEqualTo("/api/inventory/1"))
                 .withHeader("Authorization", equalTo("Bearer xyz")));
     }
@@ -151,18 +160,86 @@ class GatewayRoutingTests {
         assertThat(fromInventory.body()).contains("\"i\"");
     }
 
-    // Worst case for one shop with inventory hanging and the breaker still closed: reserve tried three
-    // times at 2 s, then release three times at 2 s. The gateway must wait that out, not answer 504
-    // while the order is still being settled behind it.
     @Test
-    void slowCheckout_withinTheMonolithsOwnBudget_isNotCutOff() throws Exception {
-        monolith.stubFor(post("/api/checkout").willReturn(okJson("{\"orders\":[]}").withFixedDelay(13_000)));
+    void orderPaths_goToOrderService() throws Exception {
+        String id = "7f3c1c1e-0000-4000-8000-000000000001";
+        for (String path : List.of("/api/orders", "/api/orders/" + id, "/api/seller/shops/" + id + "/orders")) {
+            var response = send(path);
 
-        var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/checkout"))
-                .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(40)).build(),
-                HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
+            assertThat(response.body()).as(path).contains("order");
+            order.verify(getRequestedFor(urlEqualTo(path)));
+        }
+        assertThat(postTo("/api/checkout").statusCode()).isEqualTo(200);
+        assertThat(postTo("/api/orders/" + id + "/pay").statusCode()).isEqualTo(200);
+        order.verify(postRequestedFor(urlEqualTo("/api/checkout")));
+        order.verify(postRequestedFor(urlEqualTo("/api/orders/" + id + "/pay")));
+        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(inventory.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void otherSellerShopPaths_stillGoToMonolith() throws Exception {
+        String id = "7f3c1c1e-0000-4000-8000-000000000001";
+        for (String path : List.of("/api/seller/shops", "/api/seller/shops/" + id)) {
+            var response = send(path);
+
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
+            assertThat(response.body()).as(path).contains("monolith");
+            monolith.verify(getRequestedFor(urlEqualTo(path)));
+        }
+        assertThat(order.getAllServeEvents()).isEmpty();
+    }
+
+    // The order service answers 503 when the monolith is down during checkout. That is not the order
+    // service being down: it must not stop pay, cancel or confirm.
+    @Test
+    void order503s_doNotOpenTheBreaker() throws Exception {
+        order.stubFor(post("/api/checkout").willReturn(aResponse().withStatus(503).withBody("{}")));
+        for (int i = 0; i < 10; i++) {
+            assertThat(postTo("/api/checkout").statusCode()).isEqualTo(503);
+        }
+
+        var response = send("/api/orders/abc");
 
         assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("order");
+        assertThat(breakers.circuitBreaker("order").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test
+    void orderTimeouts_openTheBreaker_thenFallback503IsFast() throws Exception {
+        order.stubFor(get(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            assertThat(send("/api/orders/abc").statusCode()).isEqualTo(503);
+        }
+
+        long started = System.nanoTime();
+        var response = send("/api/orders/abc");
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("The order service is not responding");
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(elapsedMillis).isLessThan(100);
+        assertThat(order.findAll(anyRequestedFor(anyUrl()))).hasSize(4);
+    }
+
+    @Test
+    void orderApiDocs_areProxied() throws Exception {
+        order.stubFor(get("/v3/api-docs").willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"o\"}}")));
+
+        var response = send("/v3/api-docs/order");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"o\"");
+    }
+
+    private HttpResponse<String> postTo(String path) throws IOException, InterruptedException {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(5)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> send(String path) throws IOException, InterruptedException {

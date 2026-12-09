@@ -33,16 +33,11 @@ class SecurityConfig {
                         .requestMatchers(GET, "/api/shops/**", "/api/products/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(GET, "/v3/api-docs/**").permitAll()
-                        // Read-only breaker states, for the K5 script.
-                        .requestMatchers(GET, "/actuator/circuitbreakers/**").permitAll()
                         .requestMatchers(POST, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(PUT, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(DELETE, "/api/shops/**", "/api/products/**").hasRole(SELLER)
-                        .requestMatchers(POST, "/api/orders/*/confirm").hasRole(SELLER)
                         .requestMatchers(GET, "/api/seller/**").hasRole(SELLER)
                         .requestMatchers("/api/cart/**").hasRole(BUYER)
-                        .requestMatchers(POST, "/api/checkout").hasRole(BUYER)
-                        .requestMatchers(GET, "/api/orders/**").hasRole(BUYER)
                         .requestMatchers("/internal/**").hasRole(SERVICE)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer

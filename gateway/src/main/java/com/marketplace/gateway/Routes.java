@@ -8,7 +8,13 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
 import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.path;
 
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
+import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.RequestHttpHeadersFilter;
+import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.ResponseHttpHeadersFilter;
+import org.springframework.web.client.RestClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -27,9 +33,30 @@ import org.springframework.web.servlet.function.ServerResponse;
 class Routes {
 
     static final String INVENTORY_BREAKER = "inventory";
+    static final String ORDER_BREAKER = "order";
 
     @Bean
-    RouterFunction<ServerResponse> inventoryRoute(InventoryProxy inventoryProxy,
+    RouteProxy inventoryProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
+            ObjectProvider<RequestHttpHeadersFilter> requestFilters,
+            ObjectProvider<ResponseHttpHeadersFilter> responseFilters,
+            @Value("${marketplace.gateway.inventory.connect-timeout:1s}") Duration connectTimeout,
+            @Value("${marketplace.gateway.inventory.read-timeout}") Duration readTimeout) {
+        return new RouteProxy("inventory", connectTimeout, readTimeout, restClients, properties, requestFilters,
+                responseFilters);
+    }
+
+    @Bean
+    RouteProxy orderProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
+            ObjectProvider<RequestHttpHeadersFilter> requestFilters,
+            ObjectProvider<ResponseHttpHeadersFilter> responseFilters,
+            @Value("${marketplace.gateway.order.connect-timeout:1s}") Duration connectTimeout,
+            @Value("${marketplace.gateway.order.read-timeout}") Duration readTimeout) {
+        return new RouteProxy("order", connectTimeout, readTimeout, restClients, properties, requestFilters,
+                responseFilters);
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> inventoryRoute(RouteProxy inventoryProxy,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
             @Value("${marketplace.gateway.inventory.breaker-enabled}") boolean breakerEnabled) {
         var builder = route("inventory")
@@ -40,6 +67,27 @@ class Routes {
             builder.filter(circuitBreaker(config -> config.setId(INVENTORY_BREAKER)
                     .setFallbackUri("forward:/fallback/inventory")
                     .setStatusCodes("500", "502", "503", "504")));
+        }
+        return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
+    }
+
+    // Declared before the monolith route, which also matches /api/**. Only the order paths are listed:
+    // the other /api/seller/shops paths stay on the monolith.
+    @Bean
+    RouterFunction<ServerResponse> orderRoute(RouteProxy orderProxy,
+            @Value("${marketplace.gateway.order.url}") String orderUrl,
+            @Value("${marketplace.gateway.order.breaker-enabled}") boolean breakerEnabled) {
+        var builder = route("order")
+                .route(path("/api/checkout", "/api/orders", "/api/orders/**", "/api/seller/shops/*/orders"),
+                        orderProxy)
+                .before(uri(orderUrl));
+        if (breakerEnabled) {
+            // 503 is left out on purpose: the order service answers it when the monolith is down during
+            // checkout, and that must not block pay, cancel or confirm. Connection errors and timeouts
+            // arrive as exceptions and always count.
+            builder.filter(circuitBreaker(config -> config.setId(ORDER_BREAKER)
+                    .setFallbackUri("forward:/fallback/order")
+                    .setStatusCodes("502", "504")));
         }
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
@@ -55,7 +103,8 @@ class Routes {
 
     @Bean
     RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.monolith.url}") String monolithUrl,
-            @Value("${marketplace.gateway.inventory.url}") String inventoryUrl) {
+            @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
+            @Value("${marketplace.gateway.order.url}") String orderUrl) {
         return route("monolith-api-docs")
                 .route(path("/v3/api-docs/monolith"), http())
                 .before(uri(monolithUrl))
@@ -64,6 +113,11 @@ class Routes {
                 .and(route("inventory-api-docs")
                         .route(path("/v3/api-docs/inventory"), http())
                         .before(uri(inventoryUrl))
+                        .before(setPath("/v3/api-docs"))
+                        .build())
+                .and(route("order-api-docs")
+                        .route(path("/v3/api-docs/order"), http())
+                        .before(uri(orderUrl))
                         .before(setPath("/v3/api-docs"))
                         .build());
     }

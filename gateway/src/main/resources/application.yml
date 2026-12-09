@@ -11,10 +11,9 @@ spring:
       imperative:
         factory: jdk
       connect-timeout: 1s
-      # The monolith route, which includes checkout: longer than checkout's own remote calls. One shop
-      # with inventory hanging and the breaker still closed costs up to ~12.5 s (reserve and release,
-      # three 2 s attempts each); 30 s covers two such shops in one checkout.
-      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:30s}
+      # The monolith route (catalog, cart, ...). Checkout now lives in the order service, which has
+      # its own timeout below.
+      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:10s}
   cloud:
     circuitbreaker:
       resilience4j:
@@ -31,6 +30,10 @@ marketplace:
       url: ${INVENTORY_URL:http://localhost:8082}
       read-timeout: ${GATEWAY_INVENTORY_TIMEOUT:2s}
       breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
+    order:
+      url: ${ORDER_URL:http://localhost:8084}
+      read-timeout: ${GATEWAY_ORDER_TIMEOUT:10s}
+      breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
 # Same starting values as the monolith's breakers (phase 3 design, 6.6).
 resilience4j:
   circuitbreaker:
@@ -46,6 +49,10 @@ resilience4j:
     instances:
       inventory:
         base-config: default
+      order:
+        base-config: default
+        # Checkout calls other services and may take seconds: slowness alone must not open the breaker.
+        slow-call-duration-threshold: 10s
 management:
   endpoints:
     web:
@@ -58,3 +65,5 @@ springdoc:
         url: /v3/api-docs/monolith
       - name: inventory
         url: /v3/api-docs/inventory
+      - name: order
+        url: /v3/api-docs/order
