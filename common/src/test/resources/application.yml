@@ -1,0 +1,15 @@
+spring:
+  sql:
+    init:
+      mode: always
+  kafka:
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+marketplace:
+  outbox:
+    poll-interval: 1h
+    ack-timeout: 2s

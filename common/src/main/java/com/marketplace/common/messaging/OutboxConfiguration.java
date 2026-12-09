@@ -1,0 +1,37 @@
+package com.marketplace.common.messaging;
+
+import java.time.Duration;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Enables the transactional outbox. Not a stereotype on purpose: every app scans {@code com.marketplace.common},
+ * and the monolith has no {@code outbox} table. Services opt in with {@code @Import(OutboxConfiguration.class)}.
+ */
+@EnableScheduling
+public class OutboxConfiguration {
+
+    @Bean
+    public Outbox outbox(JdbcTemplate jdbc, JsonMapper jsonMapper) {
+        return new Outbox(jdbc, jsonMapper);
+    }
+
+    @Bean
+    public OutboxPublisher outboxPublisher(JdbcTemplate jdbc, KafkaTemplate<String, String> kafkaTemplate,
+                                           PlatformTransactionManager txManager,
+                                           @Value("${marketplace.outbox.ack-timeout:10s}") Duration ackTimeout) {
+        return new OutboxPublisher(jdbc, kafkaTemplate, txManager, ackTimeout);
+    }
+
+    @Bean
+    public OutboxCleanup outboxCleanup(JdbcTemplate jdbc,
+                                       @Value("${marketplace.outbox.retention:24h}") Duration retention) {
+        return new OutboxCleanup(jdbc, retention);
+    }
+}
