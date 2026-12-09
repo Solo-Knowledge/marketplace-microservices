@@ -3,6 +3,15 @@ server:
 spring:
   application:
     name: payment-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
   datasource:
     url: jdbc:postgresql://localhost:5432/payment
     username: payment
@@ -14,13 +23,8 @@ spring:
   mvc:
     problemdetails:
       enabled: true
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
-          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
 marketplace:
   payment:
-    fake:
-      decline-above: 10000.00
+    # How often the runner looks for attempts to charge, and how long a claimed attempt stays hidden.
+    poll-interval: 500ms
+    claim-lease: 60s
