@@ -12,12 +12,33 @@
         <dd th:text="${@labels.time(order.createdAt)}">01/12/2026 10:00</dd>
         <dt>Trạng thái</dt>
         <dd>
-            <!-- Polls itself while the order is still in progress, then stops. Pay and cancel swap it too. -->
+            <!--
+              The status text polls itself while the order is in progress, then stops. The buttons live in a
+              sibling that polling never replaces (only when the status changes, via out-of-band swap), so
+              focus and clicks survive; pay and cancel replace the whole .order-status.
+            -->
             <th:block th:fragment="status-badge">
-                <div class="order-status" hx-swap="outerHTML" th:with="poll=${@labels.inProgress(order.status)}"
-                     th:attr="hx-get=${poll} ? @{/orders/{id}/status(id=${order.id})}, hx-trigger=${poll} ? 'every 3s'">
+                <div class="order-status">
+                    <th:block th:replace="~{:: status-poll}"></th:block>
+                    <th:block th:replace="~{:: status-actions(false)}"></th:block>
+                </div>
+            </th:block>
+            <!-- The poll's answer: the new status text, plus the actions only if the status moved on. -->
+            <th:block th:fragment="status-update">
+                <th:block th:replace="~{:: status-poll}"></th:block>
+                <th:block th:if="${changed}">
+                    <th:block th:replace="~{:: status-actions(true)}"></th:block>
+                </th:block>
+            </th:block>
+            <th:block th:if="false">
+                <span th:fragment="status-poll" class="order-poll" hx-swap="outerHTML"
+                      th:with="poll=${@labels.inProgress(order.status)}"
+                      th:attr="hx-get=${poll} ? @{/orders/{id}/status(id=${order.id},seen=${order.status + ':' + (order.paymentFailure ?: '')})}, hx-trigger=${poll} ? 'every 3s'">
                     <th:block th:insert="~{:: status-text}"></th:block>
-                    <div th:if="${order.status == 'RESERVED'}" class="order-actions">
+                </span>
+                <div th:fragment="status-actions(oob)" class="order-actions" th:id="|order-actions-${order.id}|"
+                     th:attr="hx-swap-oob=${oob} ? 'outerHTML'">
+                    <th:block th:if="${order.status == 'RESERVED'}">
                         <p th:if="${order.paymentFailure}"
                            th:text="|Lần thanh toán trước không thành công: ${@labels.paymentFailure(order.paymentFailure)}|">
                             Lần thanh toán trước không thành công</p>
@@ -33,7 +54,7 @@
                                     hx-disabled-elt="this"
                                     th:attr="hx-post=@{/orders/{id}/cancel(id=${order.id})}">Huỷ đơn</button>
                         </div>
-                    </div>
+                    </th:block>
                 </div>
             </th:block>
             <th:block th:if="false">

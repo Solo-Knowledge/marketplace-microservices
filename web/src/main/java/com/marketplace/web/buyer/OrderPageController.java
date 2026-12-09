@@ -1,6 +1,7 @@
 package com.marketplace.web.buyer;
 
 import com.marketplace.web.PageLinks;
+import com.marketplace.web.api.ApiDtos.OrderDetail;
 import com.marketplace.web.api.MarketplaceApi;
 import java.util.Map;
 import java.util.UUID;
@@ -37,9 +38,13 @@ class OrderPageController {
 
     /** The status badge alone, polled by the order page while the order is still in progress. */
     @GetMapping("/orders/{id}/status")
-    String status(@PathVariable UUID id, Model model) {
-        model.addAttribute("order", api.getOrder(id));
-        return "buyer/order :: status-badge";
+    String status(@PathVariable UUID id, @RequestParam(required = false) String seen, Model model) {
+        OrderDetail order = api.getOrder(id);
+        model.addAttribute("order", order);
+        // The buttons are only re-sent when what the page shows (status, last failure) has moved on.
+        String now = order.status() + ":" + (order.paymentFailure() == null ? "" : order.paymentFailure());
+        model.addAttribute("changed", !now.equals(seen));
+        return "buyer/order :: status-update";
     }
 
     /** Starts a payment attempt; the API answers 202 and the status polling picks up the outcome. */

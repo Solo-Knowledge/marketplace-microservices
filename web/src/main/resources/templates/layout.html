@@ -60,6 +60,7 @@
             if (isNaN(left)) { return; }
             if (left <= 0) {
                 var actions = el.closest('.order-actions');
+                if (!actions) { return; }
                 actions.querySelectorAll('[data-buttons]').forEach(function (b) { b.hidden = true; });
                 actions.querySelectorAll('[data-expired]').forEach(function (b) { b.hidden = false; });
                 el.hidden = true;
