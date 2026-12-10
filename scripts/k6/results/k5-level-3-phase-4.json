@@ -9,97 +9,97 @@
     {
       "kind": "view_products",
       "phase": 1,
-      "requests": 2147,
-      "medianMs": 3.682838,
-      "p95Ms": 5.431447999999999,
+      "requests": 2074,
+      "medianMs": 4.840132,
+      "p95Ms": 9.39900645,
       "errorRate": 0
     },
     {
       "kind": "view_products",
       "phase": 2,
-      "requests": 2137,
-      "medianMs": 3.198595,
-      "p95Ms": 4.2440502,
+      "requests": 2068,
+      "medianMs": 3.703226,
+      "p95Ms": 4.913814599999999,
       "errorRate": 0
     },
     {
       "kind": "view_products",
       "phase": 3,
-      "requests": 2078,
-      "medianMs": 3.0169345,
-      "p95Ms": 4.0509689,
+      "requests": 2112,
+      "medianMs": 3.0129415,
+      "p95Ms": 4.020583549999999,
       "errorRate": 0
     },
     {
       "kind": "checkout",
       "phase": 1,
-      "requests": 568,
-      "medianMs": 10.509848,
-      "p95Ms": 13.788771899999997,
+      "requests": 605,
+      "medianMs": 16.471013,
+      "p95Ms": 29.2989844,
       "errorRate": 0
     },
     {
       "kind": "checkout",
       "phase": 2,
-      "requests": 565,
-      "medianMs": 9.544601,
-      "p95Ms": 17.38609759999998,
-      "errorRate": 0
+      "requests": 618,
+      "medianMs": 11.978811499999999,
+      "p95Ms": 16.801078899999997,
+      "errorRate": 0.0016181229773462784
     },
     {
       "kind": "checkout",
       "phase": 3,
-      "requests": 609,
-      "medianMs": 9.80743,
-      "p95Ms": 327.115961,
+      "requests": 581,
+      "medianMs": 10.549487,
+      "p95Ms": 55.643282,
       "errorRate": 0
     },
     {
       "kind": "view_stock",
       "phase": 1,
-      "requests": 285,
-      "medianMs": 4.390809,
-      "p95Ms": 6.648209200000003,
+      "requests": 321,
+      "medianMs": 5.291331,
+      "p95Ms": 9.027026,
       "errorRate": 0
     },
     {
       "kind": "view_stock",
       "phase": 2,
-      "requests": 298,
-      "medianMs": 2.0672040000000003,
-      "p95Ms": 2003.4399655999998,
-      "errorRate": 0.9966442953020134
-    },
-    {
-      "kind": "view_stock",
-      "phase": 3,
       "requests": 314,
-      "medianMs": 3.499059,
-      "p95Ms": 4.5506459,
-      "errorRate": 0.14012738853503184
+      "medianMs": 2.1628425,
+      "p95Ms": 2003.5788161,
+      "errorRate": 1
+    },
+    {
+      "kind": "view_stock",
+      "phase": 3,
+      "requests": 308,
+      "medianMs": 3.8394695,
+      "p95Ms": 5.04140265,
+      "errorRate": 0.15584415584415584
     },
     {
       "kind": "probe_monolith",
       "phase": 1,
       "requests": 60,
-      "medianMs": 2.233603,
-      "p95Ms": 3.793347849999999,
+      "medianMs": 3.4217185,
+      "p95Ms": 5.891509799999997,
       "errorRate": 0
     },
     {
       "kind": "probe_monolith",
       "phase": 2,
       "requests": 60,
-      "medianMs": 2.220579,
-      "p95Ms": 3.556526149999999,
+      "medianMs": 2.580593,
+      "p95Ms": 3.84819075,
       "errorRate": 0
     },
     {
       "kind": "probe_monolith",
       "phase": 3,
-      "requests": 61,
-      "medianMs": 2.195168,
-      "p95Ms": 3.885686,
+      "requests": 60,
+      "medianMs": 2.1459390000000003,
+      "p95Ms": 3.1013984999999997,
       "errorRate": 0
     }
   ],
@@ -120,6 +120,9 @@
   "breakers": [
     {
       "second": 0,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -127,13 +130,19 @@
     },
     {
       "second": 5,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "CLOSED"
+        "inventory": "CLOSED",
+        "order": "CLOSED"
       }
     },
     {
       "second": 10,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -141,13 +150,19 @@
     },
     {
       "second": 15,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "CLOSED"
+        "inventory": "CLOSED",
+        "order": "CLOSED"
       }
     },
     {
       "second": 20,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -155,6 +170,9 @@
     },
     {
       "second": 25,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -162,6 +180,9 @@
     },
     {
       "second": 30,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -169,6 +190,9 @@
     },
     {
       "second": 35,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -176,6 +200,9 @@
     },
     {
       "second": 40,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -183,6 +210,9 @@
     },
     {
       "second": 45,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -190,6 +220,9 @@
     },
     {
       "second": 50,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -197,6 +230,9 @@
     },
     {
       "second": 55,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "order": "CLOSED",
         "inventory": "CLOSED"
@@ -204,6 +240,9 @@
     },
     {
       "second": 60,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -211,6 +250,9 @@
     },
     {
       "second": 65,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -218,13 +260,19 @@
     },
     {
       "second": 70,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "inventory": "OPEN",
-        "order": "CLOSED"
+        "order": "CLOSED",
+        "inventory": "OPEN"
       }
     },
     {
       "second": 75,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "HALF_OPEN",
         "order": "CLOSED"
@@ -232,6 +280,9 @@
     },
     {
       "second": 80,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -239,6 +290,9 @@
     },
     {
       "second": 85,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -246,6 +300,9 @@
     },
     {
       "second": 90,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "HALF_OPEN",
         "order": "CLOSED"
@@ -253,6 +310,9 @@
     },
     {
       "second": 95,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -260,6 +320,9 @@
     },
     {
       "second": 100,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -267,6 +330,9 @@
     },
     {
       "second": 105,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "HALF_OPEN",
         "order": "CLOSED"
@@ -274,6 +340,9 @@
     },
     {
       "second": 110,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -281,6 +350,9 @@
     },
     {
       "second": 115,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -288,13 +360,19 @@
     },
     {
       "second": 120,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "HALF_OPEN"
+        "inventory": "OPEN",
+        "order": "CLOSED"
       }
     },
     {
       "second": 125,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "OPEN",
         "order": "CLOSED"
@@ -302,20 +380,29 @@
     },
     {
       "second": 130,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "OPEN"
-      }
-    },
-    {
-      "second": 135,
-      "gateway": {
-        "inventory": "CLOSED",
+        "inventory": "HALF_OPEN",
         "order": "CLOSED"
       }
     },
     {
+      "second": 135,
+      "order": {
+        "monolith": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
       "second": 140,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -323,6 +410,9 @@
     },
     {
       "second": 145,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -330,13 +420,19 @@
     },
     {
       "second": 150,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "CLOSED"
+        "inventory": "CLOSED",
+        "order": "CLOSED"
       }
     },
     {
       "second": 155,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -344,13 +440,19 @@
     },
     {
       "second": 160,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
-        "order": "CLOSED",
-        "inventory": "CLOSED"
+        "inventory": "CLOSED",
+        "order": "CLOSED"
       }
     },
     {
       "second": 165,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -358,6 +460,9 @@
     },
     {
       "second": 170,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
@@ -365,16 +470,12 @@
     },
     {
       "second": 175,
+      "order": {
+        "monolith": "CLOSED"
+      },
       "gateway": {
         "inventory": "CLOSED",
         "order": "CLOSED"
-      }
-    },
-    {
-      "second": 180,
-      "gateway": {
-        "order": "CLOSED",
-        "inventory": "CLOSED"
       }
     }
   ]
