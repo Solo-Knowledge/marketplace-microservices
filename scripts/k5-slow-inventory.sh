@@ -7,7 +7,9 @@
 # Load: RATE (requests/s, default 50), PRE_VUS (100), MAX_VUS (1000).
 # Toxiproxy's host port is TOXIPROXY_API_PORT (default 8474); set it when 8474 is taken.
 # Breaker states: gateway and order service (inventory has no breaker, so it exposes none).
-# Result: scripts/k6/results/k5-level-3-phase-4.json, with the breaker states sampled every 5 s.
+# Result: scripts/k6/results/k5-level-3-phase-4.json at the default 50 req/s, k5-level-3-phase-4-rate-<RATE>.json
+# at any other rate (so a run at 80 req/s does not overwrite the 50 req/s reference), with the breaker states
+# sampled every 5 s.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -32,15 +34,18 @@ wait_healthy "$MONOLITH_URL" 180
 wait_healthy "$ORDER_URL" 180
 bash scripts/seed-demo.sh "$BASE_URL" "$KEYCLOAK_URL" "$MONOLITH_URL" >/dev/null
 
+RATE="${RATE:-50}"
+name="k5-level-3-phase-4"
+[[ $RATE == 50 ]] || name="$name-rate-$RATE"
 results="$PWD/scripts/k6/results"
-result="$results/k5-level-3-phase-4.json"
-log="$results/k5-level-3-phase-4.log"
+result="$results/$name.json"
+log="$results/$name.log"
 mkdir -p "$results"
 docker run --rm --network host --user "$(id -u):$(id -g)" \
     -e BASE_URL="$BASE_URL" -e KEYCLOAK_URL="$KEYCLOAK_URL" -e MONOLITH_URL="$MONOLITH_URL" \
     -e ORDER_URL="$ORDER_URL" -e TOXIPROXY_URL="$TOXIPROXY_URL" -e LEVEL=3 \
-    -e RESULT=/results/k5-level-3-phase-4.json \
-    -e RATE="${RATE:-50}" -e PRE_VUS="${PRE_VUS:-100}" -e MAX_VUS="${MAX_VUS:-1000}" \
+    -e RESULT="/results/$name.json" \
+    -e RATE="$RATE" -e PRE_VUS="${PRE_VUS:-100}" -e MAX_VUS="${MAX_VUS:-1000}" \
     -v "$PWD/scripts/k6:/scripts:ro" -v "$results:/results" \
     grafana/k6:2.4.0 run --quiet /scripts/k5-slow-inventory.js 2>"$log"
 

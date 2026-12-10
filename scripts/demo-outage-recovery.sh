@@ -149,7 +149,8 @@ docker compose stop order >/dev/null
 echo "Order service stopped"
 request 200 GET "/api/products?page=0&size=5"
 echo "GET /api/products answered 200"
-# The gateway's breaker on the monolith may still be open after part 3: give it time to half-open.
+# The first requests after the monolith's restart in part 3 may still fail (the monolith route has no
+# breaker; the cause is not known), so retry for up to 60 s.
 deadline=$((SECONDS + 60))
 until [[ $(call PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}') == 200 ]]; do
     ((SECONDS < deadline)) || fail "PUT /api/cart/items with the order service down: still not 200: $(cat "$BODY")"
