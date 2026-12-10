@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-09, trên `main`. **Đã xong 3/8 giai đoạn**; giai đoạn 4 đang thiết kế.
+Cập nhật ngày 2026-12-10, trên nhánh `phase-4`. **Đã xong 3/8 giai đoạn**; giai đoạn 4 đã xong mốc 4a (xương sống Saga), còn 4b và 4c.
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -290,7 +290,7 @@ Cập nhật ngày 2026-12-09, trên `main`. **Đã xong 3/8 giai đoạn**; gia
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
-| 4. Event-driven & Saga ⭐ | 🔄 Đang thiết kế | Mốc "đủ để đưa vào portfolio"; giải M1–M4. Đã chốt nghiệp vụ thanh toán, outbox và việc tách Order (6.2.1, 6.3–6.3.4) |
+| 4. Event-driven & Saga ⭐ | 🔄 Đang làm — 4a xong | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. Còn 4b (wallet-provider, M1, K1, K4) và 4c (Shipping, Notification) |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
@@ -317,32 +317,57 @@ Cập nhật ngày 2026-12-09, trên `main`. **Đã xong 3/8 giai đoạn**; gia
 | ADR về ranh giới service | Đạt: [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md) |
 | Baseline qua gateway | Đo: p50 66,7 ms, p95 120,8 ms, p99 174,3 ms, ≈ 204 checkout/giây (giai đoạn 2: 15,6 / 27,6 / 128,5 ms, ≈ 645) |
 
+### Tiêu chí hoàn thành mốc 4a
+
+| Tiêu chí (spec giai đoạn 4, mục 8) | Kết quả |
+|---|---|
+| `smoke.sh` cho luồng bất đồng bộ xanh trong CI | Đạt: checkout hai shop → `RESERVED` → thanh toán → `PAID` → người bán xác nhận; đơn trên 10.000 thanh toán thất bại, quay về `RESERVED`, người mua huỷ, tồn kho trở lại; giỏ được xoá; `/internal/carts/...` 404 qua gateway, 403 với token người dùng |
+| Test cho M2, M3, M4 và K6 | Đạt: danh sách test ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md) |
+| `demo-outage-recovery.sh` | Đạt: Kafka chết thì checkout vẫn `200`, đơn sang `RESERVED` 49 s sau khi Kafka bật lại; Order bị `kill` sau checkout thì đơn sang `RESERVED` 43 s sau khi bật lại; monolith chết thì đơn đã có vẫn thanh toán và xác nhận được; Order chết thì vẫn xem sản phẩm, sửa giỏ |
+| `k6-duplicate-replay.sh` với order, inventory, payment, monolith | Đạt: hơn 113 nghìn message được đọc lại từ đầu, trạng thái trước và sau y hệt |
+| ADR-003, ADR-004 | Đạt: [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md) |
+| Baseline qua gateway | Đo: checkout p50 13,3 ms, p95 25,0 ms, p99 51,1 ms (giai đoạn 3: 66,7 / 120,8 / 174,3 ms); ≈ 85 checkout/giây, không so được với ≈ 204 của giai đoạn 3 vì vòng đo giờ chờ giỏ được xoá. `PENDING` → `RESERVED`: p50 khoảng 220 ms, p95 351–365 ms lúc không tải; p50 271,5 ms, p95 344,5 ms trong baseline |
+
 ### Kịch bản lỗi K1–K6
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
-| K1 | Một phần | Thanh toán bị từ chối thì monolith gọi inventory trả hàng rồi huỷ đơn; không có transaction chung, nên lỗi giữa chừng để lại dữ liệu lệch (M1–M4) | Thử lại đến hạn chót; quá hạn thì Saga trả hàng và huỷ đơn (6.3.1) | 4 |
+| K1 | Một phần | 4a: thanh toán thất bại thì đơn quay về `RESERVED` và người mua thử lại được đến hạn chót; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (test `PaymentSagaTests`, `PaymentDeadlineTests`). Thất bại chỉ đến từ ví giả trong process | Ví thật (`wallet-provider`) có số dư, nạp tiền rồi thử lại; script `k1-payment-retry.sh` (4b) | 4 |
 | K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
-| K3 | **Chưa đạt** | Hai checkout đồng thời của cùng người mua bị trừ tiền hai lần; có test tái hiện đang tắt | Giai đoạn 4: checkout không tự thu tiền nữa; bấm "Thanh toán" hai lần chỉ tạo một lần thử, mỗi lần thử trừ tiền nhiều nhất một lần (6.3.3). Giai đoạn 5: idempotency key cho checkout để chặn đơn trùng | 4, 5 |
-| K4 | Chưa làm | | Lệnh thanh toán chờ trong Kafka đến khi Payment sống lại; Payment gửi lại cùng `merchantTxnId` khi nhà cung cấp ví chết hoặc chậm; Order không huỷ đơn đang `PAYING` | 4 |
-| K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
-| K6 | Chưa làm | Reserve, commit, release idempotent theo `orderId` | Kafka, outbox, consumer idempotent, dead-letter topic | 4 |
+| K3 | Một phần | 4a: checkout không thu tiền nữa; bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); Payment bỏ qua `ChargePayment` trùng | 4b: mỗi lần thử trừ tiền nhiều nhất một lần ở ví thật (6.3.3). Giai đoạn 5: idempotency key cho checkout, vì checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 4, 5 |
+| K4 | Một phần | 4a: Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ (lệnh nằm trong outbox hoặc Kafka) rồi đi tiếp khi chúng sống lại, không cần làm gì bằng tay (`demo-outage-recovery.sh`); Order không huỷ đơn đang `PAYING` (`paying_pastDeadline_isNeverCancelled_thenPaid`) | Payment và ví: dừng payment hoặc cắt ví giữa lúc thanh toán, đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`, 4b) | 4 |
+| K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms) | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
+| K6 | **Đạt** | Outbox, consumer idempotent theo `message-id` cộng kiểm tra trạng thái, dead-letter topic; test nhận trùng cho từng consumer và test kết quả cũ bị bỏ qua; `k6-duplicate-replay.sh` đọc lại mọi topic từ đầu, trạng thái y hệt | 4c: thêm Shipping, Notification vào script; `ShipmentDelivered` đến trước `ShipmentDispatched` | 4 |
 
 ### Còn nợ so với thiết kế
 
-- **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container dạng mermaid.
-- **Reservation TTL** chưa có. Từ giai đoạn 3 đã cần: hàng có thể kẹt ở `reserved` (M2–M4). Giai đoạn 4 thay bằng hạn chót thanh toán do Order giữ, cộng TTL lưới an toàn 24 giờ ở Inventory (6.3.1).
-- **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (giai đoạn 4).
-- **Mất nhất quán M1–M4** (nợ mới, cố ý để lại cho giai đoạn 4): payment thu tiền nhưng trả lời quá hạn thì đơn bị huỷ mà tiền vẫn mất (M1); commit hoặc release thất bại thì hàng kẹt ở `reserved` (M2, M3; trường hợp release đến trước reserve bị trễ đã được chặn bằng `released_orders`, còn khe khi hai lời gọi chạy đồng thời); monolith chết giữa chừng thì đơn kẹt `PENDING`/`RESERVED` (M4). Chưa có công cụ dọn hàng kẹt. Giai đoạn 4 giải M1 bằng lần thử thanh toán gửi lại được với cùng `merchantTxnId` (6.3.3), và M2–M4 bằng Saga qua Kafka, outbox và hạn chót.
-- Gateway chưa có circuit breaker cho route monolith; checkout chờ tối đa 30 s trước khi nhận `504`, và giỏ từ ba shop trở lên khi inventory treo vẫn có thể vượt mức này (cần hạn chót cho cả lần checkout). Giai đoạn 4 chuyển checkout sang Order, và checkout không còn chờ Inventory hay Payment, nên vấn đề này hết với checkout. Các route còn lại của monolith vẫn chưa có circuit breaker.
+- **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container và sơ đồ Saga dạng mermaid.
+- **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (mốc 4c).
+- **M1** mới giải một nửa: Order không bao giờ huỷ đơn `PAYING` (4a), nhưng ví còn là class giả trong process; gửi lại cùng `merchantTxnId` khi ví trả lời chậm thuộc 4b.
+- Các route còn lại của monolith ở gateway chưa có circuit breaker (phi mục tiêu của giai đoạn 4).
+- **Nợ mới của mốc 4a** (chi tiết ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md)):
+  - Đơn trùng khi checkout lại trong khoảng trễ của outbox (dạng K3, giai đoạn 5).
+  - Người mua thêm lại đúng sản phẩm vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
+  - Ví giả trong process ("trên 10.000 thì thất bại"), thay ở 4b.
+  - `processed_messages` không được dọn.
+  - Message trong dead-letter topic phải xử lý tay; chưa có công cụ gửi lại.
+  - TTL 24 giờ của Inventory có thể trả hàng trước một `CommitStock` rất muộn; phải đối soát tay.
+  - `/actuator/circuitbreakers` của order-service mở không cần token (demo cục bộ); Kafka dùng PLAINTEXT; secret dev trong repo.
+  - Chưa giải thích được: 1 lỗi checkout trong K5 (1/618 ở 50 request/giây) và p99 của `PENDING` → `RESERVED` dao động giữa hai lần chạy (526 ms và 1.930 ms).
+  - Giao diện web của 4a chưa được kiểm tra bằng tay trên trình duyệt.
+- **Đã trả ở mốc 4a:**
+  - **Mất nhất quán M2–M4**: lệnh `CommitStock`, `ReleaseStock`, `ReserveStock` và kết quả đi qua outbox cùng transaction với lúc đổi trạng thái, bên nhận thử lại tới khi xong; Kafka hay Order chết thì đơn chờ rồi đi tiếp.
+  - **Reservation TTL**: thay bằng hạn chót thanh toán do Order giữ (mặc định 15 phút), cộng TTL lưới an toàn 24 giờ ở Inventory.
+  - Xác nhận đơn trả 403 hoặc 404: Order kiểm tra quyền bằng `sellerId` đã chụp và trả 404 cho cả hai trường hợp.
+  - Lỗi bất ngờ ở một shop giữa chừng trả 500: checkout tạo mọi đơn trong một transaction, không còn thanh toán trong lúc checkout.
+  - Gateway chờ checkout tới 30 s: checkout không còn chờ Inventory hay Payment; route Order và route monolith có timeout 10 s, route Order có circuit breaker.
+  - Khe hở "reserve và release của cùng đơn chạy đồng thời" ở Inventory: mọi lệnh của một đơn nằm trên một partition và được xử lý tuần tự.
 - Đã trả ở giai đoạn 3: **Compose profiles** (profile `chaos` cho Toxiproxy); lỗi tạo tồn kho từ `ProductCreated` chỉ được thử lại khi khởi động lại và bản ghi `event_publication` không được dọn (không còn listener: inventory tạo dòng tồn kho khi người bán đặt lần đầu).
 - Các lỗi nhỏ còn lại của giai đoạn 2:
   - Xoá sản phẩm không xoá dòng tồn kho.
   - Dữ liệu từ giai đoạn 1 không có chủ shop thật và không có tồn kho.
   - Đổi số lượng trong giỏ khi đang checkout thì thay đổi bị mất.
-  - Xác nhận đơn trả 403 hoặc 404, nên người bán đoán được ID đơn có tồn tại hay không. Giai đoạn 4: Order kiểm tra quyền bằng `sellerId` đã chụp và trả 404 cho cả hai trường hợp.
   - Tạo shop báo mọi lỗi ràng buộc dữ liệu là "slug đã được dùng".
-  - Lỗi bất ngờ ở một shop giữa chừng trả 500, phản hồi không cho biết các đơn đã thanh toán trước đó. Dự kiến hết ở giai đoạn 4, vì checkout không còn thanh toán.
 
 ## 10. Mở rộng sau giai đoạn 8
 

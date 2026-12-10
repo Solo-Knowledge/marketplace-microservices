@@ -1,0 +1,187 @@
+# Giai đoạn 4 — Event-driven và Saga
+
+Giai đoạn 4 chia ba mốc (4a, 4b, 4c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 4](../superpowers/specs/2026-12-09-giai-doan-4-event-driven-saga-design.md). Lý do các quyết định: [ADR-003](../adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](../adr/0004-split-order-in-phase-4.md) (tách Order).
+
+## 4a — Xương sống Saga
+
+### Đã xây
+
+- **Kafka** (`apache/kafka:4.4.0`, KRaft, một broker), hai listener: `kafka:9092` trong Compose, `localhost:9094` cho máy host. Broker tắt tự tạo topic; service phát message tự khai báo topic của mình, service đọc tự khai báo `<topic>-dlt`. Mỗi topic 3 partition, key luôn là `orderId`.
+- **Module `common`**: Transactional Outbox (ghi cùng transaction, job gửi mỗi 200 ms có advisory lock, dọn sau 24 giờ) và consumer idempotent (`processed_messages`, ba loại lỗi, dead-letter topic). Chi tiết ở [ADR-003](../adr/0003-transactional-outbox.md).
+- **`order-service`** (cổng 8084, database `orders`): checkout, Saga với Inventory và Payment, bước người mua bấm thanh toán, hạn chót thanh toán (mặc định 15 phút), người mua huỷ đơn. Monolith mất package `order`; nó chỉ còn catalog và cart, cộng hai endpoint nội bộ cho Order và một consumer xoá giỏ khi nhận `OrderPlaced`.
+- **`inventory-service`** nhận `ReserveStock`, `CommitStock`, `ReleaseStock` qua Kafka; có TTL lưới an toàn 24 giờ. Endpoint REST `/internal/reservations/**` bị xoá.
+- **`payment-service`** nhận `ChargePayment` qua Kafka, ghi lần thử (`payment_attempts`), một job gọi "ví". Ở 4a, ví là một class giả trong cùng process: trên 10.000 thì `INSUFFICIENT_FUNDS`. 4b thay bằng `wallet-provider`.
+- **Gateway** có route Order (timeout 10 s, circuit breaker không đếm `503`); route monolith hạ timeout từ 30 s xuống 10 s.
+- **Web**: nhãn trạng thái mới, nút "Thanh toán" và "Huỷ đơn", đồng hồ đếm ngược tới hạn chót.
+- **Script**: `smoke.sh` viết lại cho luồng bất đồng bộ, [`demo-outage-recovery.sh`](../../scripts/demo-outage-recovery.sh), [`k6-duplicate-replay.sh`](../../scripts/k6-duplicate-replay.sh), [`pending-to-reserved.sh`](../../scripts/pending-to-reserved.sh) (đo thời gian `PENDING` → `RESERVED`).
+
+Luồng của một đơn (mỗi mũi tên qua Kafka là một chặng outbox):
+
+```
+checkout ──► PENDING ──ReserveStock──► inventory
+                │   ◄──StockReserved────┘          (hoặc StockReservationFailed → CANCELLED(OUT_OF_STOCK))
+                ▼
+            RESERVED ── người mua bấm thanh toán ──► PAYING ──ChargePayment──► payment
+                │                                     │   ◄──PaymentSucceeded──┘  → PAID ──CommitStock──► inventory
+                │                                     │   ◄──PaymentFailed────┘  → RESERVED (còn hạn) / CANCELLED(PAYMENT_EXPIRED) + ReleaseStock
+                ├─ quá hạn (job mỗi 5 s) ──► CANCELLED(PAYMENT_EXPIRED) ──ReleaseStock──► inventory
+                └─ người mua huỷ ─────────► CANCELLED(BUYER_CANCELLED) ──ReleaseStock──► inventory
+PAID ── người bán xác nhận ──► SELLER_CONFIRMED
+Mọi lần đổi trạng thái phát một event lên order-events; monolith nghe OrderPlaced để xoá giỏ.
+```
+
+### Quyết định trong lúc làm
+
+Những chỗ spec để ngỏ hoặc phải điều chỉnh khi làm, mỗi chỗ chi phí đổi lại nhỏ:
+
+- **Image Kafka `apache/kafka:4.4.0`**, cùng tag trong Compose và Testcontainers.
+- **Payment giữ một `SecurityConfig` tối thiểu**: chỉ `/actuator/health/**` mở, mọi thứ khác bị từ chối. Spec 7.4 nói Payment "chỉ còn actuator", nhưng `common` kéo Spring Security vào classpath; không có filter chain riêng thì cấu hình mặc định của Boot trả `401` cho cả health check của Compose.
+- **Thử lại khi gọi monolith lúc checkout**: `max-attempts: 2`, tức tối đa hai lần gọi (một lần thử lại).
+- **`inProgress` trên web chỉ gồm `PENDING`, `RESERVED`, `PAYING`**, không có `SELLER_CONFIRMED` như spec 7.9: ở 4a chưa có Shipping, nên `SELLER_CONFIRMED` là trạng thái cuối và trang không cần tự hỏi lại. 4c thêm `SELLER_CONFIRMED`, `SHIPPING`.
+- **Chưa có `trackingCode`** (cột và field): 4c thêm, vì message chỉ được thêm field.
+- **order-service mở `/actuator/circuitbreakers` không cần token**, như monolith ở giai đoạn 3, để K5 lấy được trạng thái breaker của nó. Đây là dữ liệu demo chỉ chạy cục bộ; các endpoint actuator khác vẫn `401`.
+- **Cổng host của Toxiproxy cấu hình được** (`TOXIPROXY_API_PORT`, mặc định 8474), vì trên máy đo cổng 8474 đã bị một container khác chiếm. K5 chạy với `TOXIPROXY_API_PORT=8475`.
+
+### Vấn đề gặp phải
+
+- **`docker compose start` ngay sau `kill` không làm gì.** Ở lần chạy đầu của `demo-outage-recovery.sh`, phần 2 (kill order-service ngay sau checkout) bật lại service quá sớm: Compose chưa thấy container đã dừng, nên `start` coi như không có việc, và order-service nằm chết. Script giờ chờ tới khi Compose thấy container không chạy rồi mới `start`.
+- **Kịch bản K6 ban đầu có thể "đạt" mà không đọc lại gì.** Bản đầu của `k6-duplicate-replay.sh` bỏ output của lệnh đặt lại offset và không kiểm tra gì sau đó, nên "Snapshots are identical" có thể đúng chỉ vì consumer không đọc lại message nào. Review bắt được; script giờ kiểm tra trước khi đặt lại (lag 0), ngay sau khi đặt lại (offset 0, lag bằng số message đã có), và sau khi chạy lại (lag 0, offset ít nhất bằng số cũ).
+- **Ngưỡng của baseline quá lỏng.** `checkout-baseline.js` chỉ có `checks rate>0.99` gộp mọi kiểm tra, nên tới 1% đơn không ở `PENDING` vẫn qua. Thêm hai metric `orders_pending` và `carts_emptied_within_5s`, mỗi metric ngưỡng `rate==1`.
+- **Script baseline phải đổi** (spec 9.3): giỏ chỉ được xoá sau khoảng trễ của outbox, nên lặp "thêm sản phẩm, checkout" liên tục sẽ checkout lại sản phẩm cũ và tạo đơn trùng. Mỗi vòng giờ chờ giỏ rỗng (tối đa 5 s, không tính vào độ trễ checkout) rồi mới lặp. Hệ quả: throughput không so được với giai đoạn 3 (xem số liệu).
+
+### M1–M4: trước và sau
+
+Trước: bảng ở [journal giai đoạn 3](phase-3-service-split.md#mất-nhất-quán-chưa-vá-chờ-giai-đoạn-4). Sau 4a, lệnh và kết quả đi qua outbox cùng transaction với lúc đổi trạng thái, và bên nhận thử lại tới khi xong. Lệnh không thể mất, chỉ có thể đến muộn.
+
+| # | Giai đoạn 3 | Sau 4a | Test chứng minh | Script |
+|---|---|---|---|---|
+| M1 | Payment thu tiền nhưng trả lời quá hạn: đơn huỷ, khách mất tiền | **Một phần ở 4a.** Order không bao giờ huỷ đơn `PAYING`, kể cả khi đã quá hạn; kết quả về lúc nào cũng được tính. Phần "ví trả lời chậm, gửi lại cùng mã, chỉ trừ một lần" thuộc 4b | `PaymentDeadlineTests.paying_pastDeadline_isNeverCancelled_thenPaid`, `deadlineJob_racingWithPay_neverCancelsAPayingOrder` | `demo-payment-timeout.sh` chờ 4b |
+| M2 | Thu tiền xong, commit thất bại: đơn `PAID`, hàng kẹt `reserved` | `PAID` và `CommitStock` ghi trong cùng transaction; Inventory chết hay database chết thì lệnh được thử lại tới khi commit | `PaymentSagaTests.paymentSucceeded_movesToPaid_andWritesCommitStockInTheSameTransaction`; `InventoryCommandTests.commitStock_databaseDown_isRetriedUntilCommitted` | `smoke.sh` (đơn `PAID`, tồn kho đã chốt); `k6-duplicate-replay.sh` (3 đơn `COMMITTED`) |
+| M3 | Release thất bại sau khi huỷ: hàng kẹt | Huỷ (người mua, quá hạn, thanh toán thất bại sau hạn) và `ReleaseStock` ghi cùng transaction; release được thử lại tới khi xong | `BuyerCancelTests.cancel_reserved_cancelsAsBuyerCancelled_andWritesReleaseStock`; `PaymentDeadlineTests.overdueReservedOrder_isCancelledAsPaymentExpired_andReleaseStockWritten`; `PaymentSagaTests.paymentFailed_afterDeadline_cancelsAsExpired_andWritesReleaseStock`; `InventoryCommandTests.releaseStock_databaseDown_isRetriedUntilReleased` | `smoke.sh` (huỷ đơn, tồn kho trở lại) |
+| M4 | Monolith chết giữa chừng: đơn kẹt `PENDING`/`RESERVED`, hàng kẹt | Kafka chết: dòng outbox dồn lại, gửi hết theo thứ tự khi Kafka sống lại. Order chết: kết quả chờ trong Kafka, xử lý khi Order bật lại. Checkout ghi mọi đơn của mọi shop trong một transaction | `OutboxTests.publishBatch_kafkaPaused_keepsRowsUnsent_thenSendsThemAfterResume`; `ReservationSagaTests.repliesPublishedWhileListenerStopped_areProcessedAfterRestart`; `CheckoutTests.checkout_secondOrderFailsToSave_createsNoOrderAndNoOutboxRow` | `demo-outage-recovery.sh` phần 1 và 2 |
+
+Lưới an toàn cho trường hợp Order mất dấu một đơn: Inventory trả về kho reservation còn `RESERVED` quá 24 giờ, và một `CommitStock` đến sau đó không đổi tồn kho mà ghi ERROR để đối soát tay (`ReservationServiceTests.releaseExpired_releasesOnlyReservationsOlderThanTtl`, `commitAfterTtlRelease_changesNothing`).
+
+Khe hở "reserve và release của cùng đơn chạy đồng thời" mà giai đoạn 3 để lại cũng hết: mọi lệnh của một đơn nằm trên cùng partition và được xử lý tuần tự.
+
+### K6: message trùng và sai thứ tự
+
+**Test.** Mỗi consumer có test nhận cùng message hai lần:
+
+| Consumer | Test |
+|---|---|
+| Khung chung (`common`) | `ConsumerTests.sameMessageIdTwice_isProcessedOnce`, `workThrows_rollsBackTheProcessedMark` |
+| inventory | `InventoryCommandTests.reserveStock_sameMessageTwice_reservesOnceAndRepliesOnce`, `reserveStock_sameOrderWithNewMessageId_reservesOnce`, `releaseStock_returnsStockAndIsIdempotent` |
+| order | `ReservationSagaTests.stockReserved_sameMessageTwice_appliedOnce`, `stockReserved_newMessageIdForReservedOrder_leavesDeadlineUnchanged`; `PaymentSagaTests.paymentSucceeded_twice_writesOneCommitStock` |
+| payment | `PaymentAttemptTests.sameMessageTwice_recordsOnce` |
+| monolith (xoá giỏ) | `OrderPlacedListenerTests.orderPlaced_sameMessageAgain_afterBuyerReAdded_keepsTheNewLine` |
+
+Sai thứ tự: kết quả của một lần thử thanh toán cũ bị bỏ qua (`PaymentSagaTests.stalePaymentResult_isIgnored`), `StockReserved` đến khi đơn đã huỷ bị bỏ qua (`ReservationSagaTests.stockReserved_forCancelledOrder_isIgnored`). Trường hợp `ShipmentDelivered` đến trước `ShipmentDispatched` thuộc 4c.
+
+Dead-letter topic: message hỏng vào `-dlt` ngay, không thử lại (`ConsumerTests.malformedPayload_goesToDltWithoutRetry`, `missingMessageIdHeader_goesToDlt`, `InventoryCommandTests.malformedCommand_goesToDlt`); database chết thì thử lại, không vào `-dlt` (`databaseDown_isRetriedNotDeadLettered`); lỗi khác thử 3 lần rồi vào `-dlt` (`unexpectedFailure_isRetriedThreeTimesThenDeadLettered`).
+
+**Script** [`k6-duplicate-replay.sh`](../../scripts/k6-duplicate-replay.sh): chạy 3 đơn tới `SELLER_CONFIRMED`, 1 đơn `CANCELLED(BUYER_CANCELLED)`, 1 đơn `CANCELLED(OUT_OF_STOCK)`; chụp trạng thái (đơn, tồn kho, reservation, lần thử thanh toán, số dòng outbox mỗi service); dừng order, inventory, payment, monolith; đưa offset của cả bốn consumer group về đầu; bật lại, chờ lag 0, chụp lại. Lần chạy ngày 2026-12-10 (sau khi đã chạy baseline, nên topic đã có nhiều message):
+
+```
+After the reset: payment-service at offset 0, 18 messages to read again
+After the reset: inventory-service at offset 0, 37198 messages to read again
+After the reset: order-service at offset 0, 19520 messages to read again
+After the reset: monolith at offset 0, 56736 messages to read again
+...
+Replay finished 80s into the script, 44s after the start
+Snapshots are identical
+K6 OK
+```
+
+Hơn 113 nghìn message được đọc lại mà không đổi một đơn, một dòng tồn kho, một lần thử thanh toán hay thêm một dòng outbox nào.
+
+### Số liệu
+
+Máy và cách đo như [giai đoạn 3](phase-3-service-split.md#so-với-baseline-giai-đoạn-2) (WSL2, khoảng 15 GB RAM, mọi container trên một máy). Đo ngày 2026-12-10, sau `docker compose up -d --build`, không `down -v` trước khi đo (volume còn dữ liệu của các lần chạy trước). Kết quả gốc: [checkout-baseline-phase-4.json](../../scripts/k6/results/checkout-baseline-phase-4.json), [k5-level-3-phase-4.json](../../scripts/k6/results/k5-level-3-phase-4.json), [k5-level-3-phase-4-rate-80.json](../../scripts/k6/results/k5-level-3-phase-4-rate-80.json).
+
+**Độ trễ checkout qua gateway** ([checkout-baseline.js](../../scripts/k6/checkout-baseline.js): 20 người mua, 30 s tăng tải, 2 phút giữ, 30 s giảm):
+
+| `POST /api/checkout` | Giai đoạn 3 | Giai đoạn 4a |
+|---|---|---|
+| p50 | 66,7 ms | 13,3 ms |
+| p95 | 120,8 ms | 25,0 ms |
+| p99 | 174,3 ms | 51,1 ms |
+| Max | 1,59 s | 360 ms |
+| Request HTTP lỗi | 0 / 66.158 | 0 / 64.506 |
+| Đơn ở `PENDING` khi checkout trả lời | (không áp dụng) | 13.056 / 13.056 |
+
+Checkout giờ chỉ đọc giỏ và tra sản phẩm ở monolith rồi ghi một transaction; giữ hàng và thanh toán chạy sau, nên nó nhanh hơn giai đoạn 3 khoảng 5 lần, dù vẫn đi qua gateway và kiểm tra JWT. Lần chạy đầu (trước khi thêm hai ngưỡng mới, xem "Vấn đề gặp phải") cho 12,5 / 19,5 / 26,8 ms; độ chênh giữa hai lần, nhất là ở p99, là nhiễu của máy, chưa phân tích.
+
+**Throughput: ghi lại, không so được.** 10.194 checkout trong 120 s giữ tải, tức ≈ 85 checkout/giây (lần chạy đầu ≈ 92/giây); giai đoạn 3 là ≈ 204/giây. Con số thấp hơn **không** có nghĩa checkout chậm hơn: mỗi vòng lặp giờ còn chờ giỏ được xoá (trung bình một vòng 230 ms), nên mỗi người mua gửi ít checkout hơn. Chỉ so độ trễ.
+
+**Thời gian từ `PENDING` tới `RESERVED`**: `updatedAt − createdAt` của `OrderReserved`, đọc từ outbox của Order (chính các dòng được gửi lên `order-events`) bằng [`pending-to-reserved.sh`](../../scripts/pending-to-reserved.sh). Đây là chi phí của hai chặng outbox (`ReserveStock` đi, `StockReserved` về), mỗi chặng chờ tới lượt quét kế tiếp (200 ms) cộng thời gian consumer nhận.
+
+| Lúc đo | Số đơn | p50 | p95 | p99 | Max |
+|---|---|---|---|---|---|
+| Không tải, lần 1 (`pending-to-reserved.sh 50`) | 50 | 221,7 ms | 351,2 ms | 377,7 ms | 395,1 ms |
+| Không tải, lần 2 | 50 | 219,6 ms | 365,2 ms | 375,9 ms | 377,6 ms |
+| Trong lần chạy baseline | 13.056 | 271,5 ms | 344,5 ms | 1.930,2 ms | 2.954,2 ms |
+| Baseline, lần chạy đầu | 13.909 | 276,2 ms | 374,6 ms | 525,8 ms | 2.197,5 ms |
+
+p50 và p95 dưới tải gần như bằng lúc không tải: job quét không bị dồn. p99 thì khác hẳn giữa hai lần chạy baseline (526 ms và 1.930 ms) và **chưa được điều tra**; nghi vấn là các lượt quét bị chặn khi Kafka hay PostgreSQL chậm trong vài giây (trong lần chạy thứ hai có một quãng throughput tụt từ khoảng 100 xuống 70 vòng/giây), nhưng chưa có số liệu để khẳng định. Cần tracing ở giai đoạn 6.
+
+**Thời gian phục hồi** ([`demo-outage-recovery.sh`](../../scripts/demo-outage-recovery.sh), lần chạy ngày 2026-12-10):
+
+```
+Recovery times:
+  1 Kafka down: RESERVED 49s after Kafka start
+  2 order service killed: RESERVED 43s after start
+  3 monolith down: paid and confirmed, checkout 503, monolith healthy 9s after start
+  4 order service down: catalog and cart 200, order service healthy 9s after start
+DEMO OK
+```
+
+Phần 1 và 2 gồm thời gian JVM khởi động, broker bầu lại leader và consumer vào lại group; phần 1 dao động 5–49 s giữa các lần chạy. Đơn trong cả hai phần **không bị huỷ và không cần làm gì bằng tay**: chúng chờ ở `PENDING` rồi đi tiếp. Phần 3 và 4 cho thấy cô lập lỗi: monolith chết thì đơn đã có vẫn được thanh toán và xác nhận, checkout trả `503`; Order chết thì vẫn xem sản phẩm và sửa giỏ.
+
+**K5 mức 3 (Inventory chậm 5 s mỗi chiều, pha 2):** checkout giờ không gọi Inventory, nên không bị ảnh hưởng.
+
+| Checkout, pha 2 (Inventory chậm) | Giai đoạn 3, 80 request/giây | Giai đoạn 4a, 80 request/giây | Giai đoạn 4a, 50 request/giây |
+|---|---|---|---|
+| Trung vị | 15 ms | 8 ms | 12 ms |
+| p95 | **2.117 ms** | **11 ms** | **17 ms** |
+| Lỗi HTTP | 0% | 0% | 0,2% (1 / 618) |
+| Kết quả | mọi đơn trong pha 2 bị huỷ `INVENTORY_UNAVAILABLE` (0% `PAID`) | 100% đơn `PENDING`, đi tiếp khi Inventory nhanh lại | 100% đơn `PENDING` |
+
+Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặc định mới của script là 50 request/giây; để so cùng tải, mức 3 được chạy lại ở 80 request/giây (`RATE=80 PRE_VUS=200 MAX_VUS=2000`). Hai mức tải cho cùng kết luận. Xem sản phẩm p95 pha 2: 4 ms (giai đoạn 3: 7 ms). Xem tồn kho trực tiếp vẫn hỏng nhanh trong pha 2 (breaker `inventory` của gateway mở từ khoảng giây 80 tới 120), đúng như giai đoạn 3. Breaker `monolith` của Order đóng suốt lần chạy. Lỗi duy nhất (1 trên 618 checkout ở 50 request/giây) **chưa giải thích được**: log của Order và gateway không có WARN hay ERROR, k6 không ghi mã trạng thái. Nghi vấn là hai vòng lặp cùng lúc dùng chung giỏ của một người mua (người mua được chọn theo số vòng lặp, như giai đoạn 3); không phải do Inventory chậm.
+
+### Giới hạn đã biết
+
+- **Đơn trùng trong khoảng trễ của outbox.** Giỏ chỉ được xoá khi monolith nhận `OrderPlaced`. Checkout lại trong khoảng đó tạo đơn trùng (một dạng K3). Test `CheckoutTests.checkoutTwiceAtOnce_createsOrdersOnce` đang tắt, chờ idempotency key ở giai đoạn 5.
+- **Dòng giỏ vừa thêm lại có thể bị xoá.** Người mua thêm lại đúng sản phẩm đó vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
+- **Ví giả tạm thời.** "Trên 10.000 thì thất bại" là quy tắc trong process của Payment, không có số dư thật; 4b thay bằng `wallet-provider`. M1 chỉ được giải một nửa cho tới lúc đó.
+- **`processed_messages` không được dọn**, vì K6 đọc lại `order-events` (giữ vô hạn) từ đầu. Bảng lớn dần; giải khi nó thành vấn đề.
+- **Message trong dead-letter topic phải xử lý tay.** Chưa có công cụ gửi lại; cách xem ở dưới.
+- **TTL 24 giờ của Inventory** có thể trả hàng về kho trước khi một `CommitStock` rất muộn tới; khi đó phải đối soát tay (log ERROR).
+- **K5 không lấy mẫu breaker của Inventory**: inventory-service không có circuit breaker nào (lời gọi sang Catalog khi đặt tồn kho lần đầu không có breaker), nên chỉ lấy mẫu gateway và Order.
+- **`/actuator/circuitbreakers` của order-service mở không cần token**, như monolith ở giai đoạn 3. Chỉ hợp với demo cục bộ.
+- **Kafka dùng PLAINTEXT**, không TLS, SASL hay ACL; cổng 9094 mở ra máy host để chạy app từ IDE. Secret trong repo (Keycloak, mật khẩu database mặc định) chỉ dùng cục bộ.
+- **Chưa giải thích được**: 1 lỗi checkout trong K5 (1/618) và độ chênh p99 của `PENDING` → `RESERVED` giữa hai lần chạy (526 ms và 1.930 ms).
+- **Giao diện web của 4a chưa được kiểm tra bằng tay trên trình duyệt** (đếm ngược, nút "Thanh toán"/"Huỷ đơn" khi trang tự hỏi lại); test của `web` chạy ở mức HTML.
+
+### Xem dead-letter topic
+
+Message lỗi nằm ở `<topic>-dlt` (ví dụ `inventory-commands-dlt`, `order-events-dlt`), kèm header của Spring Kafka cho biết topic, partition, offset gốc và exception:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic inventory-commands-dlt --from-beginning --property print.headers=true --timeout-ms 10000
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list   # mọi topic, kể cả -dlt
+```
+
+### Chạy lại
+
+```bash
+docker compose down -v && docker compose up -d --build     # từ giai đoạn 3 lên phải down -v
+bash scripts/seed-demo.sh && bash scripts/smoke.sh
+bash scripts/k6/run-baseline.sh                            # baseline; ngay sau đó:
+bash scripts/pending-to-reserved.sh --shop 'Load test'     # PENDING → RESERVED của lần chạy baseline
+bash scripts/pending-to-reserved.sh 50                     # PENDING → RESERVED lúc không tải
+bash scripts/demo-outage-recovery.sh                       # M4, cô lập lỗi, thời gian phục hồi
+bash scripts/k6-duplicate-replay.sh                        # K6
+RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3   # K5 mức 3; sau đó: docker compose up -d --force-recreate gateway
+```
