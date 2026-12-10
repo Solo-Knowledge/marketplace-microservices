@@ -3,6 +3,12 @@ server:
 spring:
   application:
     name: payment-service
+  task:
+    scheduling:
+      pool:
+        # Boot's default is one thread shared by every @Scheduled job: the outbox publisher, blocked while
+        # Kafka is down, would hold back the deadline, expiry and payment jobs.
+        size: 4
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
     consumer:
@@ -12,6 +18,9 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # How long send() may block waiting for topic metadata while Kafka is unreachable (default 60s).
+        # The outbox publisher holds its lock and transaction meanwhile, so fail fast and retry next run.
+        max.block.ms: 5000
   datasource:
     url: jdbc:postgresql://localhost:5432/payment
     username: payment
