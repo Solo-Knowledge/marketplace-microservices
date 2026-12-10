@@ -19,6 +19,9 @@ tools="${TOOLS:?TOOLS is required}"
 runner_temp="${RUNNER_TEMP:?RUNNER_TEMP is required}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
+# The Claude step has a hard timeout of 330 minutes; the soft stop must come before it
+[[ "$minutes" =~ ^[0-9]+$ && "$minutes" -lt 330 ]] || die "stop_after_minutes phải là số nguyên từ 0 đến 329: $minutes"
+
 bash "$tools/scripts/plan-run/checkout-branch.sh" "$plan" "$branch" "$base" >/dev/null
 
 total="$(count_total "$plan")"

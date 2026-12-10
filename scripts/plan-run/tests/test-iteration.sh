@@ -146,6 +146,20 @@ test_preFailure_reportsError() {
     assert_eq "" "$(git --git-dir="$ORIGIN" branch --list "$BRANCH_NAME")"
 }
 
+test_stopAfterMinutes_mustBeBelowHardTimeout() {
+    setup
+    fresh_clone
+    local v
+    for v in 330 -1 abc ""; do
+        if STOP_AFTER_MINUTES="$v" run_pre 2>/dev/null; then
+            echo "pre.sh accepted stop_after_minutes=[$v]" >&2
+            return 1
+        fi
+    done
+    STOP_AFTER_MINUTES=329 run_pre
+    STOP_AFTER_MINUTES=0 run_pre
+}
+
 # run_post_raw: post after a failed pre, so there are no pre outputs
 run_post_raw() {
     POST_OUT="$(mktemp "$ROOT/post-out.XXXXXX")"
@@ -167,6 +181,23 @@ test_pushRejected_stopsWithError() {
     run_post success '{"status":"continue","reason":"x"}' 1
     assert_eq stopped:error "$(read_output status "$POST_OUT")"
     assert_contains "$(read_output reason "$POST_OUT")" "push bị từ chối"
+}
+
+test_doneWithPrFailure_setsPrFailedAndKeepsLedger() {
+    first_iteration
+    fresh_clone
+    run_pre
+    fake_claude 2
+    FAKE_GH_FAIL_CREATE=1 run_post success '{"status":"done","reason":"xong","pr_body":"x"}' 2
+    assert_eq "done" "$(read_output status "$POST_OUT")"
+    assert_eq "true" "$(read_output pr_failed "$POST_OUT")"
+    assert_contains "$(read_output reason "$POST_OUT")" "không tạo/cập nhật được PR"
+    assert_contains "$(git --git-dir="$ORIGIN" ls-tree -r --name-only "$BRANCH_NAME")" ".superpowers/ledger/plan/progress.md"
+}
+
+test_prOk_prFailedFalse() {
+    first_iteration
+    assert_eq "false" "$(read_output pr_failed "$POST_OUT")"
 }
 
 test_unresolvableStatus_stillReportsError() {

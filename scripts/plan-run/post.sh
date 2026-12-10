@@ -38,6 +38,7 @@ fi
 
 status=""
 reason=""
+pr_failed=false
 
 if ! git rev-parse --verify -q "refs/heads/$branch" >/dev/null; then
     status="stopped:error"
@@ -53,7 +54,7 @@ fi
 
 if [[ -z "$status" ]] && ! push_branch "$branch"; then
     status="stopped:error"
-    reason="push bị từ chối (branch trên remote đã đổi?)"
+    reason="push bị từ chối — xem log của bước post"
 fi
 
 if [[ -z "$status" ]]; then
@@ -77,12 +78,14 @@ if [[ -z "$status" ]]; then
         bash "$tools/scripts/plan-run/finish.sh" >/dev/null; then
         # The iteration's work is already pushed; only the pull request step failed
         reason="$reason (không tạo/cập nhật được PR)"
+        pr_failed=true
     fi
 fi
 
 {
     echo "status=$status"
     echo "reason=$reason"
+    echo "pr_failed=$pr_failed"
 } >>"$output"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "$status — $reason" >>"$GITHUB_STEP_SUMMARY"

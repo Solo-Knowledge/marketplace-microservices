@@ -101,7 +101,7 @@ jobs:
         run: bash "$TOOLS/scripts/plan-run/post.sh"
 
       - name: Fail when the run stopped
-        if: always() && startsWith(steps.post.outputs.status, 'stopped')
+        if: always() && (startsWith(steps.post.outputs.status, 'stopped') || steps.post.outputs.pr_failed == 'true')
         env:
           STATUS: ${{ steps.post.outputs.status }}
           REASON: ${{ steps.post.outputs.reason }}

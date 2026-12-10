@@ -14,5 +14,7 @@ done
 
 case "${1:-} ${2:-}" in
     "pr list") echo "${FAKE_GH_PR_LIST:-[]}" ;;
-    "pr create") echo "https://github.com/o/r/pull/42" ;;
+    "pr create")
+        [[ -z "${FAKE_GH_FAIL_CREATE:-}" ]] || { echo "boom" >&2; exit 1; }
+        echo "https://github.com/o/r/pull/42" ;;
 esac

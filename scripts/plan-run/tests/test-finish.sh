@@ -107,10 +107,39 @@ test_finish_bodyWithShellMetacharacters_isLiteral() {
     assert_no_file pwned2
 }
 
-test_finish_emptyPrBody_usesFallback() {
+test_finish_emptyPrBody_stopped_pointsAtLedger() {
+    setup
+    PR_BODY="" STATUS=stopped:blocked bash "$FINISH_SH" >/dev/null
+    assert_contains "$(cat "$FAKE_GH_LOG.body")" ".superpowers/ledger/plan/progress.md"
+}
+
+test_finish_emptyPrBody_done_embedsLedger() {
     setup
     PR_BODY="" bash "$FINISH_SH" >/dev/null
-    assert_contains "$(cat "$FAKE_GH_LOG.body")" ".superpowers/ledger/plan/progress.md"
+    local body
+    body="$(cat "$FAKE_GH_LOG.body")"
+    assert_contains "$body" "<details><summary>Ledger</summary>"
+    assert_contains "$body" "- Task 1: complete (abc)"
+    assert_contains "$body" "</details>"
+}
+
+test_finish_planWithoutH1_usesSlugAsTitle() {
+    setup
+    printf '### Task 1: a\n' >docs/plan.md
+    git add docs/plan.md
+    git commit -q -m "no h1"
+    git fetch -q origin
+    bash "$FINISH_SH" >/dev/null
+    assert_contains "$(cat "$FAKE_GH_LOG")" "--title plan "
+}
+
+test_finish_done_ghFails_keepsLedger() {
+    setup
+    if FAKE_GH_FAIL_CREATE=1 bash "$FINISH_SH" >/dev/null 2>&1; then
+        echo "finish.sh should have failed" >&2
+        return 1
+    fi
+    assert_eq ".superpowers/ledger/plan/progress.md" "$(git ls-tree -r --name-only HEAD .superpowers/ledger/plan)"
 }
 
 run_tests
