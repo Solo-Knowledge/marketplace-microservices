@@ -172,6 +172,38 @@ Hai script tự bật chế độ chaos:
 - `bash scripts/demo-payment-timeout.sh` — **M1**: payment thu tiền nhưng trả lời sau timeout 2 s. In ra đơn `CANCELLED / PAYMENT_UNAVAILABLE` cạnh bản ghi thanh toán `SUCCEEDED`: khách mất tiền mà không có hàng. Giai đoạn 3 cố ý chưa vá; Saga ở giai đoạn 4 sẽ giải.
 - `RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh <mức>` — **K5**: tải trộn qua gateway trong 180 s, inventory chậm 5 s ở giây 60–120. Mức `1`–`4` lần lượt là: thread thường không timeout; thêm timeout 2 s; thêm breaker, bulkhead, retry; chuyển sang virtual threads. Có thêm `virtual-no-resilience` và `virtual-no-timeout`. In bảng p95 và tỉ lệ lỗi theo loại request và theo pha, lưu vào `scripts/k6/results/`. Kết quả và phân tích: [journal giai đoạn 3](docs/journal/phase-3-service-split.md).
 
+## Chạy plan trên GitHub Actions
+
+Workflow `Execute plan` chạy một plan của superpowers không cần người trông, rồi mở pull request khi plan dừng.
+
+**Thiết lập một lần** (Settings → Secrets and variables → Actions):
+- Một trong hai: `CLAUDE_CODE_OAUTH_TOKEN` (dùng gói đăng ký, một vòng có thể bị ngắt khi chạm hạn mức) hoặc `ANTHROPIC_API_KEY` (trả theo token).
+- `PLAN_RUNNER_TOKEN`: PAT fine-grained cho riêng repo này, quyền Contents và Pull requests ở mức read/write.
+- Tuỳ chọn: `CONTEXT7_API_KEY`.
+
+**Chạy:**
+
+```bash
+gh workflow run execute-plan.yml -f plan=docs/superpowers/plans/<file>.md -f branch=<branch>
+```
+
+Các input tuỳ chọn: `base` (mặc định `main`), `max_iterations` (1–4, mặc định 4), `stop_after_minutes` (mặc định 270). Mỗi vòng tối đa khoảng 5,5 giờ; hết một vòng mà plan chưa xong thì workflow chạy vòng kế tiếp.
+
+| Trạng thái | Ý nghĩa |
+| --- | --- |
+| `done` | Xong mọi task; PR sẵn sàng review |
+| `continue` | Vòng này xong ít nhất một task, còn task nữa; chạy vòng kế tiếp |
+| `stopped:blocked` | Claude báo bị chặn; PR nháp ghi lý do |
+| `stopped:no-progress` | Vòng này không xong thêm task nào; PR nháp |
+| `stopped:cap` | Hết `max_iterations` mà plan chưa xong; PR nháp |
+| `stopped:error` | Bước chuẩn bị hoặc bước push hỏng; PR nháp nếu tạo được |
+
+**Làm tiếp:** chạy lại workflow với cùng `branch`; tiến độ nằm trong ledger `.superpowers/ledger/<plan>/` trên branch.
+
+**Chuyển giữa máy và CI:** trước khi đẩy lên CI, chạy `scripts/sdd-ledger.sh export <plan>` rồi commit và push; khi kéo về máy, chạy `scripts/sdd-ledger.sh import <plan>` (xem mục 5.10 của [spec](docs/superpowers/specs/2026-12-10-thuc-thi-plan-tren-github-actions-design.md)).
+
+**Chi phí:** repo private nên phút Actions bị tính phí; một plan cỡ giai đoạn 4a tốn khoảng 5,5 giờ.
+
 ## Tiến hoá
 
 - **Giai đoạn 1:** một app Spring Boot, một database, module Catalog chia package theo bounded context để giai đoạn 2 kiểm tra ranh giới module mà không phải dời file.

@@ -1,0 +1,81 @@
+name: Execute plan
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Path to the plan file, e.g. docs/superpowers/plans/<file>.md
+        type: string
+        required: true
+      branch:
+        description: Branch to work on (created from base if missing)
+        type: string
+        required: true
+      base:
+        description: Base branch for the pull request
+        type: string
+        default: main
+      max_iterations:
+        description: Maximum number of iterations (each up to about 5.5 hours)
+        type: choice
+        options: ['1', '2', '3', '4']
+        default: '4'
+      stop_after_minutes:
+        description: Minutes after which an iteration stops cleanly
+        type: number
+        default: 270
+
+permissions:
+  contents: read
+
+concurrency:
+  group: execute-plan-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  iter-1:
+    uses: ./.github/workflows/execute-plan-iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 1
+      max_iterations: ${{ fromJSON(inputs.max_iterations) }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+  iter-2:
+    needs: iter-1
+    if: needs.iter-1.outputs.status == 'continue'
+    uses: ./.github/workflows/execute-plan-iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 2
+      max_iterations: ${{ fromJSON(inputs.max_iterations) }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+  iter-3:
+    needs: iter-2
+    if: needs.iter-2.outputs.status == 'continue'
+    uses: ./.github/workflows/execute-plan-iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 3
+      max_iterations: ${{ fromJSON(inputs.max_iterations) }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+  iter-4:
+    needs: iter-3
+    if: needs.iter-3.outputs.status == 'continue'
+    uses: ./.github/workflows/execute-plan-iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 4
+      max_iterations: ${{ fromJSON(inputs.max_iterations) }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}

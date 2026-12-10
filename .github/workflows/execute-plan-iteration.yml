@@ -1,0 +1,110 @@
+name: Execute plan iteration
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      iteration:
+        type: number
+        required: true
+      max_iterations:
+        type: number
+        required: true
+      stop_after_minutes:
+        type: number
+        required: true
+    outputs:
+      status:
+        description: Outcome of this iteration (done, continue, stopped:*)
+        value: ${{ jobs.run.outputs.status }}
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.post.outputs.status }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PLAN_RUNNER_TOKEN }}
+          persist-credentials: false
+
+      - name: Copy runner tools out of the working tree
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan-runner"
+          tar -cf - scripts/sdd-ledger.sh scripts/plan-run .github/plan-runner .claude/rules \
+            | tar -C "$RUNNER_TEMP/plan-runner" -xf -
+          echo "TOOLS=$RUNNER_TEMP/plan-runner" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      - name: Prepare iteration
+        id: pre
+        env:
+          PLAN: ${{ inputs.plan }}
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ inputs.base }}
+          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: bash "$TOOLS/scripts/plan-run/pre.sh"
+
+      - name: Run Claude
+        id: claude
+        timeout-minutes: 330
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          prompt: ${{ steps.pre.outputs.prompt }}
+          claude_args: ${{ steps.pre.outputs.claude_args }}
+          settings: ${{ runner.temp }}/plan-runner/.github/plan-runner/settings.json
+          github_token: ${{ github.token }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
+          plugins: superpowers@claude-plugins-official
+
+      - name: Finish iteration
+        id: post
+        if: always()
+        env:
+          PLAN: ${{ inputs.plan }}
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ inputs.base }}
+          ITERATION: ${{ inputs.iteration }}
+          MAX_ITERATIONS: ${{ inputs.max_iterations }}
+          BEFORE: ${{ steps.pre.outputs.before }}
+          TOTAL: ${{ steps.pre.outputs.total }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          CLAUDE_OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          PLAN_RUNNER_TOKEN: ${{ secrets.PLAN_RUNNER_TOKEN }}
+          GH_TOKEN: ${{ secrets.PLAN_RUNNER_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash "$TOOLS/scripts/plan-run/post.sh"
+
+      - name: Fail when the run stopped
+        if: always() && startsWith(steps.post.outputs.status, 'stopped')
+        env:
+          STATUS: ${{ steps.post.outputs.status }}
+          REASON: ${{ steps.post.outputs.reason }}
+        run: |
+          echo "::error::$STATUS: $REASON"
+          exit 1

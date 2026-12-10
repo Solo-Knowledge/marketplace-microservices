@@ -19,4 +19,5 @@ hs_err_pid*
 
 # Local tooling
 .claude/settings.local.json
+.claude/worktrees/
 .superpowers/
