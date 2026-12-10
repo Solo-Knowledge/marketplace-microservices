@@ -109,8 +109,8 @@ services:
     ports:
       - "8080:8080"
 
-  # Catalog and cart. Reacts to inventory and payment messages through Kafka and answers the order
-  # service's internal cart calls.
+  # Catalog and cart. Consumes only order-events (OrderPlaced empties the cart) and answers the order
+  # and inventory services' internal cart and product calls.
   monolith:
     build:
       context: .

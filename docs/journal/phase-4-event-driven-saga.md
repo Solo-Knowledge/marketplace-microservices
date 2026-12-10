@@ -40,7 +40,16 @@ Những chỗ spec để ngỏ hoặc phải điều chỉnh khi làm, mỗi ch�
 - **`inProgress` trên web chỉ gồm `PENDING`, `RESERVED`, `PAYING`**, không có `SELLER_CONFIRMED` như spec 7.9: ở 4a chưa có Shipping, nên `SELLER_CONFIRMED` là trạng thái cuối và trang không cần tự hỏi lại. 4c thêm `SELLER_CONFIRMED`, `SHIPPING`.
 - **Chưa có `trackingCode`** (cột và field): 4c thêm, vì message chỉ được thêm field.
 - **order-service mở `/actuator/circuitbreakers` không cần token**, như monolith ở giai đoạn 3, để K5 lấy được trạng thái breaker của nó. Đây là dữ liệu demo chỉ chạy cục bộ; các endpoint actuator khác vẫn `401`.
+- **Biến demo của outbox và Inventory tới được container**: `OUTBOX_POLL_INTERVAL` là giá trị dự phòng của `marketplace.outbox.poll-interval` ngay trong `OutboxPublisher` (một chỗ cho mọi service), Compose truyền nó cho order, inventory và payment, và truyền `INVENTORY_RESERVATION_TTL` cho inventory. Trước review cuối hai biến này không có tác dụng.
+- **Job định kỳ chạy trên 4 luồng, producer chặn tối đa 5 s** (`spring.task.scheduling.pool.size: 4`, `max.block.ms: 5000` ở order, inventory và payment), và publisher dừng gửi ở `send()` lỗi đầu tiên. Nhờ vậy khi Kafka chết, publisher không giữ chân job hạn thanh toán, job trả hàng quá hạn và job thanh toán (ADR-003).
 - **Cổng host của Toxiproxy cấu hình được** (`TOXIPROXY_API_PORT`, mặc định 8474), vì trên máy đo cổng 8474 đã bị một container khác chiếm. K5 chạy với `TOXIPROXY_API_PORT=8475`.
+
+### Sửa sau review cuối
+
+- **Trang đơn trên web không còn cần monolith.** Danh sách đơn của người mua lấy tên shop từ chính đơn (order-service đã trả `shopName`), không gọi `/api/shops`. Trang đơn của người bán vẫn hỏi catalog (monolith) để biết shop có phải của mình không: shop id không có trong token và order-service không biết shop. Khi catalog trả 5xx, trang vẫn liệt kê đơn và nút "Đã chuẩn bị hàng", tiêu đề lấy tên shop từ đơn (hoặc shop id nếu chưa có đơn) kèm một dòng báo. Không lộ đơn của ai khác, vì order-service chỉ trả đơn của chính người bán; catalog trả 4xx (shop không phải của mình) thì vẫn là trang lỗi như trước.
+- **Inventory khoá dòng giữ hàng trước dòng tồn kho.** `CommitStock` và lần trả hàng của TTL cho cùng một đơn từng có thể cùng áp dụng (`reserved` bị trừ hai lần). Giờ cả hai đọc dòng `reservations` bằng `FOR UPDATE` trước khi khoá `stock_items`; bên đến sau không còn gì để chốt. Test: `ReservationServiceTests.commitWaitingOnAConcurrentRelease_ofTheSameOrder_changesNothing`.
+- **Monolith đưa `OrderPlaced` thiếu `buyerId` hoặc `lines` vào `order-events-dlt` ngay**, như các listener khác (trước đó: thiếu `lines` thì thử lại 3 lần, thiếu `buyerId` thì bị đánh dấu đã xử lý mà không làm gì).
+- **order-service V3**: index một phần `orders (payment_deadline) WHERE status = 'RESERVED'` cho job hạn thanh toán. Migration `trackingCode` của 4c vì vậy là V4.
 
 ### Vấn đề gặp phải
 
@@ -136,7 +145,7 @@ Recovery times:
 DEMO OK
 ```
 
-Phần 1 và 2 gồm thời gian JVM khởi động, broker bầu lại leader và consumer vào lại group; phần 1 dao động 5–49 s giữa các lần chạy. Đơn trong cả hai phần **không bị huỷ và không cần làm gì bằng tay**: chúng chờ ở `PENDING` rồi đi tiếp. Phần 3 và 4 cho thấy cô lập lỗi: monolith chết thì đơn đã có vẫn được thanh toán và xác nhận, checkout trả `503`; Order chết thì vẫn xem sản phẩm và sửa giỏ.
+Phần 1 và 2 gồm thời gian JVM khởi động, broker bầu lại leader và consumer vào lại group; phần 1 dao động 5–49 s giữa các lần chạy. Đơn trong cả hai phần **không bị huỷ và không cần làm gì bằng tay**: chúng chờ ở `PENDING` rồi đi tiếp. Phần 3 và 4 cho thấy cô lập lỗi: monolith chết thì đơn đã có vẫn được thanh toán và xác nhận, checkout trả `503` (trên web cũng vậy, sau review cuối: xem "Sửa sau review cuối"); Order chết thì vẫn xem sản phẩm và sửa giỏ.
 
 **K5 mức 3 (Inventory chậm 5 s mỗi chiều, pha 2):** checkout giờ không gọi Inventory, nên không bị ảnh hưởng.
 
@@ -147,7 +156,7 @@ Phần 1 và 2 gồm thời gian JVM khởi động, broker bầu lại leader v
 | Lỗi HTTP | 0% | 0% | 0,2% (1 / 618) |
 | Kết quả | mọi đơn trong pha 2 bị huỷ `INVENTORY_UNAVAILABLE` (0% `PAID`) | 100% đơn `PENDING`, đi tiếp khi Inventory nhanh lại | 100% đơn `PENDING` |
 
-Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặc định mới của script là 50 request/giây; để so cùng tải, mức 3 được chạy lại ở 80 request/giây (`RATE=80 PRE_VUS=200 MAX_VUS=2000`). Hai mức tải cho cùng kết luận. Xem sản phẩm p95 pha 2: 4 ms (giai đoạn 3: 7 ms). Xem tồn kho trực tiếp vẫn hỏng nhanh trong pha 2 (breaker `inventory` của gateway mở từ khoảng giây 80 tới 120), đúng như giai đoạn 3. Breaker `monolith` của Order đóng suốt lần chạy. Lỗi duy nhất (1 trên 618 checkout ở 50 request/giây) **chưa giải thích được**: log của Order và gateway không có WARN hay ERROR, k6 không ghi mã trạng thái. Nghi vấn là hai vòng lặp cùng lúc dùng chung giỏ của một người mua (người mua được chọn theo số vòng lặp, như giai đoạn 3); không phải do Inventory chậm.
+Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặc định mới của script là 50 request/giây; để so cùng tải, mức 3 được chạy lại ở 80 request/giây (`RATE=80 PRE_VUS=200 MAX_VUS=2000`). Hai mức tải cho cùng kết luận. Xem sản phẩm p95 pha 2: 4 ms (giai đoạn 3: 7 ms). Xem tồn kho trực tiếp vẫn hỏng nhanh trong pha 2 (breaker `inventory` của gateway ở `OPEN`/`HALF_OPEN` từ khoảng giây 65 tới 130 ở 50 request/giây, và 65 tới 125 ở 80 request/giây, theo mẫu 5 s trong hai file kết quả), đúng như giai đoạn 3. Breaker `monolith` của Order đóng suốt lần chạy. Lỗi duy nhất (1 trên 618 checkout ở 50 request/giây) **chưa giải thích được**: log của Order và gateway không có WARN hay ERROR, k6 không ghi mã trạng thái. Nghi vấn là hai vòng lặp cùng lúc dùng chung giỏ của một người mua (người mua được chọn theo số vòng lặp, như giai đoạn 3); không phải do Inventory chậm.
 
 ### Giới hạn đã biết
 
@@ -155,6 +164,8 @@ Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặ
 - **Dòng giỏ vừa thêm lại có thể bị xoá.** Người mua thêm lại đúng sản phẩm đó vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
 - **Ví giả tạm thời.** "Trên 10.000 thì thất bại" là quy tắc trong process của Payment, không có số dư thật; 4b thay bằng `wallet-provider`. M1 chỉ được giải một nửa cho tới lúc đó.
 - **`processed_messages` không được dọn**, vì K6 đọc lại `order-events` (giữ vô hạn) từ đầu. Bảng lớn dần; giải khi nó thành vấn đề.
+- **Một dòng outbox mà Kafka luôn từ chối (ví dụ message quá 1 MB) chặn outbox của service đó**: publisher dừng ở dòng lỗi đầu tiên để giữ thứ tự, nên các dòng sau chờ tới khi dòng đó được sửa hay xoá bằng tay. Chưa có message nào gần giới hạn này.
+- **Trang đơn của người bán lúc monolith chết** chỉ có tên shop từ đơn (hoặc shop id), và không kiểm tra được shop có phải của người bán hay không; order-service vẫn chỉ trả đơn của chính người bán, nên shop của người khác chỉ hiện trang rỗng.
 - **Message trong dead-letter topic phải xử lý tay.** Chưa có công cụ gửi lại; cách xem ở dưới.
 - **TTL 24 giờ của Inventory** có thể trả hàng về kho trước khi một `CommitStock` rất muộn tới; khi đó phải đối soát tay (log ERROR).
 - **K5 không lấy mẫu breaker của Inventory**: inventory-service không có circuit breaker nào (lời gọi sang Catalog khi đặt tồn kho lần đầu không có breaker), nên chỉ lấy mẫu gateway và Order.
@@ -183,5 +194,7 @@ bash scripts/pending-to-reserved.sh --shop 'Load test'     # PENDING → RESERVE
 bash scripts/pending-to-reserved.sh 50                     # PENDING → RESERVED lúc không tải
 bash scripts/demo-outage-recovery.sh                       # M4, cô lập lỗi, thời gian phục hồi
 bash scripts/k6-duplicate-replay.sh                        # K6
-RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3   # K5 mức 3; sau đó: docker compose up -d --force-recreate gateway
+bash scripts/k5-slow-inventory.sh 3                         # K5 mức 3, 50 req/s → k5-level-3-phase-4.json
+RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3   # cùng tải giai đoạn 3 → k5-level-3-phase-4-rate-80.json
+docker compose up -d --force-recreate gateway               # sau K5: về chế độ thường
 ```

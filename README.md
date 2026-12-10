@@ -114,7 +114,7 @@ Mũi tên đậm là message qua Kafka, mũi tên thường là REST.
 
 - `web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API qua gateway bằng token của chính người dùng. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
 - `gateway` chỉ định tuyến, không kiểm tra JWT và không có logic nghiệp vụ. Nó không có route cho `/internal/**`, từ chối path mập mờ (`..`, `%2e`, `;`...), có timeout cho từng route và circuit breaker cho route Order và route inventory.
-- `order-service` chỉ gọi monolith lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Monolith chết thì đơn đã tạo vẫn thanh toán và xác nhận được; Order chết thì vẫn xem sản phẩm và sửa giỏ.
+- `order-service` chỉ gọi monolith lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Monolith chết thì đơn đã tạo vẫn thanh toán và xác nhận được, cả qua API lẫn trên web (đơn mang sẵn tên shop; trang đơn của người bán chỉ thiếu thông tin shop từ catalog); Order chết thì vẫn xem sản phẩm và sửa giỏ.
 - Gọi nội bộ (`/internal/**`) dùng token service lấy bằng client credentials (`marketplace-order`, `marketplace-inventory`), chỉ vai trò `service` gọi được; token người dùng nhận 403. Mỗi bên gọi tự định nghĩa client và DTO của mình; mỗi bên nhận message tự định nghĩa record chỉ gồm field nó đọc.
 - Bốn database nằm chung một container PostgreSQL, mỗi app một user riêng.
 
@@ -190,9 +190,10 @@ sequenceDiagram
 
 `PENDING → RESERVED ⇄ PAYING → PAID → SELLER_CONFIRMED`, hoặc `CANCELLED` với lý do `OUT_OF_STOCK`, `PAYMENT_EXPIRED` (quá hạn thanh toán, mặc định 15 phút, đổi bằng `ORDER_PAYMENT_DEADLINE`) hay `BUYER_CANCELLED`. Mỗi lần đổi trạng thái phát một event mang toàn bộ trạng thái đơn lên topic `order-events`.
 
-- **Không mất lệnh:** mọi message được ghi vào bảng `outbox` cùng transaction với thay đổi dữ liệu; một job gửi lên Kafka mỗi 200 ms và chỉ đánh dấu đã gửi khi Kafka xác nhận. Kafka chết thì checkout vẫn `200`, message dồn lại và đi tiếp khi Kafka sống lại.
+- **Không mất lệnh:** mọi message được ghi vào bảng `outbox` cùng transaction với thay đổi dữ liệu; một job gửi lên Kafka mỗi 200 ms (đổi bằng `OUTBOX_POLL_INTERVAL`) và chỉ đánh dấu đã gửi khi Kafka xác nhận. Kafka chết thì checkout vẫn `200`, message dồn lại và đi tiếp khi Kafka sống lại.
 - **Không xử lý hai lần:** mọi consumer ghi `message-id` vào `processed_messages` trong cùng transaction với thay đổi; message trùng bị bỏ qua.
 - **Message hỏng** vào `<topic>-dlt` ngay; lỗi tạm thời của hạ tầng (database chết) được thử lại không giới hạn; lỗi khác thử 3 lần rồi vào `<topic>-dlt`. Cách xem ở [Kịch bản lỗi](#kịch-bản-lỗi).
+- **Lưới an toàn của Inventory:** hàng giữ cho một đơn không được chốt hay trả trong 24 giờ thì tự trả về kho (đổi bằng `INVENTORY_RESERVATION_TTL`, ví dụ `2m` để demo).
 - Giỏ được xoá sau khi monolith nhận `OrderPlaced`, nên có một khoảng trễ nhỏ; checkout lại trong khoảng đó tạo đơn trùng (giới hạn đã biết, chờ idempotency key ở giai đoạn 5).
 
 Ví giả lập của mốc 4a nằm trong payment-service: số tiền lớn hơn `10000.00` thì "ví không đủ tiền". Mốc 4b thay nó bằng `wallet-provider`. Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith).
@@ -236,7 +237,7 @@ curl -X POST localhost:8474/proxies/inventory/toxics -H 'Content-Type: applicati
 curl -X DELETE localhost:8474/proxies/inventory/toxics/slow
 ```
 
-`RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3` — **K5**: tự bật chế độ chaos, chạy tải trộn qua gateway trong 180 s (xem sản phẩm, checkout, xem tồn kho), inventory chậm 5 s ở giây 60–120. Ở giai đoạn 4 chỉ còn mức 3 (timeout 2 s, breaker, bulkhead, retry); các mức khác giữ số liệu của giai đoạn 3 làm lịch sử. In bảng p95 và tỉ lệ lỗi theo loại request và theo pha, lưu vào `scripts/k6/results/k5-level-3-phase-4.json`. Checkout không còn gọi inventory nên không bị ảnh hưởng: p95 11 ms trong pha chậm, so với 2,1 s ở giai đoạn 3 ([journal giai đoạn 4](docs/journal/phase-4-event-driven-saga.md), [journal giai đoạn 3](docs/journal/phase-3-service-split.md)).
+`bash scripts/k5-slow-inventory.sh 3` — **K5**: tự bật chế độ chaos, chạy tải trộn qua gateway trong 180 s (xem sản phẩm, checkout, xem tồn kho), inventory chậm 5 s ở giây 60–120. Ở giai đoạn 4 chỉ còn mức 3 (timeout 2 s, breaker, bulkhead, retry); các mức khác giữ số liệu của giai đoạn 3 làm lịch sử. In bảng p95 và tỉ lệ lỗi theo loại request và theo pha, lưu vào `scripts/k6/results/k5-level-3-phase-4.json` (50 request/giây, mặc định). Để so với giai đoạn 3 ở cùng tải: `RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3`, lưu vào `k5-level-3-phase-4-rate-80.json`; mọi `RATE` khác 50 lưu vào `k5-level-3-phase-4-rate-<RATE>.json`, nên không ghi đè kết quả 50 request/giây. Checkout không còn gọi inventory nên không bị ảnh hưởng: p95 11 ms trong pha chậm ở 80 request/giây, so với 2,1 s ở giai đoạn 3 ([journal giai đoạn 4](docs/journal/phase-4-event-driven-saga.md), [journal giai đoạn 3](docs/journal/phase-3-service-split.md)).
 
 ## Tiến hoá
 
