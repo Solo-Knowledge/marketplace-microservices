@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -20,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Polls unsent outbox rows and sends them to Kafka in {@code seq} order. At-least-once: a row is marked sent only
- * after the broker acknowledged it, and sending stops at the first failure so per-key order is kept.
+ * after the broker acknowledged it, and sending stops at the first failure so per-key order is kept. Only the rows
+ * before the first failure are marked sent; the rest of the batch is not sent at all.
  */
 public class OutboxPublisher {
 
@@ -76,15 +78,29 @@ public class OutboxPublisher {
         if (rows.isEmpty()) {
             return 0;
         }
+        // Stop sending at the first failure: a later row must not overtake an earlier one, and while Kafka is
+        // unreachable each send() can block for the producer's max.block.ms, so the rest would only add to it.
         List<Future<?>> futures = new ArrayList<>(rows.size());
         for (Row row : rows) {
             ProducerRecord<String, String> record = new ProducerRecord<>(row.topic(), row.key(), row.payload());
             record.headers().add(MessageHeaderNames.MESSAGE_ID, row.id().toString().getBytes(StandardCharsets.UTF_8));
             record.headers().add(MessageHeaderNames.MESSAGE_TYPE, row.type().getBytes(StandardCharsets.UTF_8));
-            futures.add(kafkaTemplate.send(record));
+            CompletableFuture<?> future;
+            try {
+                // Fails here, not in the future, when the producer rejects the record at once (no metadata
+                // within max.block.ms, record too large).
+                future = kafkaTemplate.send(record);
+            } catch (RuntimeException e) {
+                log.warn("Outbox row {} could not be sent, stopping this batch", row.id(), e);
+                break;
+            }
+            futures.add(future);
+            if (future.isCompletedExceptionally()) {
+                break;
+            }
         }
-        List<UUID> sent = new ArrayList<>(rows.size());
-        for (int i = 0; i < rows.size(); i++) {
+        List<UUID> sent = new ArrayList<>(futures.size());
+        for (int i = 0; i < futures.size(); i++) {
             try {
                 futures.get(i).get(ackTimeout.toMillis(), TimeUnit.MILLISECONDS);
                 sent.add(rows.get(i).id());

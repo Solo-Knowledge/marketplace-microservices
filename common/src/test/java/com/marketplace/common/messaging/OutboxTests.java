@@ -134,6 +134,28 @@ class OutboxTests {
         assertThat(firstSeen).containsExactlyElementsOf(ids.stream().map(UUID::toString).toList());
     }
 
+    // A record over the producer's max.request.size (1 MB) fails inside send() itself, like a send that
+    // times out waiting for metadata. The rows before it are still marked sent; the rows after it are
+    // not even sent, so they cannot overtake it.
+    @Test
+    void publishBatch_sendFails_marksTheRowsBeforeItSent_andSendsNothingAfterIt() {
+        String topic = "test-events-" + UUID.randomUUID();
+        createTopic(topic);
+        List<UUID> ids = new ArrayList<>();
+        tx.executeWithoutResult(status -> {
+            ids.add(outbox.append(topic, "o-4", "Small", Map.of("n", 0)));
+            ids.add(outbox.append(topic, "o-4", "Huge", Map.of("blob", "x".repeat(2 * 1024 * 1024))));
+            ids.add(outbox.append(topic, "o-4", "Small", Map.of("n", 2)));
+        });
+
+        assertThat(publisher.publishBatch()).isEqualTo(1);
+
+        assertThat(jdbc.queryForList("SELECT id FROM outbox WHERE sent_at IS NOT NULL", UUID.class))
+                .containsExactly(ids.get(0));
+        assertThat(readAtLeast(topic, 1)).extracting(r -> header(r, MessageHeaderNames.MESSAGE_ID))
+                .containsOnly(ids.get(0).toString());
+    }
+
     @Test
     void publishBatch_whileAnotherTransactionHoldsTheLock_sendsNothing() throws Exception {
         String topic = "test-events-" + UUID.randomUUID();
