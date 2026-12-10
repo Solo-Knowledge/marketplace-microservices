@@ -110,6 +110,49 @@ class SellerOrderPageTests {
                 "Đang thanh toán");
     }
 
+    // The catalog lives in the monolith; orders do not. Its outage must not take the seller's orders away.
+    @Test
+    void ordersPage_whenCatalogIsDown_stillListsOrders_withShopNameFromTheOrders() {
+        api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
+                .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(orderDetailJson(PAID, SHOP_A, "PAID", null, "40.00")),
+                        APPLICATION_JSON));
+
+        var result = mvc.get().uri("/seller/shops/{id}/orders", SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đơn hàng của Shop A", "Ấm trà", CONFIRM_BUTTON,
+                SellerOrderController.CATALOG_DOWN);
+        api.verify();
+    }
+
+    @Test
+    void ordersPage_whenCatalogIsDownAndNoOrders_showsShopId() {
+        api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/seller/shops/{id}/orders", SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đơn hàng của " + SHOP_A, "Chưa có đơn nào.");
+        api.verify();
+    }
+
+    // When the catalog answers, it still decides which shops are the seller's.
+    @Test
+    void ordersPage_ofShopThatIsNotMine_shows404() {
+        api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
+                .andRespond(withSuccess(pageJson(shopJson(UUID.randomUUID(), "Shop B")), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/seller/shops/{id}/orders", SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        api.verify();
+    }
+
     private void expectMyShops() {
         api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
                 .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));
