@@ -60,6 +60,12 @@ class OrderApiTests {
     }
 
     @Test
+    void circuitBreakers_areReadableWithoutToken_otherActuatorEndpointsAreNot() {
+        assertThat(mvc.get().uri("/actuator/circuitbreakers").exchange()).hasStatusOk();
+        assertThat(mvc.get().uri("/actuator/env").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void get_someoneElsesOrder_returns404() {
         var orderId = orders.insert("b1", shopId, "s1", OrderStatus.PAID);
 

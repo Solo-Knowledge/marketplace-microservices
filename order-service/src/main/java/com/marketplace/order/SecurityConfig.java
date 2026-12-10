@@ -26,6 +26,8 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
+                        // Breaker states only (no payloads): the K5 ladder samples them from the host.
+                        .requestMatchers(GET, "/actuator/circuitbreakers/**").permitAll()
                         .requestMatchers(GET, "/v3/api-docs/**").permitAll()
                         .requestMatchers(POST, "/api/checkout").hasRole("BUYER")
                         .requestMatchers(GET, "/api/orders/**").hasRole("BUYER")
