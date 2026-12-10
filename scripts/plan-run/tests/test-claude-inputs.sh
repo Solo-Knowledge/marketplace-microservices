@@ -44,7 +44,7 @@ test_settings_deniesPushAndPrCommands() {
 test_args_withoutContext7() {
     mkdir out
     out="$(env -u CONTEXT7_API_KEY bash "$ARGS_SH" "$TOOLS" "$PWD/out")"
-    assert_eq "--model claude-opus-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . "$TOOLS/status-schema.json")'" "$out"
+    assert_eq "--model claude-sonnet-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . "$TOOLS/status-schema.json")'" "$out"
     assert_no_file out/mcp-context7.json
 }
 

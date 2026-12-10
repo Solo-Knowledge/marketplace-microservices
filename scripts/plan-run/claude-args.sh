@@ -7,7 +7,7 @@ set -euo pipefail
 tools_dir="${1:?usage: claude-args.sh TOOLS_DIR OUT_DIR}"
 out_dir="${2:?usage: claude-args.sh TOOLS_DIR OUT_DIR}"
 
-args="--model claude-opus-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . "$tools_dir/status-schema.json")'"
+args="--model claude-sonnet-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . "$tools_dir/status-schema.json")'"
 
 if [[ -n "${CONTEXT7_API_KEY:-}" ]]; then
     mcp_file="$out_dir/mcp-context7.json"

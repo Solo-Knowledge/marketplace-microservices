@@ -34,7 +34,7 @@
   - `chore(sdd): remove execution ledger`.
 - Khi bỏ thay đổi chưa commit, thêm vào ledger đúng một dòng: `- <UTC ISO-8601>: vòng <K> kết thúc (claude: <outcome>); thay đổi chưa commit đã bị bỏ`.
 - Trạng thái của một vòng chỉ nhận một trong các giá trị: `done`, `continue`, `stopped:blocked`, `stopped:no-progress`, `stopped:cap`, `stopped:error`.
-- `claude_args` có dạng `--model claude-opus-5-5 --permission-mode bypassPermissions --json-schema '<schema rút gọn>'`. Khi có `CONTEXT7_API_KEY` thì thêm `--mcp-config <file>`.
+- `claude_args` có dạng `--model claude-sonnet-5-5 --permission-mode bypassPermissions --json-schema '<schema rút gọn>'`. Khi có `CONTEXT7_API_KEY` thì thêm `--mcp-config <file>`.
 - Plugin:
   - `plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git`;
   - `plugins: superpowers@claude-plugins-official`.
@@ -359,7 +359,7 @@ test_template_coversRequiredPoints
 test_schema_isValidAndQuoteFree               # jq -e '.properties.status.enum == ["done","continue","blocked"]'; không có ký tự '
 test_settings_deniesPushAndPrCommands         # jq: .permissions.deny chứa đủ 5 luật ở trên
 test_args_withoutContext7
-    # == "--model claude-opus-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . status-schema.json)'"
+    # == "--model claude-sonnet-5-5 --permission-mode bypassPermissions --json-schema '$(jq -c . status-schema.json)'"
 test_args_withContext7_writesPrivateMcpConfig
     # CONTEXT7_API_KEY=k-123 → output kết thúc bằng "--mcp-config $OUT/mcp-context7.json"; output không chứa "k-123";
     # stat -c %a == 600; jq: .mcpServers.context7.type=="http", .url=="https://mcp.context7.com/mcp",
@@ -415,7 +415,7 @@ Repo origin trong test **không có** `.gitignore` gốc và **không có** `scr
 
 ```bash
 test_firstIteration_onBranchPredatingRunner_continues
-    # pre: output total=2, before=0; prompt chứa "docs/plan.md"; claude_args chứa "--model claude-opus-5-5"
+    # pre: output total=2, before=0; prompt chứa "docs/plan.md"; claude_args chứa "--model claude-sonnet-5-5"
     # fake_claude 1; post với CLAUDE_OUTCOME=success CLAUDE_OUTPUT='{"status":"continue","reason":"hết giờ"}'
     #   ITERATION=1 MAX_ITERATIONS=2 → status=continue
     # origin BRANCH: log %s == ["chore(sdd): ledger checkpoint (vòng 1)", "feat: task 1", …]

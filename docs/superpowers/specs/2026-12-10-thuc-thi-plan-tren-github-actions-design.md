@@ -167,7 +167,7 @@ Trường hợp "không ghi gì" bao gồm hết hạn 330 phút và hết hạn
 - Plugin: `plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git`, `plugins: superpowers@claude-plugins-official`. Ghi phiên bản thực tế vào PR. Nếu action hoặc CLI cho phép thì ghim phiên bản.
 - Rule: chép `~/.claude/rules/context7.md` vào `.claude/rules/context7.md` và commit. Thêm `.claude/worktrees/` vào `.gitignore` (hiện cả `.claude/` đang untracked).
 - Context7 là tuỳ chọn: chỉ cấu hình MCP Context7 qua `--mcp-config` khi có secret `CONTEXT7_API_KEY`. Nếu không có, Claude vẫn kiểm tra API bằng cách đọc jar trong `~/.m2`, như các subagent đã làm khi chạy 4a.
-- Model của controller: `--model claude-opus-5-5`. Model của subagent do SDD tự chọn, như khi chạy ở máy.
+- Model của controller: `--model claude-sonnet-5-5`. Model của subagent do SDD tự chọn, như khi chạy ở máy.
 
 ### 5.10 Chuyển một branch dở dang giữa máy và CI
 
@@ -196,7 +196,7 @@ Trường hợp "không ghi gì" bao gồm hết hạn 330 phút và hết hạn
 7. Vòng nào không hoàn thành thêm task nào thì dừng (`no-progress`).
 8. Claude chạy với `bypassPermissions` cộng danh sách `deny`.
 9. Rule được commit vào `.claude/rules/`; Context7 là tuỳ chọn.
-10. Controller dùng Opus.
+10. Controller dùng Sonnet 5.5 (đổi từ Opus ngày 2026-12-10 theo yêu cầu người dùng).
 
 ## 8. Để lại cho builder
 

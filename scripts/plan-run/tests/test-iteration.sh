@@ -85,7 +85,7 @@ test_firstIteration_onBranchPredatingRunner_continues() {
     assert_eq 2 "$(read_output total "$PRE_OUT")"
     assert_eq 0 "$(read_output before "$PRE_OUT")"
     assert_contains "$(read_output prompt "$PRE_OUT")" "docs/plan.md"
-    assert_contains "$(read_output claude_args "$PRE_OUT")" "--model claude-opus-5-5"
+    assert_contains "$(read_output claude_args "$PRE_OUT")" "--model claude-sonnet-5-5"
     assert_eq continue "$(read_output status "$POST_OUT")"
     local log
     log="$(git --git-dir="$ORIGIN" log --format=%s "$BRANCH_NAME" | head -n2)"
