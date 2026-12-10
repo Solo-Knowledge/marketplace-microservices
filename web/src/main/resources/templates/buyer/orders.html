@@ -13,7 +13,7 @@
         <tbody>
         <tr th:each="o : ${orders.content}">
             <td th:text="${@labels.time(o.createdAt)}">01/12/2026 10:00</td>
-            <td th:text="${shopNames.getOrDefault(o.shopId, o.shopId)}">Shop</td>
+            <td th:text="${o.shopName ?: o.shopId}">Shop</td>
             <td th:text="${#numbers.formatDecimal(o.total, 1, 'COMMA', 2, 'POINT')}">0.00</td>
             <td>
                 <span th:text="${@labels.status(o.status)}">Trạng thái</span>

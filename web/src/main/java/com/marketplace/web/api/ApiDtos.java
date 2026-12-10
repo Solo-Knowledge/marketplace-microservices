@@ -68,8 +68,9 @@ public final class ApiDtos {
     public record CheckoutResult(UUID checkoutId, List<CheckoutOrder> orders) {
     }
 
-    public record OrderSummary(UUID id, UUID checkoutId, UUID shopId, String status, @Nullable String cancelReason,
-            BigDecimal total, Instant createdAt) {
+    /** {@code shopName} comes with the order, so the list does not need the catalog (the monolith). */
+    public record OrderSummary(UUID id, UUID checkoutId, UUID shopId, @Nullable String shopName, String status,
+            @Nullable String cancelReason, BigDecimal total, Instant createdAt) {
     }
 
     public record OrderLine(UUID productId, String productName, BigDecimal unitPrice, int quantity,

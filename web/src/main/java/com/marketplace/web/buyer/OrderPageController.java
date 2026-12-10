@@ -12,7 +12,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
-/** The buyer's orders. The API only returns the caller's own orders (404 for anyone else's). */
+/**
+ * The buyer's orders. The API only returns the caller's own orders (404 for anyone else's). Nothing here
+ * calls the catalog: orders carry their shop name, so these pages keep working while the monolith is down.
+ */
 @Controller
 class OrderPageController {
 
@@ -25,7 +28,6 @@ class OrderPageController {
     @GetMapping("/orders")
     String orders(@RequestParam(defaultValue = "0") int page, Model model) {
         model.addAttribute("orders", api.listMyOrders(Math.max(page, 0), ProductPageController.PAGE_SIZE));
-        model.addAttribute("shopNames", ProductPageController.shopNames(api));
         model.addAttribute("pageLink", PageLinks.prefix("/orders", Map.of()));
         return "buyer/orders";
     }
