@@ -98,6 +98,15 @@ total_lag() {
             END { if (rows == 0 || bad) print "none"; else print lag }'
 }
 
+# offsets GROUP: "<sum of CURRENT-OFFSET> <sum of LOG-END-OFFSET> <sum of LAG>" over the group's partitions;
+# "none" while the group has no committed offsets (a "-" counts as unknown)
+offsets() {
+    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+        --describe --group "$1" 2>/dev/null |
+        awk -v g="$1" '$1 == g { if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
+            END { if (rows == 0 || bad) print "none"; else print c, e, l }'
+}
+
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
 for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL"; do
@@ -146,6 +155,16 @@ echo "Snapshot before the replay:"
 cat "$before"
 grep -q '^[0-9a-f-]* SELLER_CONFIRMED' <(grep -v '^#' "$before" | tr '|' ' ') || fail "no SELLER_CONFIRMED order in the snapshot"
 
+# Proof for later: where each group stands before the rewind (everything consumed: current == log end).
+declare -A END_BEFORE
+for group in "${!GROUP_TOPICS[@]}"; do
+    read -r current end lag <<<"$(offsets "$group")"
+    [[ ${current:-none} != none && $lag == 0 && $end -gt 0 ]] ||
+        fail "group $group is not fully consumed before the rewind (current=$current end=$end lag=$lag)"
+    END_BEFORE[$group]=$end
+    echo "Before the reset: $group at offset $current of $end (lag 0)"
+done
+
 echo "Stopping order, inventory, payment and monolith"
 docker compose stop order inventory payment monolith >/dev/null
 for group in "${!GROUP_TOPICS[@]}"; do
@@ -154,9 +173,13 @@ for group in "${!GROUP_TOPICS[@]}"; do
         topics+=(--topic "$topic")
     done
     docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
-        --group "$group" "${topics[@]}" --reset-offsets --to-earliest --execute >/dev/null ||
+        --group "$group" "${topics[@]}" --reset-offsets --to-earliest --execute ||
         fail "could not reset the offsets of group $group (is it still active?)"
-    echo "Offsets of $group reset to the earliest on: ${GROUP_TOPICS[$group]}"
+    # The rewind must be real: committed offsets back at 0, everything ahead of the group again.
+    read -r current end lag <<<"$(offsets "$group")"
+    [[ ${current:-none} != none && $current == 0 && $lag -gt 0 && $lag == "${END_BEFORE[$group]}" ]] ||
+        fail "group $group was not rewound (current=${current:-none} end=${end:-} lag=${lag:-})"
+    echo "After the reset: $group at offset $current, $lag messages to read again"
 done
 
 started=$SECONDS
@@ -170,7 +193,11 @@ for group in "${!GROUP_TOPICS[@]}"; do
         ((SECONDS < deadline)) || fail "group $group did not reach lag 0 (lag: $(total_lag "$group"))"
         sleep 2
     done
-    echo "Group $group replayed everything: lag 0"
+    read -r current end lag <<<"$(offsets "$group")"
+    # Every message of the group was read a second time: the committed offset is back at the end.
+    [[ ${current:-none} != none && $lag == 0 && $current -ge ${END_BEFORE[$group]} ]] ||
+        fail "group $group did not re-read everything (current=${current:-none} end=${end:-} expected at least ${END_BEFORE[$group]})"
+    echo "Group $group replayed everything: offset $current of $end, lag 0 (was at ${END_BEFORE[$group]} before the reset)"
 done
 # A late side effect of a replayed message would show up within a few seconds.
 sleep 10
