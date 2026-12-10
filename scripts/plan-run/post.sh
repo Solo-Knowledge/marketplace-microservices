@@ -57,10 +57,16 @@ if [[ -z "$status" ]] && ! push_branch "$branch"; then
 fi
 
 if [[ -z "$status" ]]; then
-    after="$(count_complete "$plan")"
-    result="$(CLAUDE_OUTCOME="$outcome" CLAUDE_OUTPUT="$claude_output" BEFORE="$before" \
-        AFTER="$after" TOTAL="$total" ITERATION="$iteration" MAX_ITERATIONS="$max_iterations" \
-        bash "$tools/scripts/plan-run/resolve-status.sh")"
+    if ! after="$(count_complete "$plan")" \
+        || ! result="$(CLAUDE_OUTCOME="$outcome" CLAUDE_OUTPUT="$claude_output" BEFORE="$before" \
+            AFTER="$after" TOTAL="$total" ITERATION="$iteration" MAX_ITERATIONS="$max_iterations" \
+            bash "$tools/scripts/plan-run/resolve-status.sh" 2>/dev/null)"; then
+        status="stopped:error"
+        reason="không xác định được trạng thái của vòng $iteration"
+    fi
+fi
+
+if [[ -z "$status" ]]; then
     status="$(sed -n 's/^status=//p' <<<"$result")"
     reason="$(sed -n 's/^reason=//p' <<<"$result")"
 

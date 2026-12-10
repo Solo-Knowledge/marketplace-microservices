@@ -169,4 +169,16 @@ test_pushRejected_stopsWithError() {
     assert_contains "$(read_output reason "$POST_OUT")" "push bị từ chối"
 }
 
+test_unresolvableStatus_stillReportsError() {
+    setup
+    fresh_clone
+    run_pre
+    fake_claude 1
+    POST_OUT="$(mktemp "$ROOT/post-out.XXXXXX")"
+    CLAUDE_OUTCOME=success CLAUDE_OUTPUT='{"status":"continue"}' ITERATION=1 MAX_ITERATIONS=2 \
+        BEFORE='a b' TOTAL=2 GITHUB_OUTPUT="$POST_OUT" bash "$POST_SH"
+    assert_eq "stopped:error" "$(read_output status "$POST_OUT")"
+    assert_contains "$(read_output reason "$POST_OUT")" "không xác định được"
+}
+
 run_tests
