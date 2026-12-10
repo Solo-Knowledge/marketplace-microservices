@@ -10,10 +10,16 @@ import com.marketplace.TestcontainersConfiguration;
 import com.marketplace.common.messaging.MessageHeaderNames;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,9 +28,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.testcontainers.kafka.KafkaContainer;
 
 /**
  * Records for one order share a key, so they land on one partition and are handled in the order they were sent.
@@ -47,6 +56,9 @@ class OrderPlacedListenerTests {
 
     @Autowired
     CartApi cartApi;
+
+    @Autowired
+    KafkaContainer kafkaContainer;
 
     String p1;
     String p2;
@@ -102,6 +114,57 @@ class OrderPlacedListenerTests {
 
         assertThat(processed(ignored)).isFalse();
         assertThat(productsOf("b1")).containsExactly(UUID.fromString(p1));
+    }
+
+    // Like the other services' listeners: a message missing what the work needs is dead-lettered at once
+    // as invalid, not retried, and not silently marked processed.
+    @Test
+    void orderPlaced_withoutBuyerId_isDeadLetteredAsInvalid() {
+        putItem("b1", p1);
+
+        UUID id = send("order-4", "OrderPlaced", "{\"orderId\":\"o\",\"lines\":[{\"productId\":\"%s\"}]}"
+                .formatted(p1));
+
+        assertThat(deadLetterReason(id)).contains("InvalidMessageException");
+        assertThat(processed(id)).isFalse();
+        assertThat(productsOf("b1")).containsExactly(UUID.fromString(p1));
+    }
+
+    @Test
+    void orderPlaced_withoutLines_isDeadLetteredAsInvalid() {
+        UUID id = send("order-5", "OrderPlaced", "{\"orderId\":\"o\",\"buyerId\":\"b1\"}");
+
+        assertThat(deadLetterReason(id)).contains("InvalidMessageException");
+        assertThat(processed(id)).isFalse();
+    }
+
+    /** The exception headers of the dead-lettered copy of the message, joined; fails if none arrives. */
+    private String deadLetterReason(UUID messageId) {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("bootstrap.servers", kafkaContainer.getBootstrapServers());
+        props.put("group.id", "test-" + UUID.randomUUID());
+        props.put("auto.offset.reset", "earliest");
+        try (Consumer<String, String> consumer = new DefaultKafkaConsumerFactory<>(
+                props, new StringDeserializer(), new StringDeserializer()).createConsumer()) {
+            consumer.subscribe(List.of("order-events-dlt"));
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : KafkaTestUtils.getRecords(consumer, Duration.ofMillis(500))) {
+                    Header id = record.headers().lastHeader(MessageHeaderNames.MESSAGE_ID);
+                    if (id != null && messageId.toString().equals(new String(id.value(), StandardCharsets.UTF_8))) {
+                        StringBuilder reason = new StringBuilder();
+                        for (Header header : record.headers()) {
+                            if (header.key().startsWith("kafka_dlt-exception")) {
+                                reason.append(header.key()).append('=')
+                                        .append(new String(header.value(), StandardCharsets.UTF_8)).append('\n');
+                            }
+                        }
+                        return reason.toString();
+                    }
+                }
+            }
+        }
+        throw new AssertionError("message " + messageId + " never reached order-events-dlt");
     }
 
     private static String orderPlaced(String buyerId, String... productIds) {
