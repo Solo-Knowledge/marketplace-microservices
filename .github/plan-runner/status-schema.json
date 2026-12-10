@@ -1,0 +1,1 @@
+{"type":"object","properties":{"status":{"type":"string","enum":["done","continue","blocked"]},"reason":{"type":"string"},"pr_body":{"type":"string"}},"required":["status","reason"],"additionalProperties":false}

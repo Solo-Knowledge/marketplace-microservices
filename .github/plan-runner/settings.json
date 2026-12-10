@@ -1,0 +1,1 @@
+{"permissions":{"deny":["Bash(git push)","Bash(git push *)","Bash(gh pr *)","Bash(gh api *)","Bash(gh workflow *)"]}}
