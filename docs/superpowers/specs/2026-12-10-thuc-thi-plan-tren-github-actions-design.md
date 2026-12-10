@@ -124,7 +124,7 @@ Chỉ khi plan dừng mới có PR. Các vòng giữa chỉ push branch, nên ch
 | Checkout, nạp và lưu ledger, push, tạo PR hay chuyển PR sang ready | Các bước bash của workflow |
 
 - Claude nhận `github_token: ${{ github.token }}`, còn job chỉ khai báo `permissions: contents: read`. Vì vậy Claude **không thể** push, kể cả khi prompt bị hiểu sai. Action ghi token này vào remote URL, nên bước push phải tự đặt lại remote URL bằng `PLAN_RUNNER_TOKEN`.
-- `PLAN_RUNNER_TOKEN` là PAT fine-grained, chỉ cấp cho repo này, quyền Contents và Pull requests ở mức read/write. PR mở bằng token này thì `ci.yml` chạy được. Token chỉ dùng ở các bước bash, không đưa cho Claude.
+- `PLAN_RUNNER_TOKEN` là PAT fine-grained, chỉ cấp cho repo này, quyền Contents, Pull requests và Workflows ở mức read/write (Workflows là bắt buộc để push được commit sửa `.github/workflows/`, như `ci.yml`). PR mở bằng token này thì `ci.yml` chạy được. Token chỉ dùng ở các bước bash, không đưa cho Claude.
 - Runner là máy dùng một lần và plan do chính người dùng viết, nên Claude chạy với `--permission-mode bypassPermissions`. Phải tránh để chế độ `auto` chặn một lệnh mà không có ai để duyệt. Thêm lớp chặn trong `settings` bằng `permissions.deny`: `Bash(git push:*)`, `Bash(gh pr:*)`, `Bash(gh workflow:*)`.
 
 ### 5.6 Prompt cho Claude
@@ -181,7 +181,7 @@ Trường hợp "không ghi gì" bao gồm hết hạn 330 phút và hết hạn
 ## 6. Thiết lập một lần
 
 - Một trong hai secret: `CLAUDE_CODE_OAUTH_TOKEN` (dùng gói đăng ký; một vòng có thể bị ngắt khi chạm hạn mức sử dụng, khi đó 5.7 xử lý như trường hợp không ghi gì) hoặc `ANTHROPIC_API_KEY` (tính tiền theo token).
-- `PLAN_RUNNER_TOKEN` như mô tả ở 5.5.
+- `PLAN_RUNNER_TOKEN` như mô tả ở 5.5: PAT fine-grained với quyền Contents, Pull requests và Workflows ở mức read/write.
 - Tuỳ chọn: `CONTEXT7_API_KEY`.
 - Các thay đổi `.gitignore` và `.claude/rules/` ở 5.9.
 

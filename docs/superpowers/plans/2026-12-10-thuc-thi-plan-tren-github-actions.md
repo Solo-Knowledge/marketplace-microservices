@@ -498,7 +498,7 @@ test_pushRejected_stopsWithError
 - [ ] **Step 5: Thêm mục `## Chạy plan trên GitHub Actions` vào `README.md`.** Viết bằng tiếng Việt, ngắn gọn, gồm:
   - Thiết lập một lần:
     - một trong hai secret `CLAUDE_CODE_OAUTH_TOKEN` (dùng gói đăng ký, có thể bị ngắt khi chạm hạn mức) hoặc `ANTHROPIC_API_KEY` (trả theo token);
-    - `PLAN_RUNNER_TOKEN`: PAT fine-grained cho riêng repo này, quyền Contents và Pull requests ở mức read/write;
+    - `PLAN_RUNNER_TOKEN`: PAT fine-grained cho riêng repo này, quyền Contents, Pull requests và Workflows ở mức read/write (Workflows cần để push commit sửa `.github/workflows/`);
     - tuỳ chọn `CONTEXT7_API_KEY`.
   - Cách chạy: `gh workflow run execute-plan.yml -f plan=docs/superpowers/plans/<file>.md -f branch=<branch>`.
   - Bảng các trạng thái và ý nghĩa.

@@ -178,7 +178,7 @@ Workflow `Execute plan` chạy một plan của superpowers không cần ngườ
 
 **Thiết lập một lần** (Settings → Secrets and variables → Actions):
 - Một trong hai: `CLAUDE_CODE_OAUTH_TOKEN` (dùng gói đăng ký, một vòng có thể bị ngắt khi chạm hạn mức) hoặc `ANTHROPIC_API_KEY` (trả theo token).
-- `PLAN_RUNNER_TOKEN`: PAT fine-grained cho riêng repo này, quyền Contents và Pull requests ở mức read/write.
+- `PLAN_RUNNER_TOKEN`: PAT fine-grained cho riêng repo này, quyền Contents, Pull requests và Workflows ở mức read/write (Workflows là bắt buộc để push được commit sửa `.github/workflows/`, như `ci.yml`).
 - Tuỳ chọn: `CONTEXT7_API_KEY`.
 
 **Chạy:**
