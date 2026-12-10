@@ -3,6 +3,7 @@
 - Ngày: 2026-12-08
 - Trạng thái: chấp nhận
 - Thiết kế chi tiết: [giai đoạn 3](../superpowers/specs/2026-12-08-giai-doan-3-tach-service-design.md)
+- Thay một phần bởi: [ADR-003](0003-transactional-outbox.md), [ADR-004](0004-split-order-in-phase-4.md) (giai đoạn 4: Order thành service, checkout không còn gọi Inventory và Payment đồng bộ, client `marketplace-monolith` bị xoá)
 
 ## Context
 
