@@ -46,8 +46,13 @@ public class OutboxPublisher {
         this.ackTimeout = ackTimeout;
     }
 
-    /** @return the number of rows marked as sent */
-    @Scheduled(fixedDelayString = "${marketplace.outbox.poll-interval:200ms}")
+    /**
+     * The interval is {@code marketplace.outbox.poll-interval}, else the {@code OUTBOX_POLL_INTERVAL} variable
+     * that Compose passes to every service, else 200 ms.
+     *
+     * @return the number of rows marked as sent
+     */
+    @Scheduled(fixedDelayString = "${marketplace.outbox.poll-interval:${OUTBOX_POLL_INTERVAL:200ms}}")
     public int publishBatch() {
         try {
             Integer sent = tx.execute(status -> doPublish());

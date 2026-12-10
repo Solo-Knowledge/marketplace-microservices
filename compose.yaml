@@ -153,6 +153,8 @@ services:
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
       CATALOG_URL: http://monolith:8090
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_RESERVATION_TTL: ${INVENTORY_RESERVATION_TTL:-24h}
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
     mem_limit: 384m
     ports:
       - "8082:8082" # for debugging
@@ -173,6 +175,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
     mem_limit: 384m
     ports:
       - "8083:8083" # for debugging
