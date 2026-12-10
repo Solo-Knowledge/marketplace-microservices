@@ -5,7 +5,7 @@
 import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
-import { Counter } from 'k6/metrics';
+import { Counter, Rate } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
@@ -16,6 +16,9 @@ const HOLD_MS = 120000;
 
 // Checkouts finished while all 20 buyers were active; divide by 120 s for throughput.
 const steadyCheckouts = new Counter('steady_checkouts');
+// One sample per iteration; the thresholds below fail the run on a single miss.
+const ordersPending = new Rate('orders_pending');
+const cartsEmptied = new Rate('carts_emptied_within_5s');
 
 export const options = {
     scenarios: {
@@ -32,6 +35,8 @@ export const options = {
     thresholds: {
         http_req_failed: ['rate<0.01'],
         checks: ['rate>0.99'],
+        orders_pending: ['rate==1'],
+        carts_emptied_within_5s: ['rate==1'],
         // Always true: listing it makes k6 report checkout latency on its own.
         'http_req_duration{name:checkout}': ['max>=0'],
     },
@@ -113,6 +118,8 @@ export default function ({ buyers, products }) {
         'every order PENDING': (r) => r.status === 200 && r.json('orders').every((o) => o.status === 'PENDING'),
     });
 
+    ordersPending.add(checkout.status === 200 && checkout.json('orders').every((o) => o.status === 'PENDING'));
+
     const elapsed = exec.instance.currentTestRunDuration;
     if (ok && elapsed >= RAMP_MS && elapsed < RAMP_MS + HOLD_MS) {
         steadyCheckouts.add(1);
@@ -129,4 +136,5 @@ export default function ({ buyers, products }) {
         }
     }
     check(empty, { 'cart empty within 5 s': (e) => e });
+    cartsEmptied.add(empty);
 }

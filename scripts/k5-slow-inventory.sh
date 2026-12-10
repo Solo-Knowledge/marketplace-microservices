@@ -6,6 +6,7 @@
 # Usage: scripts/k5-slow-inventory.sh [3]
 # Load: RATE (requests/s, default 50), PRE_VUS (100), MAX_VUS (1000).
 # Toxiproxy's host port is TOXIPROXY_API_PORT (default 8474); set it when 8474 is taken.
+# Breaker states: gateway and order service (inventory has no breaker, so it exposes none).
 # Result: scripts/k6/results/k5-level-3-phase-4.json, with the breaker states sampled every 5 s.
 set -euo pipefail
 
@@ -37,7 +38,7 @@ log="$results/k5-level-3-phase-4.log"
 mkdir -p "$results"
 docker run --rm --network host --user "$(id -u):$(id -g)" \
     -e BASE_URL="$BASE_URL" -e KEYCLOAK_URL="$KEYCLOAK_URL" -e MONOLITH_URL="$MONOLITH_URL" \
-    -e TOXIPROXY_URL="$TOXIPROXY_URL" -e LEVEL=3 \
+    -e ORDER_URL="$ORDER_URL" -e TOXIPROXY_URL="$TOXIPROXY_URL" -e LEVEL=3 \
     -e RESULT=/results/k5-level-3-phase-4.json \
     -e RATE="${RATE:-50}" -e PRE_VUS="${PRE_VUS:-100}" -e MAX_VUS="${MAX_VUS:-1000}" \
     -v "$PWD/scripts/k6:/scripts:ro" -v "$results:/results" \

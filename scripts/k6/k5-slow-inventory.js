@@ -10,6 +10,7 @@ import { Rate } from 'k6/metrics';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
 const MONOLITH_URL = __ENV.MONOLITH_URL || 'http://localhost:8090';
+const ORDER_URL = __ENV.ORDER_URL || 'http://localhost:8084';
 const TOXIPROXY_URL = __ENV.TOXIPROXY_URL || 'http://localhost:8474';
 const RATE = Number(__ENV.RATE || 50);
 const PRE_VUS = Number(__ENV.PRE_VUS || 100);
@@ -171,13 +172,14 @@ export function probeMonolith() {
     http.get(`${MONOLITH_URL}/api/products?page=0&size=20`, { tags: tags('probe_monolith'), timeout: TIMEOUT });
 }
 
-// Only the gateway's breakers are sampled: the order service keeps /actuator/circuitbreakers closed
-// (401) and inventory does not expose it.
+// Breaker states come from the gateway and the order service. Deviation from the plan: the inventory
+// service has no breaker, so it exposes none and is not sampled.
 export function logBreakers() {
     const t = { kind: 'control', phase: phase() };
     const elapsed = Math.round((Date.now() - exec.scenario.startTime) / 1000);
+    const order = http.get(`${ORDER_URL}/actuator/circuitbreakers`, { tags: t, timeout: '4s' });
     const gateway = http.get(`${BASE_URL}/actuator/circuitbreakers`, { tags: t, timeout: '4s' });
-    console.log(`BREAKERS ${JSON.stringify({ second: elapsed, gateway: states(gateway) })}`);
+    console.log(`BREAKERS ${JSON.stringify({ second: elapsed, order: states(order), gateway: states(gateway) })}`);
 }
 
 function states(response) {
