@@ -45,3 +45,16 @@ wf_git() {
     git -c user.name='github-actions[bot]' \
         -c user.email='41898282+github-actions[bot]@users.noreply.github.com' "$@"
 }
+
+# push_branch BRANCH: fast-forward push of HEAD to BRANCH on origin; never forces.
+# Target is $PLAN_RUN_PUSH_URL, or the repository URL carrying $PLAN_RUNNER_TOKEN.
+push_branch() {
+    local branch="$1" url server
+    if [[ -n "${PLAN_RUN_PUSH_URL:-}" ]]; then
+        url="$PLAN_RUN_PUSH_URL"
+    else
+        server="${GITHUB_SERVER_URL:-https://github.com}"
+        url="https://x-access-token:${PLAN_RUNNER_TOKEN}@${server#https://}/${GITHUB_REPOSITORY}.git"
+    fi
+    git push -q "$url" "HEAD:refs/heads/$branch"
+}
