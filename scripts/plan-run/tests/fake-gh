@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake gh for tests: logs each call to $FAKE_GH_LOG and answers the few calls finish.sh makes.
+set -euo pipefail
+
+echo "$*" >>"$FAKE_GH_LOG"
+
+prev=""
+for arg in "$@"; do
+    if [[ "$prev" == "--body-file" ]]; then
+        cp "$arg" "$FAKE_GH_LOG.body"
+    fi
+    prev="$arg"
+done
+
+case "${1:-} ${2:-}" in
+    "pr list") echo "${FAKE_GH_PR_LIST:-[]}" ;;
+    "pr create") echo "https://github.com/o/r/pull/42" ;;
+esac
