@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -221,6 +222,56 @@ class ReservationServiceTests {
         assertStock(productA, 5, 0);
         assertThat(jdbcTemplate.queryForList("SELECT status FROM reservations WHERE order_id = ?", String.class,
                 orderId)).containsExactly("RELEASED");
+    }
+
+    // The TTL release and a late commit of the same order race: the commit must see the reservation as
+    // released and leave the stock alone, not take the order's quantity off `reserved` a second time.
+    @Test
+    void commitWaitingOnAConcurrentRelease_ofTheSameOrder_changesNothing() throws Exception {
+        var other = UUID.randomUUID();
+        reserve(orderId, new ReservationLine(productA, 2));
+        reserve(other, new ReservationLine(productA, 3));
+        var releaseHolds = new CountDownLatch(1);
+        var finishRelease = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var releasing = CompletableFuture.runAsync(() -> transactions.executeWithoutResult(status -> {
+                inventory.release(orderId);
+                releaseHolds.countDown();
+                await(finishRelease);
+            }), executor);
+            await(releaseHolds);
+            var committing = CompletableFuture.runAsync(() -> commit(orderId), executor);
+            waitUntilABackendWaitsOnALock();
+            finishRelease.countDown();
+            releasing.get(30, TimeUnit.SECONDS);
+            committing.get(30, TimeUnit.SECONDS);
+        }
+
+        assertStock(productA, 2, 3);
+        assertThat(jdbcTemplate.queryForList("SELECT status FROM reservations WHERE order_id = ?", String.class,
+                orderId)).containsExactly("RELEASED");
+    }
+
+    private void waitUntilABackendWaitsOnALock() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jdbcTemplate.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+                Integer.class) == 0) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the commit never waited on a lock");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("timed out");
+            }
+        } catch (InterruptedException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private Void reserveList(UUID order, List<ReservationLine> lines) {

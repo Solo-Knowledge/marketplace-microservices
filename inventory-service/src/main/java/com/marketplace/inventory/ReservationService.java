@@ -112,11 +112,14 @@ class ReservationService {
         return new Reserved();
     }
 
-    // Sorted here, not by the database: PostgreSQL orders UUIDs differently from UUID.compareTo, and
-    // reserve writes its rows in UUID.compareTo order. Two orders would let a reserve and a release
-    // over the same products deadlock.
+    // The reservation rows are locked first, before any stock row: a commit racing the TTL release (or any
+    // two settlements of one order) then waits here and finds nothing left to settle, instead of applying a
+    // second time. Every caller takes reservation rows before stock rows, so this adds no deadlock.
+    // The stock rows are then sorted here, not by the database: PostgreSQL orders UUIDs differently from
+    // UUID.compareTo, and reserve writes its rows in UUID.compareTo order. Two orders would let a reserve and
+    // a release over the same products deadlock.
     private List<Reservation> openReservations(UUID orderId) {
-        return reservations.findByOrderIdAndStatus(orderId, Reservation.Status.RESERVED).stream()
+        return reservations.findByOrderIdAndStatusOrderByIdAsc(orderId, Reservation.Status.RESERVED).stream()
                 .sorted(Comparator.comparing(Reservation::getProductId))
                 .toList();
     }
