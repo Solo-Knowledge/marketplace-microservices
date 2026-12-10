@@ -4,7 +4,6 @@ import static com.marketplace.web.ApiJson.orderDetailJson;
 import static com.marketplace.web.ApiJson.orderSummaryJson;
 import static com.marketplace.web.ApiJson.pageJson;
 import static com.marketplace.web.ApiJson.problemJson;
-import static com.marketplace.web.ApiJson.shopJson;
 import static com.marketplace.web.MockApiServer.API;
 import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -39,12 +38,11 @@ class OrderPageTests {
     MockRestServiceServer api;
 
     @Test
-    void ordersPage_listsOrdersWithLabels() {
+    void ordersPage_listsOrdersWithLabels_andShopNameFromTheOrder() {
+        // No /api/shops expectation: the list must not need the monolith, a lookup would fail the request.
         api.expect(requestTo(startsWith(API + "/api/orders")))
                 .andRespond(withSuccess(pageJson(orderSummaryJson(ORDER, SHOP_A, "PAID", null, "19.99")),
                         APPLICATION_JSON));
-        api.expect(requestTo(startsWith(API + "/api/shops")))
-                .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));
 
         var result = mvc.get().uri("/orders").with(buyer("b1")).exchange();
 

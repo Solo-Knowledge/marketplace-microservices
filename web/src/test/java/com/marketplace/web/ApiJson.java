@@ -32,9 +32,10 @@ public final class ApiJson {
                 .formatted(id, shopId, name, name, price);
     }
 
+    /** An order of "Shop A", as the order list returns it. */
     public static String orderSummaryJson(UUID id, UUID shopId, String status, String cancelReason, String total) {
         return """
-                {"id":"%s","checkoutId":"%s","shopId":"%s","status":"%s","cancelReason":%s,"total":%s,"createdAt":"2026-12-02T09:30:00Z"}"""
+                {"id":"%s","checkoutId":"%s","shopId":"%s","shopName":"Shop A","status":"%s","cancelReason":%s,"total":%s,"createdAt":"2026-12-02T09:30:00Z"}"""
                 .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total);
     }
 
