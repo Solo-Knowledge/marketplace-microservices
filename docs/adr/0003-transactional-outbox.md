@@ -36,11 +36,11 @@ outbox(id UUID PK, seq BIGINT GENERATED ALWAYS AS IDENTITY, aggregatetype (= top
 - `sent_at` để đánh dấu đã gửi và để dọn.
 - `tracingspancontext` để sẵn cho giai đoạn 6, hiện chưa ghi gì.
 
-**Gửi.** `OutboxPublisher.publishBatch()` chạy mỗi `OUTBOX_POLL_INTERVAL` (mặc định 200 ms). Mỗi lượt:
+**Gửi.** `OutboxPublisher.publishBatch()` chạy mỗi `marketplace.outbox.poll-interval`; không đặt thuộc tính này thì lấy biến môi trường `OUTBOX_POLL_INTERVAL` (Compose truyền cho order, inventory và payment), mặc định 200 ms. Mỗi lượt:
 
 1. Mở một transaction và gọi `pg_try_advisory_xact_lock(4815162342)`. Không lấy được khoá thì bỏ lượt.
 2. Đọc tối đa 100 dòng chưa gửi theo `seq`.
-3. Gửi hết lên Kafka với key là `aggregateid`, header `message-id` (= `id` của dòng) và `message-type` (= `type`), rồi đợi Kafka xác nhận từng message theo thứ tự (tối đa 10 s mỗi message).
+3. Gửi lần lượt lên Kafka với key là `aggregateid`, header `message-id` (= `id` của dòng) và `message-type` (= `type`). Nếu `send()` báo lỗi ngay (chờ metadata của topic quá `max.block.ms`, message quá lớn) thì dừng, không gửi các dòng sau. Rồi đợi Kafka xác nhận từng message đã gửi theo thứ tự (`marketplace.outbox.ack-timeout`, 10 s), dừng ở message lỗi đầu tiên.
 4. Đặt `sent_at` cho các dòng **liền nhau từ đầu lô** đã được xác nhận; dừng ở dòng lỗi đầu tiên. Dòng lỗi và các dòng sau nó được gửi lại ở lượt sau.
 
 Producer bật `enable.idempotence` và `acks=all`. Mỗi topic 3 partition, key luôn là `orderId`, nên mọi message của một đơn nằm trên một partition và giữ thứ tự.
@@ -71,7 +71,7 @@ Khi chạy nhiều instance một service (HPA ở giai đoạn 8), hai publishe
 
 Mỗi service có database riêng, nên khoá chỉ có nghĩa trong một service; hằng số khoá giống nhau ở mọi service không gây đụng nhau. Test `publishBatch_whileAnotherTransactionHoldsTheLock_sendsNothing` kiểm tra hành vi bỏ lượt.
 
-Cái giá: transaction giữ khoá mở trong lúc chờ Kafka xác nhận (tới 10 s mỗi message khi Kafka chết), và giữ một kết nối database trong lúc đó. Với một instance và một lô 100 dòng, chi phí này nhỏ; nó là một lý do để chuyển sang CDC ở mục dưới.
+Cái giá: transaction giữ khoá mở trong lúc chờ Kafka xác nhận, và giữ một kết nối database trong lúc đó. Khi Kafka chết, mỗi lượt giữ khoảng 10 s (đợi xác nhận message đầu tiên rồi dừng), cộng thêm tới `max.block.ms` khi `send()` phải chờ metadata của topic (metadata chưa có vì service khởi động lúc Kafka chết, hoặc topic không có traffic quá 5 phút). Mỗi service đặt `spring.kafka.producer.properties.max.block.ms: 5000` (mặc định của Kafka là 60 s), và lượt gửi dừng ngay ở `send()` lỗi đầu tiên, nên một lượt bị chặn tối đa khoảng 5 s ở bước này. Các job `@Scheduled` khác (hạn thanh toán, hết hạn giữ hàng, chạy lần thanh toán) không phải chờ publisher, vì mỗi service chạy job trên 4 luồng (`spring.task.scheduling.pool.size: 4`; mặc định của Boot là 1). Với một instance và một lô 100 dòng, chi phí này nhỏ; nó là một lý do để chuyển sang CDC ở mục dưới.
 
 ## Consequences
 
