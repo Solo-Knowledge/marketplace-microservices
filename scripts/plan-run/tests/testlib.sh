@@ -92,9 +92,12 @@ run_tests() {
     local failed=0 name tmp rc
     for name in $(declare -F | awk '{print $3}' | grep '^test_' || true); do
         tmp="$(mktemp -d)"
-        # Not inside an if: set -e must stay active in the subshell so a failed assert aborts the test
-        rc=0
-        (cd "$tmp" && set -e && "$name") || rc=$?
+        # Standalone subshell with errexit off around it: bash ignores set -e inside a subshell
+        # used as an operand of || or in an if, which would let early failed asserts slip through
+        set +e
+        (cd "$tmp" && set -e && "$name")
+        rc=$?
+        set -e
         if [[ "$rc" -eq 0 ]]; then
             echo "PASS $name"
         else
