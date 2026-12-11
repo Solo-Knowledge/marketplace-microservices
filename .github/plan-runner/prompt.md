@@ -18,4 +18,6 @@
    - `## Cần người kiểm tra`
    - `## Finding để lại`
 
-8. Câu trả lời cuối cùng là structured output gồm `status` (`done`, `continue` hoặc `blocked`), `reason`, và `pr_body` (bắt buộc khi `done`).
+8. Phiên này kết thúc ngay khi bạn trả câu trả lời cuối cùng, và mọi subagent hay lệnh còn chạy nền bị dừng theo, mất hết việc đang làm dở. Vì vậy chạy subagent ở foreground, chờ nó trả kết quả, và chỉ trả câu trả lời cuối cùng khi không còn việc nào chạy nền. Giao task cho subagent không phải là tiến độ: chỉ trả `continue` khi đã quá hạn ở mục 6.
+
+9. Câu trả lời cuối cùng là structured output gồm `status` (`done`, `continue` hoặc `blocked`), `reason`, và `pr_body` (bắt buộc khi `done`).

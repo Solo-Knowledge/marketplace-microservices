@@ -41,6 +41,15 @@ test_settings_deniesPushAndPrCommands() {
     done
 }
 
+# A headless session ends when the main agent answers, killing any background subagent.
+test_settings_keepsSubagentsInForeground() {
+    jq -e '.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS == "1"' "$TOOLS/settings.json" >/dev/null
+}
+
+test_template_forbidsAnsweringWhileWorkIsRunning() {
+    assert_contains "$(cat "$TOOLS/prompt.md")" "chạy nền"
+}
+
 test_args_withoutContext7() {
     mkdir out
     out="$(env -u CONTEXT7_API_KEY bash "$ARGS_SH" "$TOOLS" "$PWD/out")"

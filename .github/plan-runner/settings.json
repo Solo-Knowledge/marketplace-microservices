@@ -1,1 +1,14 @@
-{"permissions":{"deny":["Bash(git push)","Bash(git push *)","Bash(gh pr *)","Bash(gh api *)","Bash(gh workflow *)"]}}
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(gh pr *)",
+      "Bash(gh api *)",
+      "Bash(gh workflow *)"
+    ]
+  }
+}
