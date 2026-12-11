@@ -89,11 +89,52 @@ wait_cart_empty_of() {
     fail "product $product_id is still in the cart after ${timeout}s"
 }
 
-# Chaos mode: the gateway reaches inventory through Toxiproxy.
+# Wallet provider (outside the marketplace): reached directly with an API key, not through the gateway.
+WALLET_URL="${WALLET_URL:-http://localhost:8085}"
+WALLET_API_KEY="${WALLET_API_KEY:-wallet-dev-key}"
+
+# sub_of TOKEN: the "sub" claim of a JWT (payload is base64url, so fix the alphabet and the padding)
+sub_of() {
+    local payload
+    payload=$(cut -d. -f2 <<<"$1" | tr '_-' '/+')
+    while ((${#payload} % 4 != 0)); do
+        payload+="="
+    done
+    base64 -d <<<"$payload" 2>/dev/null | jq -r .sub
+}
+
+# wallet_balance SUB: prints the buyer's balance
+wallet_balance() {
+    curl -fsS --max-time 10 -H "X-Api-Key: $WALLET_API_KEY" "$WALLET_URL/wallets/$1" | jq -er .balance ||
+        fail "could not read the wallet of $1"
+}
+
+# top_up SUB AMOUNT: prints the new balance
+top_up() {
+    local status
+    status=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -X POST \
+        -H "X-Api-Key: $WALLET_API_KEY" -H 'Content-Type: application/json' \
+        -d "{\"amount\":$2}" "$WALLET_URL/wallets/$1/top-ups") || fail "top-up of $1: no response"
+    [[ $status == 200 ]] || fail "top-up of $1 by $2: expected 200, got $status: $(cat "$BODY")"
+    jq -r .balance "$BODY"
+}
+
+# amount_eq A B: succeeds when the two decimal amounts are equal
+amount_eq() {
+    [[ $(jq -n "$1 == $2") == true ]]
+}
+
+# debits_of SUB: how many debits the wallet provider has stored for the buyer
+debits_of() {
+    docker compose exec -T postgres psql -U wallet -d wallet -tA \
+        -c "SELECT count(*) FROM debits WHERE buyer_id = '$1'"
+}
+
+# Chaos mode: the gateway reaches inventory, and payment reaches the wallet, through Toxiproxy.
 # Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
 TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:${TOXIPROXY_API_PORT:-8474}}"
 chaos_up() {
-    GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
+    GATEWAY_INVENTORY_URL=http://toxiproxy:18082 PAYMENT_WALLET_URL=http://toxiproxy:18085 docker compose --profile chaos up -d
 }
 
 # toxic_latency PROXY MILLIS STREAM...: one latency toxic per stream (upstream, downstream)
@@ -114,4 +155,11 @@ toxic_clear() {
     for name in $(curl -fsS --max-time 5 "$TOXIPROXY_URL/proxies/$1/toxics" | jq -r '.[].name'); do
         curl -fsS --max-time 5 -o /dev/null -X DELETE "$TOXIPROXY_URL/proxies/$1/toxics/$name"
     done
+}
+
+# toxic_proxy_enabled PROXY true|false: cuts or restores the connection through the proxy
+toxic_proxy_enabled() {
+    curl -fsS --max-time 5 -o /dev/null -X POST "$TOXIPROXY_URL/proxies/$1" \
+        -H 'Content-Type: application/json' -d "{\"enabled\": $2}" ||
+        fail "could not set proxy $1 enabled=$2"
 }

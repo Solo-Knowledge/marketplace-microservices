@@ -55,4 +55,4 @@ jq --slurpfile b "$results/breakers.tmp" '. + {breakers: $b[0]}' "$result" >"$re
 mv "$result.tmp" "$result"
 rm -f "$results/breakers.tmp"
 echo "Saved $result (k6 log: $log)"
-echo "Back to normal mode: docker compose up -d --force-recreate gateway   (without GATEWAY_INVENTORY_URL)"
+echo "Back to normal mode: docker compose up -d --force-recreate gateway payment   (without GATEWAY_INVENTORY_URL and PAYMENT_WALLET_URL)"

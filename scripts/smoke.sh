@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check against a running stack, through the gateway.
-# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url]
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
@@ -10,6 +10,7 @@ INVENTORY_URL="${4:-http://localhost:8082}"
 PAYMENT_URL="${5:-http://localhost:8083}"
 MONOLITH_URL="${6:-http://localhost:8090}"
 ORDER_URL="${7:-http://localhost:8084}"
+WALLET_URL="${8:-http://localhost:8085}"
 TIMEOUT_SECONDS=90
 FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
@@ -19,10 +20,12 @@ wait_healthy "$MONOLITH_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$ORDER_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$WALLET_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$WEB_URL" "$TIMEOUT_SECONDS"
 
 seller=$(token seller1) || fail "no token for seller1"
-buyer=$(token buyer1) || fail "no token for buyer1"
+buyer=$(token buyer18) || fail "no token for buyer18"
+buyer_sub=$(sub_of "$buyer")
 
 echo "Anonymous and wrong-role requests are rejected"
 request 401 POST /api/shops "" '{"name":"No token","slug":"no-token"}'
@@ -42,8 +45,10 @@ request 201 POST /api/shops "$seller" "{\"name\":\"Pricey shop\",\"slug\":\"$run
 shop_b=$(jq -r .id "$BODY")
 request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_a\",\"name\":\"Cheap\",\"price\":19.99}"
 product_a=$(jq -r .id "$BODY")
-# Above the fake wallet limit (phase 4a), so paying for it is declined.
-request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_b\",\"name\":\"Pricey\",\"price\":20000.00}"
+# B costs 50.00 more than what the wallet holds now, so paying for it is declined until a top-up.
+b0=$(wallet_balance "$buyer_sub")
+price_b=$(jq -n "(($b0 + 50.00) * 100 | round) / 100")
+request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_b\",\"name\":\"Pricey\",\"price\":$price_b}"
 product_b=$(jq -r .id "$BODY")
 set_stock "$seller" "$product_a" 5
 set_stock "$seller" "$product_b" 5
@@ -74,11 +79,13 @@ expect ".checkoutId == \"$checkout_id\""
 wait_cart_empty_of "$product_a" "$buyer"
 wait_cart_empty_of "$product_b" "$buyer"
 
-echo "Buyer pays order A"
+echo "Buyer tops up 39.98 and pays order A"
+top_up "$buyer_sub" 39.98 >/dev/null
 request 202 POST "/api/orders/$order_a/pay" "$buyer"
 wait_status "$order_a" PAID "$buyer"
 request 200 GET "/api/inventory/$product_a"
 expect '.available == 3'
+amount_eq "$(wallet_balance "$buyer_sub")" "$b0" || fail "wallet after paying A: expected $b0, got $(wallet_balance "$buyer_sub")"
 
 echo "Paying order B is declined and the order goes back to RESERVED"
 request 202 POST "/api/orders/$order_b/pay" "$buyer"
@@ -90,12 +97,27 @@ until request 200 GET "/api/orders/$order_b" "$buyer" && jq -e '.status == "RESE
     sleep 0.5
 done
 
-echo "Buyer cancels order B and the stock comes back"
-request 200 POST "/api/orders/$order_b/cancel" "$buyer"
+echo "Buyer tops up 50.00 and pays order B"
+top_up "$buyer_sub" 50.00 >/dev/null
+request 202 POST "/api/orders/$order_b/pay" "$buyer"
+wait_status "$order_b" PAID "$buyer"
+amount_eq "$(wallet_balance "$buyer_sub")" 0 || fail "wallet after paying B: expected 0, got $(wallet_balance "$buyer_sub")"
+request 200 GET "/api/inventory/$product_b"
+expect '.available == 4'
+
+echo "Buyer cancels a new order of A and the stock comes back"
+request 200 PUT "/api/cart/items/$product_a" "$buyer" '{"quantity":1}'
+request 200 POST /api/checkout "$buyer"
+order_c=$(jq -r '.orders[0].orderId' "$BODY")
+wait_status "$order_c" RESERVED "$buyer"
+wait_cart_empty_of "$product_a" "$buyer"
+request 200 GET "/api/inventory/$product_a"
+expect '.available == 2'
+request 200 POST "/api/orders/$order_c/cancel" "$buyer"
 expect '.status == "CANCELLED" and .cancelReason == "BUYER_CANCELLED"'
 deadline=$((SECONDS + 30))
-until [[ $(call GET "/api/inventory/$product_b") == 200 ]] && jq -e '.available == 5' "$BODY" >/dev/null; do
-    ((SECONDS < deadline)) || fail "stock of product B did not return to 5: $(cat "$BODY")"
+until [[ $(call GET "/api/inventory/$product_a") == 200 ]] && jq -e '.available == 3' "$BODY" >/dev/null; do
+    ((SECONDS < deadline)) || fail "stock of product A did not return to 3: $(cat "$BODY")"
     sleep 0.5
 done
 

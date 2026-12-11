@@ -41,7 +41,7 @@ Content-Type: application/json
 
 { "shopId": "{{shopId}}", "name": "Keyboard", "price": 19.99 }
 
-### A product above the fake wallet limit (phase 4a) of 10000.00 (201)
+### An expensive product: more than a buyer's wallet holds, so paying is declined until a top-up (201)
 # @name createPricey
 POST {{baseUrl}}/api/products
 Authorization: Bearer {{seller}}

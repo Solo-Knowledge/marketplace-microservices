@@ -9,6 +9,7 @@ services:
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:-wallet}
     ports:
       - "5432:5432" # for running the apps from the IDE or ./mvnw spring-boot:run
     volumes:
@@ -175,10 +176,30 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # No depends_on for the wallet: payment must survive a wallet that is not up yet.
+      WALLET_URL: ${PAYMENT_WALLET_URL:-http://wallet-provider:8085}
+      WALLET_API_KEY: ${WALLET_API_KEY:-wallet-dev-key}
       OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
     mem_limit: 384m
     ports:
       - "8083:8083" # for debugging
+
+  # Plays the external wallet provider: outside the marketplace, API key instead of Keycloak.
+  wallet-provider:
+    build:
+      context: .
+      args:
+        MODULE: wallet-provider
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:-wallet}
+      WALLET_API_KEY: ${WALLET_API_KEY:-wallet-dev-key}
+    mem_limit: 320m
+    ports:
+      - "8085:8085"
 
   # Checkout, payment and cancellation. Gets the cart from the monolith, talks to inventory and
   # payment only through Kafka.
@@ -207,8 +228,8 @@ services:
     ports:
       - "8084:8084" # for debugging
 
-  # Chaos mode only (--profile chaos): sits between the gateway and the inventory service so
-  # scripts can add latency. Turn it on with the one command in the README.
+  # Chaos mode only (--profile chaos): sits between the gateway and the inventory service (proxy
+  # inventory) and between payment and the wallet provider (proxy wallet) so scripts can add latency. Turn it on with the one command in the README.
   toxiproxy:
     image: ghcr.io/shopify/toxiproxy:2.12.0
     profiles: ["chaos"]

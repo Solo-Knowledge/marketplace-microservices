@@ -127,6 +127,7 @@ wait_cart_empty_of "$product" "$buyer" 30
 request 200 PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}'
 docker compose stop monolith >/dev/null
 echo "Monolith stopped"
+top_up "$(sub_of "$buyer")" 10.00 >/dev/null
 request 202 POST "/api/orders/$paid_order/pay" "$buyer"
 wait_status "$paid_order" PAID "$buyer"
 echo "RESERVED order $paid_order was paid to PAID"

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # K6: every consumer sees all its messages a second time (offsets reset to the beginning) and nothing changes.
 # 1. Runs 3 orders to SELLER_CONFIRMED, 1 to CANCELLED (buyer) and 1 to CANCELLED (out of stock).
-# 2. Snapshots those orders (id, status, version), the stock, the payment attempts and the outbox rows.
+# 2. Snapshots those orders (id, status, version), the stock, the payment attempts, the outbox rows, the
+#    wallet balance of buyer1 and the wallet debits of this run (matched by merchant_txn_id): a replayed
+#    payment message must not debit the wallet again.
 # 3. Stops order, inventory, payment and monolith, resets every consumer group to the earliest offset.
 # 4. Starts them again, waits until the lag is 0 and snapshots again: the two snapshots must be identical.
 # The snapshots are limited to the orders of this run, so unrelated activity (payment deadlines of older
@@ -70,7 +72,7 @@ checkout_one() {
 
 # snapshot FILE: the state that a replay must not change, for this run's orders and products
 snapshot() {
-    local ids products attempts_ids
+    local ids products attempt_ids
     ids=$(printf "'%s'," "${ORDERS[@]}")
     ids=${ids%,}
     products="'$PRODUCT_OK','$PRODUCT_OOS'"
@@ -83,6 +85,10 @@ snapshot() {
         sql inventory "SELECT order_id, status FROM reservations WHERE order_id IN ($ids) ORDER BY order_id, product_id"
         echo "# payment_attempts (order, status)"
         sql payment "SELECT order_id, status FROM payment_attempts WHERE order_id IN ($ids) ORDER BY order_id, created_at"
+        echo "# wallet (balance of buyer1, debits of this run)"
+        echo "balance: $(wallet_balance "$(sub_of "$buyer")")"
+        attempt_ids=$(sql payment "SELECT id FROM payment_attempts WHERE order_id IN ($ids) ORDER BY id" | sed "s/.*/'&'/" | paste -sd, -)
+        echo "debits: $(sql wallet "SELECT count(*) FROM debits WHERE merchant_txn_id IN (${attempt_ids:-''})")"
         echo "# outbox rows per service"
         echo "orders: $(sql orders "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
         echo "inventory: $(sql inventory "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
@@ -109,9 +115,13 @@ offsets() {
 
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
-for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL"; do
+WALLET_URL="${WALLET_URL:-http://localhost:8085}"
+for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL"; do
     wait_healthy "$url"
 done
+
+# The three paid orders cost 10.00 each; the wallet provider is a separate system, so fund it first.
+top_up "$(sub_of "$buyer")" 30.00 >/dev/null
 
 echo "Setting up: 3 orders SELLER_CONFIRMED, 1 cancelled by the buyer, 1 out of stock"
 request 201 POST /api/shops "$seller" "{\"name\":\"Replay\",\"slug\":\"replay-$(date +%s)\"}"
