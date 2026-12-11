@@ -2,11 +2,6 @@ package com.marketplace.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.marketplace.common.messaging.MessageHeaderNames;
 import java.math.BigDecimal;
@@ -33,16 +28,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.testcontainers.kafka.KafkaContainer;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// The runner polls once an hour, so the tests decide when it runs.
+// The runner polls once an hour, so it does not run during these tests; WalletCallTests covers it.
 @SpringBootTest(properties = {
         "marketplace.payment.poll-interval=1h",
-        "marketplace.kafka.retry-interval=100ms"
+        "marketplace.kafka.retry-interval=100ms",
+        // Nothing here calls the wallet; the group only needs a URL to be built.
+        "spring.http.serviceclient.wallet.base-url=http://localhost:1"
 })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -58,16 +53,10 @@ class PaymentAttemptTests {
     JdbcTemplate jdbcTemplate;
 
     @Autowired
-    AttemptRunner runner;
-
-    @Autowired
     JsonMapper json;
 
     @Autowired
     MockMvcTester mvc;
-
-    @MockitoSpyBean
-    FakeWallet wallet;
 
     final UUID attemptId = UUID.randomUUID();
     final UUID orderId = UUID.randomUUID();
@@ -88,70 +77,6 @@ class PaymentAttemptTests {
         assertThat(row).containsEntry("status", "PENDING").containsEntry("tries", 0)
                 .containsEntry("order_id", orderId).containsEntry("buyer_id", "buyer-1");
         assertThat((BigDecimal) row.get("amount")).isEqualByComparingTo("25.00");
-        verifyNoInteractions(wallet);
-    }
-
-    @Test
-    void dueAttempt_succeeds_andPublishesPaymentSucceeded() {
-        send(UUID.randomUUID(), "ChargePayment", charge(attemptId, orderId, "buyer-1", "25.00"));
-        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows(attemptId) == 1);
-
-        assertThat(runner.runDue()).isEqualTo(1);
-
-        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
-        var events = eventsFor(orderId, 1);
-        assertThat(events).hasSize(1);
-        assertThat(events.get(0).type()).isEqualTo("PaymentSucceeded");
-        assertThat(events.get(0).body().get("attemptId").asString()).isEqualTo(attemptId.toString());
-        assertThat(events.get(0).body().get("orderId").asString()).isEqualTo(orderId.toString());
-    }
-
-    @Test
-    void dueAttempt_over10000_failsWithInsufficientFunds_andPublishesPaymentFailed() {
-        send(UUID.randomUUID(), "ChargePayment", charge(attemptId, orderId, "buyer-1", "10000.01"));
-        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows(attemptId) == 1);
-
-        assertThat(runner.runDue()).isEqualTo(1);
-
-        var row = jdbcTemplate.queryForMap("SELECT status, failure_reason FROM payment_attempts WHERE id = ?",
-                attemptId);
-        assertThat(row).containsEntry("status", "FAILED").containsEntry("failure_reason", "INSUFFICIENT_FUNDS");
-        var events = eventsFor(orderId, 1);
-        assertThat(events).hasSize(1);
-        assertThat(events.get(0).type()).isEqualTo("PaymentFailed");
-        assertThat(events.get(0).body().get("attemptId").asString()).isEqualTo(attemptId.toString());
-        assertThat(events.get(0).body().get("reason").asString()).isEqualTo("INSUFFICIENT_FUNDS");
-    }
-
-    @Test
-    void exactly10000_succeeds() {
-        send(UUID.randomUUID(), "ChargePayment", charge(attemptId, orderId, "buyer-1", "10000.00"));
-        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows(attemptId) == 1);
-
-        runner.runDue();
-
-        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
-    }
-
-    @Test
-    void sameAttemptIdUnderNewMessageId_afterItWasCharged_chargesOnce() {
-        var first = UUID.randomUUID();
-        var second = UUID.randomUUID();
-        var payload = charge(attemptId, orderId, "buyer-1", "25.00");
-        send(first, "ChargePayment", payload);
-        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows(attemptId) == 1);
-        runner.runDue();
-        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
-
-        // The saga repeats the command under a new message id after the attempt was settled.
-        send(second, "ChargePayment", payload);
-        await().atMost(30, TimeUnit.SECONDS).until(() -> processedRows(second) == 1);
-        runner.runDue();
-
-        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
-        assertThat(attemptRows(attemptId)).isEqualTo(1);
-        verify(wallet, times(1)).debit(any(), any(), any());
-        assertThat(eventsFor(orderId, 1)).hasSize(1);
     }
 
     @Test
@@ -170,41 +95,6 @@ class PaymentAttemptTests {
     }
 
     @Test
-    void attemptWhoseLeaseExpired_isCalledAgainWithTheSameAttemptId() {
-        // A runner took the attempt (tries = 1) and died; its lease is over.
-        jdbcTemplate.update("""
-                INSERT INTO payment_attempts (id, order_id, buyer_id, amount, status, tries, next_try_at,
-                                              created_at, updated_at)
-                VALUES (?, ?, 'buyer-1', 25.00, 'PENDING', 1, now() - interval '1 minute', now(), now())
-                """, attemptId, orderId);
-
-        assertThat(runner.runDue()).isEqualTo(1);
-
-        verify(wallet).debit("buyer-1", attemptId, new BigDecimal("25.00"));
-        assertThat(status(attemptId)).isEqualTo("SUCCEEDED");
-        assertThat(jdbcTemplate.queryForObject("SELECT tries FROM payment_attempts WHERE id = ?", Integer.class,
-                attemptId)).isEqualTo(2);
-    }
-
-    @Test
-    void attemptWhoseWalletCallFailed_staysHiddenUntilTheLeaseEnds() {
-        jdbcTemplate.update("""
-                INSERT INTO payment_attempts (id, order_id, buyer_id, amount, status, tries, next_try_at,
-                                              created_at, updated_at)
-                VALUES (?, ?, 'buyer-1', 25.00, 'PENDING', 0, now(), now(), now())
-                """, attemptId, orderId);
-        doThrow(new IllegalStateException("wallet down")).when(wallet).debit(any(), any(), any());
-
-        assertThat(runner.runDue()).isEqualTo(1);
-        assertThat(runner.runDue()).isZero();
-
-        assertThat(status(attemptId)).isEqualTo("PENDING");
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT next_try_at > now() + interval '30 seconds' FROM payment_attempts WHERE id = ?",
-                Boolean.class, attemptId)).isTrue();
-    }
-
-    @Test
     void malformedCommand_goesToDlt() {
         send(UUID.randomUUID(), "ChargePayment", charge(attemptId, orderId, "buyer-1", "0"));
 
@@ -220,9 +110,6 @@ class PaymentAttemptTests {
     }
 
     // --- helpers
-
-    record Event(String type, JsonNode body) {
-    }
 
     private static String charge(UUID attempt, UUID order, String buyer, String amount) {
         return "{\"attemptId\":\"" + attempt + "\",\"orderId\":\"" + order + "\",\"buyerId\":\"" + buyer
@@ -245,20 +132,6 @@ class PaymentAttemptTests {
     private Integer processedRows(UUID messageId) {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM processed_messages WHERE message_id = ?",
                 Integer.class, messageId);
-    }
-
-    private String status(UUID id) {
-        return jdbcTemplate.queryForObject("SELECT status FROM payment_attempts WHERE id = ?", String.class, id);
-    }
-
-    /** Waits for {@code expected} events for the order, then lingers to catch extra ones. */
-    private List<Event> eventsFor(UUID order, int expected) {
-        return readTopic("payment-events", order.toString(), Duration.ofSeconds(30), expected).stream()
-                .map(record -> new Event(
-                        new String(record.headers().lastHeader(MessageHeaderNames.MESSAGE_TYPE).value(),
-                                StandardCharsets.UTF_8),
-                        json.readTree(record.value())))
-                .toList();
     }
 
     private List<ConsumerRecord<String, String>> deadLettered(UUID order) {
