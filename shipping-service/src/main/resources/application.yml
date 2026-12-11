@@ -1,0 +1,39 @@
+server:
+  port: 8086
+spring:
+  application:
+    name: shipping-service
+  task:
+    scheduling:
+      pool:
+        # Boot's default is one thread shared by every @Scheduled job: the outbox publisher, blocked while
+        # Kafka is down, would hold back the shipment job.
+        size: 4
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: shipping-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # How long send() may block waiting for topic metadata while Kafka is unreachable (default 60s).
+        max.block.ms: 5000
+  datasource:
+    url: jdbc:postgresql://localhost:5432/shipping
+    username: shipping
+    password: ${SHIPPING_DB_PASSWORD:shipping}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+marketplace:
+  shipping:
+    # Simulated carrier: a confirmed order is dispatched after dispatch-delay, delivered delivery-delay later.
+    dispatch-delay: ${SHIPPING_DISPATCH_DELAY:30s}
+    delivery-delay: ${SHIPPING_DELIVERY_DELAY:60s}
+    poll-interval: 1s

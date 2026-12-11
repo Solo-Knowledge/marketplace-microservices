@@ -81,6 +81,7 @@
         <module>common</module>
         <module>monolith</module>
         <module>payment-service</module>
+        <module>shipping-service</module>
         <module>wallet-provider</module>
         <module>inventory-service</module>
         <module>order-service</module>
