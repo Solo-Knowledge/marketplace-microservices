@@ -15,6 +15,7 @@ public final class Topics {
     public static final String PAYMENT_COMMANDS = "payment-commands";
     public static final String PAYMENT_EVENTS = "payment-events";
     public static final String ORDER_EVENTS = "order-events";
+    public static final String SHIPPING_EVENTS = "shipping-events";
 
     private static final int PARTITIONS = 3;
     private static final short REPLICAS = 1;
