@@ -47,14 +47,20 @@ public final class ApiJson {
     /** Same, with the payment deadline (an ISO-8601 instant) and the last payment failure code. */
     public static String orderDetailJson(UUID id, UUID shopId, String status, String cancelReason, String total,
             String paymentDeadline, String paymentFailure) {
+        return orderDetailJson(id, shopId, status, cancelReason, total, paymentDeadline, paymentFailure, null);
+    }
+
+    /** Same, with the tracking code the API sends once the order has shipped (null before that). */
+    public static String orderDetailJson(UUID id, UUID shopId, String status, String cancelReason, String total,
+            String paymentDeadline, String paymentFailure, String trackingCode) {
         var half = new java.math.BigDecimal(total).divide(java.math.BigDecimal.TWO);
         return """
                 {"id":"%s","checkoutId":"%s","shopId":"%s","shopName":"Shop A","status":"%s","cancelReason":%s,"total":%s,
-                 "paymentDeadline":%s,"paymentFailure":%s,
+                 "paymentDeadline":%s,"paymentFailure":%s,"trackingCode":%s,
                  "createdAt":"2026-12-02T09:30:00Z","updatedAt":"2026-12-02T09:30:01Z",
                  "lines":[{"productId":"%s","productName":"Ấm trà","unitPrice":%s,"quantity":2,"lineTotal":%s}]}"""
                 .formatted(id, UUID.randomUUID(), shopId, status, quoted(cancelReason), total,
-                        quoted(paymentDeadline), quoted(paymentFailure), UUID.randomUUID(), half, total);
+                        quoted(paymentDeadline), quoted(paymentFailure), quoted(trackingCode), UUID.randomUUID(), half, total);
     }
 
     private static String quoted(String value) {

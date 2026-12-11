@@ -62,6 +62,7 @@
                     <strong th:text="${@labels.status(order.status)}">Trạng thái</strong>
                     <span th:if="${order.status == 'PAYING'}">Đang thanh toán…</span>
                     <span th:if="${order.cancelReason}" th:text="|· ${@labels.cancelReason(order.cancelReason)}|">· Lý do</span>
+                    <span th:if="${order.trackingCode}" th:text="|· Mã vận đơn: ${order.trackingCode}|">· Mã vận đơn</span>
                 </th:block>
             </th:block>
         </dd>
