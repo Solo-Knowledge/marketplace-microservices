@@ -1,0 +1,61 @@
+server:
+  port: 8087
+spring:
+  application:
+    name: notification-service
+  task:
+    scheduling:
+      pool:
+        size: 2
+  http:
+    clients:
+      imperative:
+        # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
+        factory: jdk
+    serviceclient:
+      keycloak:
+        base-url: ${KEYCLOAK_URL:http://localhost:8180}
+        connect-timeout: 1s
+        read-timeout: 2s
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Dead-lettering is the only thing this service produces.
+        max.block.ms: 5000
+  datasource:
+    url: jdbc:postgresql://localhost:5432/notification
+    username: notification
+    password: ${NOTIFICATION_DB_PASSWORD:notification}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      # The service's own identity, used when it looks users up in Keycloak.
+      client:
+        registration:
+          marketplace-notification:
+            provider: keycloak
+            client-id: marketplace-notification
+            # Local development only; set NOTIFICATION_CLIENT_SECRET anywhere else.
+            client-secret: ${NOTIFICATION_CLIENT_SECRET:notification-dev-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
+marketplace:
+  notification:
+    from: "Marketplace <no-reply@marketplace.test>"
