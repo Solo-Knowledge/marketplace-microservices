@@ -1,0 +1,15 @@
+server:
+  port: 8085
+spring:
+  application:
+    name: wallet-provider
+  datasource:
+    url: jdbc:postgresql://localhost:5432/wallet
+    username: wallet
+    password: ${WALLET_DB_PASSWORD:wallet}
+  mvc:
+    problemdetails:
+      enabled: true
+wallet:
+  # local development only
+  api-key: ${WALLET_API_KEY:wallet-dev-key}
