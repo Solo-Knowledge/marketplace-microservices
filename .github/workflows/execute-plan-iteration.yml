@@ -81,6 +81,9 @@ jobs:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
           plugins: superpowers@claude-plugins-official
+          # Stream every Claude message into the step log so a long run can be followed live.
+          # The repository is private; registered secrets are still masked by the runner.
+          show_full_output: true
 
       - name: Finish iteration
         id: post
