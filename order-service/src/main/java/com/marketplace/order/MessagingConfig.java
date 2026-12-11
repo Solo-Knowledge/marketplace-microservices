@@ -19,6 +19,6 @@ class MessagingConfig {
 
     @Bean
     KafkaAdmin.NewTopics consumedTopics() {
-        return Topics.consumed(Topics.INVENTORY_EVENTS, Topics.PAYMENT_EVENTS);
+        return Topics.consumed(Topics.INVENTORY_EVENTS, Topics.PAYMENT_EVENTS, Topics.SHIPPING_EVENTS);
     }
 }

@@ -55,6 +55,8 @@ class Order {
 
     private @Nullable String paymentFailure;
 
+    private @Nullable String trackingCode;
+
     @Version
     private long version;
 
@@ -86,6 +88,20 @@ class Order {
 
     void confirmBySeller() {
         move(OrderStatus.SELLER_CONFIRMED, OrderStatus.PAID);
+    }
+
+    /** The carrier has picked the parcel up. */
+    void shipped(String trackingCode) {
+        move(OrderStatus.SHIPPING, OrderStatus.SELLER_CONFIRMED);
+        this.trackingCode = trackingCode;
+    }
+
+    /** The parcel arrived; it may arrive before the dispatch was seen, so the code is kept if there is none yet. */
+    void delivered(String trackingCode) {
+        move(OrderStatus.DELIVERED, OrderStatus.SELLER_CONFIRMED, OrderStatus.SHIPPING);
+        if (this.trackingCode == null) {
+            this.trackingCode = trackingCode;
+        }
     }
 
     void markReserved(Instant paymentDeadline) {
@@ -187,6 +203,10 @@ class Order {
 
     @Nullable String getPaymentFailure() {
         return paymentFailure;
+    }
+
+    @Nullable String getTrackingCode() {
+        return trackingCode;
     }
 
     long getVersion() {

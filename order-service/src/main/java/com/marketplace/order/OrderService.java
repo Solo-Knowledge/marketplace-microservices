@@ -147,6 +147,33 @@ class OrderService {
         });
     }
 
+    /** The carrier picked the parcel up: only an order waiting for it moves to SHIPPING; anything else is skipped. */
+    @Transactional
+    void shipmentDispatched(UUID orderId, String trackingCode) {
+        Order order = orders.findById(orderId).orElse(null);
+        if (order == null || order.getStatus() != OrderStatus.SELLER_CONFIRMED) {
+            log.warn("ShipmentDispatched for order {} which is {}, ignoring", orderId,
+                    order == null ? "unknown" : order.getStatus());
+            return;
+        }
+        order.shipped(trackingCode);
+        events.publish(order, "OrderShipped");
+    }
+
+    /** The parcel arrived, even if its dispatch was never seen; an order in any other state is skipped. */
+    @Transactional
+    void shipmentDelivered(UUID orderId, String trackingCode) {
+        Order order = orders.findById(orderId).orElse(null);
+        if (order == null
+                || (order.getStatus() != OrderStatus.SELLER_CONFIRMED && order.getStatus() != OrderStatus.SHIPPING)) {
+            log.warn("ShipmentDelivered for order {} which is {}, ignoring", orderId,
+                    order == null ? "unknown" : order.getStatus());
+            return;
+        }
+        order.delivered(trackingCode);
+        events.publish(order, "OrderDelivered");
+    }
+
     // Someone else's order is reported as missing, so ids cannot be probed.
     private Order ownOrder(UUID orderId, String buyerId) {
         return orders.findById(orderId)

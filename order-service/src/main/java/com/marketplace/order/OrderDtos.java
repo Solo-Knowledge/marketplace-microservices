@@ -25,23 +25,25 @@ final class OrderDtos {
 
     record OrderSummary(UUID id, UUID checkoutId, UUID shopId, String shopName,
             OrderStatus status, @Nullable CancelReason cancelReason, BigDecimal total,
-            @Nullable Instant paymentDeadline, @Nullable String paymentFailure, Instant createdAt) {
+            @Nullable Instant paymentDeadline, @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt) {
 
         static OrderSummary from(Order order) {
             return new OrderSummary(order.getId(), order.getCheckoutId(), order.getShopId(),
                     order.getShopName(), order.getStatus(), order.getCancelReason(), order.getTotal(),
-                    order.getPaymentDeadline(), order.getPaymentFailure(), order.getCreatedAt());
+                    order.getPaymentDeadline(), order.getPaymentFailure(), order.getTrackingCode(), order.getCreatedAt());
         }
     }
 
     record OrderResponse(UUID id, UUID checkoutId, UUID shopId, String shopName, OrderStatus status,
             @Nullable CancelReason cancelReason, BigDecimal total, @Nullable Instant paymentDeadline,
-            @Nullable String paymentFailure, Instant createdAt, Instant updatedAt, List<LineResponse> lines) {
+            @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt, Instant updatedAt,
+            List<LineResponse> lines) {
 
         static OrderResponse from(Order order) {
             return new OrderResponse(order.getId(), order.getCheckoutId(), order.getShopId(),
                     order.getShopName(), order.getStatus(), order.getCancelReason(), order.getTotal(),
-                    order.getPaymentDeadline(), order.getPaymentFailure(), order.getCreatedAt(), order.getUpdatedAt(),
+                    order.getPaymentDeadline(), order.getPaymentFailure(), order.getTrackingCode(), order.getCreatedAt(),
+                    order.getUpdatedAt(),
                     order.getLines().stream().map(LineResponse::from).toList());
         }
     }
