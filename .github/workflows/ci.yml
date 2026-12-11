@@ -3,7 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: &non-code
+      - 'docs/**'
+      - '*.md'
+      - 'http/**'
+      - '.claude/**'
   pull_request:
+    paths-ignore: *non-code
   workflow_dispatch:
 
 permissions:
