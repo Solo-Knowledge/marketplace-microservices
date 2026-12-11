@@ -50,12 +50,16 @@ public final class ApiDtos {
     public record CheckoutOrder(UUID orderId, UUID shopId, String status, @Nullable String cancelReason,
             BigDecimal total) {
 
-        /** The checkout answer carries no payment details; these keep the shared status badge uniform. */
+        /** The checkout answer carries no payment or shipping details; these keep the shared status badge uniform. */
         public @Nullable String paymentDeadline() {
             return null;
         }
 
         public @Nullable String paymentFailure() {
+            return null;
+        }
+
+        public @Nullable String trackingCode() {
             return null;
         }
 
@@ -83,7 +87,8 @@ public final class ApiDtos {
      */
     public record OrderDetail(UUID id, UUID checkoutId, UUID shopId, @Nullable String shopName, String status,
             @Nullable String cancelReason, BigDecimal total, @Nullable String paymentDeadline,
-            @Nullable String paymentFailure, Instant createdAt, Instant updatedAt, List<OrderLine> lines) {
+            @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt, Instant updatedAt,
+            List<OrderLine> lines) {
     }
 
     public record CreateShop(String name, String slug) {

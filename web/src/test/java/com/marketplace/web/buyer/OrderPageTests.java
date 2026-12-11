@@ -91,12 +91,46 @@ class OrderPageTests {
     @Test
     void orderPage_withUnknownStatus_showsRawValue() {
         api.expect(requestTo(API + "/api/orders/" + ORDER))
-                .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, "SHIPPING", null, "19.99"), APPLICATION_JSON));
+                .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, "SOMETHING_NEW", null, "19.99"), APPLICATION_JSON));
 
         var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("SHIPPING", "Ấm trà", "Shop A");
+        assertThat(result).bodyText().contains("SOMETHING_NEW", "Ấm trà", "Shop A");
+    }
+
+    private void expectShipped(String status, String trackingCode) {
+        api.expect(requestTo(API + "/api/orders/" + ORDER))
+                .andRespond(withSuccess(orderDetailJson(ORDER, SHOP_A, status, null, "19.99", null, null,
+                        trackingCode), APPLICATION_JSON));
+    }
+
+    @Test
+    void shippingOrder_showsTrackingCode() {
+        expectShipped("SHIPPING", "MP3F9A0C21BE");
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Đang giao", "Mã vận đơn: MP3F9A0C21BE");
+    }
+
+    @Test
+    void deliveredOrder_showsTrackingCode() {
+        expectShipped("DELIVERED", "MP3F9A0C21BE");
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("Đã giao", "Mã vận đơn: MP3F9A0C21BE");
+    }
+
+    @Test
+    void paidOrder_showsNoTrackingLine() {
+        expectShipped("PAID", null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("Đã thanh toán").doesNotContain("Mã vận đơn");
     }
 
     private static final String DEADLINE = "2026-12-09T08:15:00Z";

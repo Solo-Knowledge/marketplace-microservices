@@ -23,6 +23,8 @@ public class OrderLabels {
             "PAYING", "Đang thanh toán",
             "PAID", "Đã thanh toán",
             "SELLER_CONFIRMED", "Đã chuẩn bị hàng",
+            "SHIPPING", "Đang giao",
+            "DELIVERED", "Đã giao",
             "CANCELLED", "Đã huỷ");
 
     private static final Map<String, String> CANCEL_REASONS = Map.of(
@@ -53,6 +55,9 @@ public class OrderLabels {
 
     /** Statuses that will still change on their own; pages poll while an order is in one. */
     public boolean inProgress(String status) {
-        return "PENDING".equals(status) || "RESERVED".equals(status) || "PAYING".equals(status);
+        return switch (status) {
+            case "PENDING", "RESERVED", "PAYING", "SELLER_CONFIRMED", "SHIPPING" -> true;
+            default -> false;
+        };
     }
 }

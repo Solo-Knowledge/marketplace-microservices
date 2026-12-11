@@ -153,6 +153,17 @@ class SellerOrderPageTests {
         api.verify();
     }
 
+    @Test
+    void filterOffersShippingAndDelivered() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/seller/shops/{id}/orders", SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(result).bodyText().contains("value=\"SHIPPING\"", "value=\"DELIVERED\"", "Đang giao", "Đã giao");
+    }
+
     private void expectMyShops() {
         api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
                 .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));

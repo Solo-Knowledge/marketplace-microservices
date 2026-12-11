@@ -16,6 +16,8 @@ class OrderLabelsTests {
         assertThat(labels.status("PAID")).isEqualTo("Đã thanh toán");
         assertThat(labels.status("SELLER_CONFIRMED")).isEqualTo("Đã chuẩn bị hàng");
         assertThat(labels.status("CANCELLED")).isEqualTo("Đã huỷ");
+        assertThat(labels.status("SHIPPING")).isEqualTo("Đang giao");
+        assertThat(labels.status("DELIVERED")).isEqualTo("Đã giao");
     }
 
     @Test
@@ -40,12 +42,14 @@ class OrderLabelsTests {
     }
 
     @Test
-    void inProgress_isPendingReservedAndPayingOnly() {
+    void inProgress_isTheStatusesThatStillMoveOnTheirOwn() {
         assertThat(labels.inProgress("PENDING")).isTrue();
         assertThat(labels.inProgress("RESERVED")).isTrue();
         assertThat(labels.inProgress("PAYING")).isTrue();
+        assertThat(labels.inProgress("SELLER_CONFIRMED")).isTrue();
+        assertThat(labels.inProgress("SHIPPING")).isTrue();
         assertThat(labels.inProgress("PAID")).isFalse();
-        assertThat(labels.inProgress("SELLER_CONFIRMED")).isFalse();
+        assertThat(labels.inProgress("DELIVERED")).isFalse();
         assertThat(labels.inProgress("CANCELLED")).isFalse();
     }
 
