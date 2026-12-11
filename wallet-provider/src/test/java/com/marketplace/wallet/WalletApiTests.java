@@ -242,6 +242,22 @@ class WalletApiTests {
         assertThat(mvc.get().uri("/actuator/health").exchange().getResponse().getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void pathVariants_withoutKey_areRejected_withKeyStillWork() throws Exception {
+        String b = buyer();
+        String[] paths = {"/wallets;x/" + b + "/top-ups", "/%77allets/" + b + "/top-ups",
+                "//wallets/" + b + "/top-ups", "/wallets/;x/" + b + "/top-ups"};
+        for (String path : paths) {
+            MockHttpServletResponse r = mvc.post().uri(java.net.URI.create(path))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":10}").exchange().getResponse();
+            assertThat(r.getStatus()).as(path).isEqualTo(401);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM wallets WHERE buyer_id = ?", Integer.class, b))
+                .isZero();
+        assertThat(mvc.get().uri("/actuator/health").exchange().getResponse().getStatus()).isEqualTo(200);
+        assertThat(topUp(b, "10").getStatus()).isEqualTo(200);
+    }
+
     private interface Call {
         MockHttpServletResponse run(int i);
     }
