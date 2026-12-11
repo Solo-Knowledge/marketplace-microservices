@@ -19,7 +19,7 @@ FAIL_PREFIX="K4 FAILED"
 source scripts/lib.sh
 
 restore() {
-    toxic_proxy_enabled wallet true || true
+    (toxic_proxy_enabled wallet true) || true
     docker compose up -d order payment
 }
 trap 'restore; rm -f "$BODY"' EXIT
