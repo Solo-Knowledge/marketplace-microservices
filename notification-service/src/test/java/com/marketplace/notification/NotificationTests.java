@@ -163,8 +163,8 @@ class NotificationTests {
     @Test
     void emailLookups_areCached() {
         var marker = UUID.randomUUID();
-        send(UUID.randomUUID(), "OrderShipped", order(orderId, "Shop", "b-cached"));
         keycloak.user("b-cached", "cached@example.test");
+        send(UUID.randomUUID(), "OrderShipped", order(orderId, "Shop", "b-cached"));
         send(UUID.randomUUID(), "OrderDelivered", order(marker, "Shop", "b-cached"));
 
         await().atMost(60, TimeUnit.SECONDS).until(() -> mailpit.count(orderId) == 1 && mailpit.count(marker) == 1);
