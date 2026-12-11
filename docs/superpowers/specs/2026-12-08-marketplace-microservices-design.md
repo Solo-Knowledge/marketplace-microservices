@@ -24,10 +24,10 @@ Một sàn thương mại điện tử **nhiều người bán**:
 
 | # | Kịch bản | Kỳ vọng |
 |---|----------|---------|
-| K1 | **Đạt** | Thanh toán thất bại (ví từ chối vì thiếu tiền) thì đơn quay về `RESERVED`, người mua nạp tiền rồi thử lại thành công; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (`k1-payment-retry.sh`; test `PaymentSagaTests`, `PaymentDeadlineTests`) | | 4 |
+| K1 | Thanh toán thất bại sau khi đã giữ hàng | Người mua được thử lại đến hạn chót; quá hạn mà chưa thanh toán được thì hàng được trả lại kho, đơn chuyển trạng thái huỷ |
 | K2 | Flash sale: 1.000 người cùng mua 10 sản phẩm | Bán đúng 10, không bán vượt, không bán thiếu |
-| K3 | Một phần | Bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); mỗi lần thử trừ tiền nhiều nhất một lần ở ví (`sameTxnConcurrently_debitsOnce`, test M1) | Idempotency key cho checkout: checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 5 |
-| K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
+| K3 | Người dùng bấm "Thanh toán" hai lần / client retry | Chỉ trừ tiền một lần |
+| K4 | Payment service hoặc nhà cung cấp ví chết | Order service vẫn nhận đơn; đơn đang thanh toán được xử lý tiếp khi chúng sống lại; không có đơn nào bị trừ tiền mà không có hàng |
 | K5 | Một service chậm bất thường | Không gây lỗi dây chuyền toàn hệ thống |
 | K6 | Message bị gửi trùng hoặc đến sai thứ tự | Kết quả cuối vẫn đúng |
 
