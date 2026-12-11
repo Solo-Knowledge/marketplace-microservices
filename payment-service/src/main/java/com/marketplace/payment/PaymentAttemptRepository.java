@@ -3,6 +3,7 @@ package com.marketplace.payment;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -21,4 +22,20 @@ interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, UUID> {
             RETURNING *
             """, nativeQuery = true)
     List<PaymentAttempt> claimDue(@Param("leaseSeconds") double leaseSeconds);
+
+    /** Records the wallet's answer, unless one already was: 1 when this call recorded it, 0 otherwise. */
+    @Modifying
+    @Query(value = """
+            UPDATE payment_attempts SET status = :status, failure_reason = :failureReason, updated_at = now()
+            WHERE id = :id AND status = 'PENDING'
+            """, nativeQuery = true)
+    int settle(@Param("id") UUID id, @Param("status") String status, @Param("failureReason") String failureReason);
+
+    /** Makes a pending attempt due again after {@code seconds}. */
+    @Modifying
+    @Query(value = """
+            UPDATE payment_attempts SET next_try_at = now() + make_interval(secs => :seconds)
+            WHERE id = :id AND status = 'PENDING'
+            """, nativeQuery = true)
+    int retryAfter(@Param("id") UUID id, @Param("seconds") double seconds);
 }

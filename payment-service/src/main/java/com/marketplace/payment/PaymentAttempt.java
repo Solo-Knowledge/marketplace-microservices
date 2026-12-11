@@ -14,6 +14,7 @@ class PaymentAttempt {
     static final String PENDING = "PENDING";
     static final String SUCCEEDED = "SUCCEEDED";
     static final String FAILED = "FAILED";
+    static final String NEEDS_REVIEW = "NEEDS_REVIEW";
 
     @Id
     private UUID id;
@@ -70,18 +71,7 @@ class PaymentAttempt {
         return status;
     }
 
-    boolean isPending() {
-        return PENDING.equals(status);
-    }
-
-    void succeed(Instant now) {
-        status = SUCCEEDED;
-        updatedAt = now;
-    }
-
-    void fail(String reason, Instant now) {
-        status = FAILED;
-        failureReason = reason;
-        updatedAt = now;
+    int getTries() {
+        return tries;
     }
 }

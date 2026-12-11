@@ -8,4 +8,8 @@ sealed interface WalletAnswer {
 
     record InsufficientFunds() implements WalletAnswer {
     }
+
+    /** An answer that is neither: whether the buyer was debited is unknown, so a person has to look. */
+    record Rejected(String detail) implements WalletAnswer {
+    }
 }

@@ -9,6 +9,19 @@ spring:
         # Boot's default is one thread shared by every @Scheduled job: the outbox publisher, blocked while
         # Kafka is down, would hold back the deadline, expiry and payment jobs.
         size: 4
+  http:
+    clients:
+      imperative:
+        # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
+        factory: jdk
+    serviceclient:
+      wallet:
+        base-url: ${WALLET_URL:http://localhost:8085}
+        connect-timeout: 1s
+        read-timeout: 2s
+        default-header:
+          # Local development only.
+          X-Api-Key: ${WALLET_API_KEY:wallet-dev-key}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
     consumer:
@@ -37,3 +50,5 @@ marketplace:
     # How often the runner looks for attempts to charge, and how long a claimed attempt stays hidden.
     poll-interval: 500ms
     claim-lease: 60s
+    # A wallet call that got no answer is retried after 1s, 2s, 4s ... up to this.
+    max-backoff: 30s
