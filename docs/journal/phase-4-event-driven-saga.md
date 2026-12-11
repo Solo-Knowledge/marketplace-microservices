@@ -171,6 +171,8 @@ Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặ
 - **K5 không lấy mẫu breaker của Inventory**: inventory-service không có circuit breaker nào (lời gọi sang Catalog khi đặt tồn kho lần đầu không có breaker), nên chỉ lấy mẫu gateway và Order.
 - **`/actuator/circuitbreakers` của order-service mở không cần token**, như monolith ở giai đoạn 3. Chỉ hợp với demo cục bộ.
 - **Kafka dùng PLAINTEXT**, không TLS, SASL hay ACL; cổng 9094 mở ra máy host để chạy app từ IDE. Secret trong repo (Keycloak, mật khẩu database mặc định) chỉ dùng cục bộ.
+- **`PaymentAttempt.record()` đọc rồi mới ghi**: hai runner cùng giữ một lần thử (runner đầu bị treo quá lease 60 giây) có thể cùng phát `PaymentSucceeded`. Ở 4a ví giả trả lời ngay nên gần như không xảy ra, và order-service bỏ bản trùng vì đơn không còn `PAYING`. **Phải sửa ở 4b** (ví thật chậm): đổi sang `UPDATE … WHERE status = 'PENDING'` có điều kiện.
+- **Outbox tối đa khoảng 500 dòng/giây mỗi service** (100 dòng mỗi 200 ms, không lặp lại khi batch đầy); baseline đã ghi khoảng 260 dòng/giây. Có thể là nguyên nhân p99 `PENDING` → `RESERVED` 1.930 ms bên dưới, chưa kiểm chứng.
 - **Chưa giải thích được**: 1 lỗi checkout trong K5 (1/618) và độ chênh p99 của `PENDING` → `RESERVED` giữa hai lần chạy (526 ms và 1.930 ms).
 - **Giao diện web của 4a chưa được kiểm tra bằng tay trên trình duyệt** (đếm ngược, nút "Thanh toán"/"Huỷ đơn" khi trang tự hỏi lại); test của `web` chạy ở mức HTML.
 
