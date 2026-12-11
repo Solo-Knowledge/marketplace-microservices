@@ -18,3 +18,4 @@ Ruling: Task 6 Step 7 (push/PR) skipped per run instructions — workflow does i
 Ruling: Task 6 Step 5 CI-green part can't be verified locally — noted in Cần người kiểm tra.
 
 ## Progress
+- 2026-12-11T16:47:59Z: vòng 1 kết thúc (claude: cancelled); thay đổi chưa commit đã bị bỏ
