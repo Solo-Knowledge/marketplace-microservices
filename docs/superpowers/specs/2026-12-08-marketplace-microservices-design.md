@@ -333,7 +333,7 @@ Cập nhật ngày 2026-12-11. **Đã xong 3/8 giai đoạn**; giai đoạn 4: 4
 | Tiêu chí (spec giai đoạn 4, mục 8) | Kết quả |
 |---|---|
 | `smoke.sh` dùng ví thật: ít tiền thì thất bại, nạp thêm rồi thử lại thì thành công | Đạt: `smoke.sh` trả tiền bằng ví thật và nạp tiền sau khi bị từ chối; chạy trên stack thật, in `SMOKE OK` |
-| Test M1; `demo-payment-timeout.sh` đổi kết luận | Đạt: ví trả lời chậm, đơn vẫn `PAID`, ví bị trừ một lần: `wallet debited once, payment still waiting: tries=2` (M1 test: `sameTxnConcurrently_debitsOnce`, `settle_twice_publishesOnce`) |
+| Test M1; `demo-payment-timeout.sh` đổi kết luận | Đạt: ví trả lời chậm, đơn vẫn `PAID`, ví bị trừ một lần: `wallet debited once, payment still waiting: tries=2` (M1 test: `WalletCallTests.walletAnswersAfterTimeout_sameMerchantTxnIdResent_chargedOnce`; hỗ trợ: `sameTxnConcurrently_debitsOnce`, `settle_twice_publishesOnce`) |
 | `k1-payment-retry.sh` và `k4-payment-outage.sh` chạy được | Đạt: K1 `declined: balance 0.00, order 10.00`, quá hạn `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5; K4 (a) `PAID` 17 s sau khi payment bật lại, (b) 3 lần thử, `PAID` 3 s sau khi ví về |
 | K3 ghi "một phần" | Đạt: xem bảng K1–K6 |
 

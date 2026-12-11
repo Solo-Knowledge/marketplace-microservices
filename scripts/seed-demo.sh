@@ -50,7 +50,7 @@ fund_buyer() {
     bearer=$(token "$1") || fail "no token for $1"
     sub=$(sub_of "$bearer")
     balance=$(wallet_balance "$sub")
-    missing=$(jq -n "1000.00 - $balance")
+    missing=$(jq -n "(((1000.00 - $balance) * 100) | round) / 100")
     if [[ $(jq -n "$missing > 0") == true ]]; then
         balance=$(top_up "$sub" "$missing")
     fi
