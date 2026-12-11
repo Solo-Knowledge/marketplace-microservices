@@ -108,6 +108,32 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "marketplace-notification",
+      "description": "local development only",
+      "name": "Notification service reading user emails (secret: local development only)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "notification-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -582,6 +608,16 @@
       "realmRoles": [
         "service"
       ]
+    },
+    {
+      "username": "service-account-marketplace-notification",
+      "enabled": true,
+      "serviceAccountClientId": "marketplace-notification",
+      "clientRoles": {
+        "realm-management": [
+          "view-users"
+        ]
+      }
     }
   ]
 }
