@@ -1,0 +1,24 @@
+### Demo requests for the wallet provider (VS Code REST Client syntax).
+### It plays an external service: it takes an API key, not a Keycloak token. The buyer id is the "sub" of the buyer's token.
+
+@walletUrl = http://localhost:8085
+@apiKey = wallet-dev-key
+@buyerId = replace-with-the-sub-of-buyer1
+
+### Balance of a wallet (200)
+GET {{walletUrl}}/wallets/{{buyerId}}
+X-Api-Key: {{apiKey}}
+
+### Top up (200)
+POST {{walletUrl}}/wallets/{{buyerId}}/top-ups
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "amount": 100.00 }
+
+### Debit; the same merchantTxnId always gets the same answer (200)
+POST {{walletUrl}}/wallets/{{buyerId}}/debits
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "merchantTxnId": "demo-txn-1", "amount": 19.99 }

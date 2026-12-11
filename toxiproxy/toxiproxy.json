@@ -4,5 +4,11 @@
     "listen": "0.0.0.0:18082",
     "upstream": "inventory:8082",
     "enabled": true
+  },
+  {
+    "name": "wallet",
+    "listen": "0.0.0.0:18085",
+    "upstream": "wallet-provider:8085",
+    "enabled": true
   }
 ]
