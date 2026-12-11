@@ -4,7 +4,7 @@
 
 Dự án portfolio về thiết kế hệ phân tán bằng Java: một sàn thương mại điện tử nhiều người bán, bắt đầu từ modular monolith rồi tách dần thành microservice, mỗi bước xuất phát từ một vấn đề cụ thể. Xem [thiết kế và lộ trình](docs/superpowers/specs/2026-12-08-marketplace-microservices-design.md).
 
-**Trạng thái:** Giai đoạn 4/8, mốc 4a xong — checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Còn 4b (ví điện tử giả lập ngoài sàn, thanh toán đúng một lần) và 4c (giao hàng, email).
+**Trạng thái:** Giai đoạn 4/8, mốc 4a và 4b xong — checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Mốc 4b thêm ví điện tử giả lập ngoài sàn (`wallet-provider`): mỗi lần thử thanh toán trừ tiền đúng một lần, kể cả khi ví trả lời chậm hay chết giữa chừng. Còn 4c (giao hàng, email).
 
 Java 25 · Spring Boot 4.1 · Spring for Apache Kafka 4.1 · Kafka 4.4 (KRaft) · Spring Cloud Gateway 5.0 · Resilience4j 2.4 · Spring Modulith 2.1 · Keycloak 26.8 · PostgreSQL 18 · Flyway · Testcontainers · WireMock · Docker Compose · Toxiproxy · k6
 
@@ -32,13 +32,16 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 | 8090 | monolith | catalog, giỏ hàng; mở ra host chỉ để debug |
 | 8084 | order-service | checkout, đơn hàng, điều phối Saga; chỉ để debug |
 | 8082 | inventory-service | tồn kho, giữ hàng; chỉ để debug |
-| 8083 | payment-service | lần thử thanh toán, ví giả trong process (4a); chỉ có `/actuator/health` |
+| 8085 | wallet-provider | ví điện tử giả lập bên ngoài sàn (số dư, trừ tiền, nạp tiền); chỉ để debug và cho script |
+| 8083 | payment-service | lần thử thanh toán, gọi wallet-provider; chỉ có `/actuator/health` |
 | 9092, 9094 | Kafka | 9092 chỉ trong mạng Compose (`kafka:9092`, các container dùng); 9094 mở ra máy host (`localhost:9094`) cho app chạy từ IDE và test |
 | 8180 | Keycloak | đăng nhập |
-| 5432 | PostgreSQL | một container, bốn database: `marketplace`, `inventory`, `payment`, `orders` |
+| 5432 | PostgreSQL | một container, năm database: `marketplace`, `inventory`, `payment`, `orders`, `wallet` |
 | 8474 | Toxiproxy | chỉ ở [chế độ chaos](#chế-độ-chaos); đổi bằng `TOXIPROXY_API_PORT` nếu cổng đã bị chiếm |
 
 Các cổng này phải đang trống. Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
+
+> **Nâng cấp từ mốc 4a lên 4b: chạy `docker compose down -v` một lần**, vì database `wallet` chỉ được tạo khi volume PostgreSQL còn mới.
 
 > **Nâng cấp từ giai đoạn 3: chạy `docker compose down -v` trước.** Database `orders` chỉ được tạo khi volume PostgreSQL còn mới, và đơn hàng, thanh toán cũ không được chuyển sang (bảng `orders` của monolith bị xoá, `payments` được thay bằng `payment_attempts`). Dữ liệu demo tạo lại bằng `seed-demo.sh`.
 
@@ -52,7 +55,7 @@ Chỉ dùng cho demo cục bộ. **Mật khẩu trùng tên đăng nhập.**
 | `buyer1`, `buyer2` | `buyer1`, `buyer2` | người mua (`buyer`) | xem hàng, giỏ, thanh toán, lịch sử đơn |
 | `buyer01` … `buyer20` | như tên | người mua dùng cho load test | |
 
-Sau `seed-demo.sh`, `seller1` sở hữu shop "Nhà Trà", `seller2` sở hữu "Góc Sách". Sản phẩm "Bộ sách sưu tầm bìa da" giá 12000.00, cao hơn hạn mức của ví giả lập ở mốc 4a (10000.00): bấm "Thanh toán" thì đơn quay về "Chờ thanh toán" kèm dòng "Lần thanh toán trước không thành công: ví không đủ tiền", và người mua có thể huỷ đơn để trả hàng về kho. Đăng xuất trên giao diện là đăng xuất cả ở Keycloak, nên có thể đổi tài khoản mà không cần xoá cookie.
+Sau `seed-demo.sh`, `seller1` sở hữu shop "Nhà Trà", `seller2` sở hữu "Góc Sách". `seed-demo.sh` nạp 1000.00 vào ví của `buyer1` và `buyer2`. Sản phẩm "Bộ sách sưu tầm bìa da" giá 12000.00, cao hơn số dư: trả đơn đó thì thất bại, đơn quay về "Chờ thanh toán" kèm dòng "Lần thanh toán trước không thành công: ví không đủ tiền". Chạy `scripts/top-up.sh buyer1 12000` rồi bấm "Thanh toán" lại thì thành công; hoặc người mua huỷ đơn để trả hàng về kho. Đăng xuất trên giao diện là đăng xuất cả ở Keycloak, nên có thể đổi tài khoản mà không cần xoá cookie.
 
 Lấy token:
 
@@ -196,7 +199,7 @@ sequenceDiagram
 - **Lưới an toàn của Inventory:** hàng giữ cho một đơn không được chốt hay trả trong 24 giờ thì tự trả về kho (đổi bằng `INVENTORY_RESERVATION_TTL`, ví dụ `2m` để demo).
 - Giỏ được xoá sau khi monolith nhận `OrderPlaced`, nên có một khoảng trễ nhỏ; checkout lại trong khoảng đó tạo đơn trùng (giới hạn đã biết, chờ idempotency key ở giai đoạn 5).
 
-Ví giả lập của mốc 4a nằm trong payment-service: số tiền lớn hơn `10000.00` thì "ví không đủ tiền". Mốc 4b thay nó bằng `wallet-provider`. Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith).
+Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith).
 
 Request mẫu (cú pháp VS Code REST Client): [http/catalog.http](http/catalog.http), [http/checkout.http](http/checkout.http).
 
@@ -210,7 +213,9 @@ Các script chạy trên stack đang chạy (`docker compose up -d`), tự bật
 | `bash scripts/k6-duplicate-replay.sh` | K6: chạy 5 đơn tới cuối luồng, chụp trạng thái, đưa offset của mọi consumer group (order, inventory, payment, monolith) về đầu, cho đọc lại toàn bộ | In `K6 OK`: trạng thái trước và sau y hệt |
 | `bash scripts/pending-to-reserved.sh [N]` | Đo thời gian `PENDING` → `RESERVED` lúc không tải (N checkout lần lượt, mặc định 50); `--shop 'Load test'` để đo lần chạy baseline vừa xong | Bảng p50, p95, p99 |
 | `bash scripts/k6/run-baseline.sh` | Baseline checkout qua gateway, 20 người mua | Lưu vào `scripts/k6/results/checkout-baseline-phase-4.json` |
-| `bash scripts/demo-payment-timeout.sh` | M1 (ví trả lời chậm) | Ở 4a chỉ in thông báo: kịch bản quay lại ở 4b cùng `wallet-provider` |
+| `bash scripts/k1-payment-retry.sh` | K1: đơn đắt hơn số dư 10.00 thì ví từ chối, đơn quay về `RESERVED`; nạp 10.00 rồi thanh toán lại thì thành công; một đơn không trả tiền thì quá hạn bị huỷ và hàng về kho | In `K1 OK` (đo được: in `declined: balance 0.00, order 10.00`; `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5) |
+| `bash scripts/k4-payment-outage.sh` | K4 cho Payment và ví: (a) dừng payment-service giữa lúc thanh toán; (b) cắt proxy `wallet` | In `K4 OK` (đo được: (a) `PAID` 17 s sau khi payment bật lại; (b) 3 lần thử, `PAID` 3 s sau khi ví về) |
+| `bash scripts/demo-payment-timeout.sh` | M1 (ví trả lời chậm) | Ví trả lời chậm hơn timeout nhưng đã trừ tiền: Payment gửi lại cùng `merchantTxnId`, đơn thành `PAID`, ví chỉ bị trừ một lần (đo được: `tries=2`); in `M1 OK` |
 
 **Xem dead-letter topic.** Message lỗi nằm ở `<topic>-dlt` (ví dụ `inventory-commands-dlt`), kèm header cho biết topic, offset gốc và exception:
 
@@ -223,7 +228,7 @@ Danh sách topic: `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bo
 
 ## Chế độ chaos
 
-Ở chế độ chaos, gateway gọi inventory qua [Toxiproxy](https://github.com/Shopify/toxiproxy) (proxy `inventory` ở cổng 18082, cấu hình trong [toxiproxy/toxiproxy.json](toxiproxy/toxiproxy.json)), nên có thể làm chậm hoặc cắt route `/api/inventory/**`. Từ giai đoạn 4 không còn proxy `payment`: payment không còn được gọi qua HTTP. Mốc 4b thêm proxy `wallet`. Bật bằng một lệnh, sau khi stack đã build:
+Ở chế độ chaos, gateway gọi inventory qua [Toxiproxy](https://github.com/Shopify/toxiproxy) (proxy `inventory` ở cổng 18082, cấu hình trong [toxiproxy/toxiproxy.json](toxiproxy/toxiproxy.json)), nên có thể làm chậm hoặc cắt route `/api/inventory/**`. Từ giai đoạn 4 không còn proxy `payment`: payment không còn được gọi qua HTTP. Mốc 4b thêm proxy `wallet` (Payment gọi wallet-provider qua proxy này khi bật chế độ chaos). Bật bằng một lệnh, sau khi stack đã build:
 
 ```bash
 GATEWAY_INVENTORY_URL=http://toxiproxy:18082 docker compose --profile chaos up -d
@@ -277,3 +282,4 @@ Các input tuỳ chọn: `base` (mặc định `main`), `max_iterations` (1–4,
 - **Giai đoạn 2:** modular monolith hoàn chỉnh với checkout end-to-end ([ADR-001](docs/adr/0001-start-with-modular-monolith.md), [journal](docs/journal/phase-2-modular-monolith.md)). Baseline checkout với 20 người mua đồng thời, mọi thứ trên một máy: p50 15,6 ms, p95 27,6 ms, p99 128,5 ms, ≈ 645 checkout/giây, 0,06% đơn bị huỷ vì tranh chấp.
 - **Giai đoạn 3:** tách Inventory và Payment thành service riêng, mỗi service một database; gateway là cửa vào duy nhất; gọi nội bộ bằng token service; Resilience4j ở bên gọi ([ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md), [journal](docs/journal/phase-3-service-split.md)). K5: khi inventory chậm 5 s, xem sản phẩm từ p95 8,5 s (không timeout, không breaker) về 7 ms (có breaker). Checkout qua gateway: p50 66,7 ms, p95 120,8 ms, ≈ 204 checkout/giây, chậm khoảng 4 lần so với monolith. Mất nhất quán khi payment trả lời quá hạn (M1) tái hiện được, chờ Saga ở giai đoạn 4.
 - **Giai đoạn 4, mốc 4a:** Kafka; Transactional Outbox tự viết và consumer idempotent có dead-letter topic trong `common`; tách Order thành service; checkout chạy bằng Saga, người mua bấm thanh toán trước hạn chót, ví giả trong process ([ADR-003](docs/adr/0003-transactional-outbox.md), [ADR-004](docs/adr/0004-split-order-in-phase-4.md), [journal](docs/journal/phase-4-event-driven-saga.md)). Checkout qua gateway: p50 13,3 ms, p95 25,0 ms, p99 51,1 ms (giai đoạn 3: 66,7 / 120,8 / 174,3 ms; throughput không so được vì vòng đo giờ chờ giỏ được xoá). `PENDING` → `RESERVED` lúc không tải: p50 khoảng 220 ms, p95 351–365 ms. M2–M4 có test và script chứng minh không còn xảy ra; đọc lại toàn bộ topic từ đầu không đổi gì (K6).
+- **Giai đoạn 4, mốc 4b:** `wallet-provider` (ví giả lập ngoài sàn, API key, giao dịch idempotent theo `merchantTxnId`); Payment gọi ví và gửi lại cùng `merchantTxnId` tới khi ví trả lời, ghi kết quả có điều kiện nên mỗi lần thử chỉ phát một kết quả; proxy `wallet` trong Toxiproxy. K1 và K4 đạt, M1 đã giải ([journal](docs/journal/phase-4-event-driven-saga.md)).

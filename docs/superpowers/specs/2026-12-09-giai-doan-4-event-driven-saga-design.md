@@ -121,6 +121,10 @@ Event chỉ mang `buyerId` và `sellerId`, tức `sub` của Keycloak. Email n�
 | 6.2: Notification "không/ít" dữ liệu | Có database `notification` với một bảng chống gửi trùng | K6: nhận message trùng thì không gửi email hai lần |
 | 6.3.3: không có API tra cứu | wallet-provider có thêm `GET /wallets/{buyerId}` trả số dư, chỉ cho script | Script K3, K4 cần kiểm tra "chỉ bị trừ một lần" mà không phải đọc thẳng database của ví |
 | 6.3: Inventory trả lời qua Kafka | Lý do huỷ `CONTENTION` và `INVENTORY_UNAVAILABLE` biến mất | Tranh chấp và Inventory chết giờ là lỗi tạm thời: lệnh được thử lại hoặc chờ trong Kafka, không làm huỷ đơn |
+| 6.3.3: ví trả `409` là lỗi cuối | Ví trả `200` với `status` lạ, hay 4xx khác `401`, cũng thành `NEEDS_REVIEW` như `409` | Không đoán được ý nghĩa thì không tự thử lại hay tự huỷ; người xử lý tay |
+| 6.3.3: giãn cách giữa các lần gửi lại | Tính từ `tries` của lần thử | Không cần cột lịch riêng; giãn cách 1 s, 2 s, 4 s... tới mức tối đa |
+| 6.3.3: ghi kết quả của lần thử | Ghi có điều kiện `status = 'PENDING'` | Hai runner cùng giữ một lần thử chỉ phát một kết quả (`settle_twice_publishesOnce`) |
+| 7.5: wallet-provider | Không phụ thuộc `common` | Nó là bên ngoài sàn; dùng chung module sẽ buộc deploy cùng lúc (phản mục tiêu ở mục 2) |
 
 ## 5. Kiến trúc sau giai đoạn 4
 
