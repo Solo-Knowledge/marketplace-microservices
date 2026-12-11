@@ -516,3 +516,15 @@ docs/superpowers/specs/2026-12-09-giai-doan-4-event-driven-saga-design.md (mục
   git add README.md docs
   git commit -m "docs: ADR-005, phase 4 complete: shipping, notification, journal and README"
   ```
+
+- [ ] **Step 7: Push branch và tạo PR.**
+
+  Khi chạy bằng workflow `Execute plan` trên GitHub Actions thì **bỏ qua bước này**: workflow tự push và mở PR (quy tắc 3 trong `.github/plan-runner/prompt.md`). Khi chạy trên máy:
+
+  ```bash
+  git push -u origin phase-4c
+  gh pr create --base main --head phase-4c --title "Giai đoạn 4c: giao hàng, email và hoàn thiện giai đoạn 4" --body-file <file>
+  ```
+
+  Body PR viết bằng tiếng Việt, gồm `## Tóm tắt` (theo từng task), `## Cách kiểm tra` (lệnh test và script đã chạy, kèm kết quả), `## Cần người kiểm tra`; dòng cuối là `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+  Expected: `gh pr view phase-4c --json state -q .state` in `OPEN`.
