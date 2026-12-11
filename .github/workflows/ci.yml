@@ -9,14 +9,22 @@ on:
       - 'http/**'
       - '.claude/**'
   pull_request:
+    # ready_for_review: a draft PR is skipped below, so it gets checked when it leaves draft
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: *non-code
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run still going; every push to main is checked
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -46,6 +54,7 @@ jobs:
         run: docker compose down -v
 
   plan-runner:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
