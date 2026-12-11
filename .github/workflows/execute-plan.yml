@@ -1,4 +1,5 @@
 name: Execute plan
+run-name: "Execute plan · ${{ inputs.branch }} · ${{ inputs.plan }}"
 
 on:
   workflow_dispatch:

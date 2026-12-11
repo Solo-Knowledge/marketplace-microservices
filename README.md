@@ -256,6 +256,8 @@ gh workflow run execute-plan.yml -f plan=docs/superpowers/plans/<file>.md -f bra
 
 Các input tuỳ chọn: `base` (mặc định `main`), `max_iterations` (1–4, mặc định 4), `stop_after_minutes` (mặc định 270). Mỗi vòng tối đa khoảng 5,5 giờ; hết một vòng mà plan chưa xong thì workflow chạy vòng kế tiếp.
 
+Mỗi lượt chạy mang tên `Execute plan · <branch> · <plan>`, nên `gh run list -w execute-plan.yml` cho biết lượt nào đang chạy plan nào.
+
 | Trạng thái | Ý nghĩa |
 | --- | --- |
 | `done` | Xong mọi task; PR sẵn sàng review |
