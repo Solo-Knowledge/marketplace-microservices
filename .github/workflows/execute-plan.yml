@@ -42,7 +42,7 @@ jobs:
       base: ${{ inputs.base }}
       iteration: 1
       max_iterations: ${{ fromJSON(inputs.max_iterations) }}
-      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      stop_after_minutes: ${{ fromJSON(inputs.stop_after_minutes) }}
   iter-2:
     needs: iter-1
     if: needs.iter-1.outputs.status == 'continue'
@@ -54,7 +54,7 @@ jobs:
       base: ${{ inputs.base }}
       iteration: 2
       max_iterations: ${{ fromJSON(inputs.max_iterations) }}
-      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      stop_after_minutes: ${{ fromJSON(inputs.stop_after_minutes) }}
   iter-3:
     needs: iter-2
     if: needs.iter-2.outputs.status == 'continue'
@@ -66,7 +66,7 @@ jobs:
       base: ${{ inputs.base }}
       iteration: 3
       max_iterations: ${{ fromJSON(inputs.max_iterations) }}
-      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      stop_after_minutes: ${{ fromJSON(inputs.stop_after_minutes) }}
   iter-4:
     needs: iter-3
     if: needs.iter-3.outputs.status == 'continue'
@@ -78,4 +78,4 @@ jobs:
       base: ${{ inputs.base }}
       iteration: 4
       max_iterations: ${{ fromJSON(inputs.max_iterations) }}
-      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      stop_after_minutes: ${{ fromJSON(inputs.stop_after_minutes) }}
