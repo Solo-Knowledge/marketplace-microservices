@@ -162,7 +162,6 @@ Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặ
 
 - **Đơn trùng trong khoảng trễ của outbox.** Giỏ chỉ được xoá khi monolith nhận `OrderPlaced`. Checkout lại trong khoảng đó tạo đơn trùng (một dạng K3). Test `CheckoutTests.checkoutTwiceAtOnce_createsOrdersOnce` đang tắt, chờ idempotency key ở giai đoạn 5.
 - **Dòng giỏ vừa thêm lại có thể bị xoá.** Người mua thêm lại đúng sản phẩm đó vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
-- **Ví giả tạm thời.** "Trên 10.000 thì thất bại" là quy tắc trong process của Payment, không có số dư thật; 4b thay bằng `wallet-provider`. M1 chỉ được giải một nửa cho tới lúc đó.
 - **`processed_messages` không được dọn**, vì K6 đọc lại `order-events` (giữ vô hạn) từ đầu. Bảng lớn dần; giải khi nó thành vấn đề.
 - **Một dòng outbox mà Kafka luôn từ chối (ví dụ message quá 1 MB) chặn outbox của service đó**: publisher dừng ở dòng lỗi đầu tiên để giữ thứ tự, nên các dòng sau chờ tới khi dòng đó được sửa hay xoá bằng tay. Chưa có message nào gần giới hạn này.
 - **Trang đơn của người bán lúc monolith chết** chỉ có tên shop từ đơn (hoặc shop id), và không kiểm tra được shop có phải của người bán hay không; order-service vẫn chỉ trả đơn của chính người bán, nên shop của người khác chỉ hiện trang rỗng.
@@ -171,7 +170,6 @@ Giai đoạn 3 đo ở 80 request/giây. Lần chạy đầu của 4a dùng mặ
 - **K5 không lấy mẫu breaker của Inventory**: inventory-service không có circuit breaker nào (lời gọi sang Catalog khi đặt tồn kho lần đầu không có breaker), nên chỉ lấy mẫu gateway và Order.
 - **`/actuator/circuitbreakers` của order-service mở không cần token**, như monolith ở giai đoạn 3. Chỉ hợp với demo cục bộ.
 - **Kafka dùng PLAINTEXT**, không TLS, SASL hay ACL; cổng 9094 mở ra máy host để chạy app từ IDE. Secret trong repo (Keycloak, mật khẩu database mặc định) chỉ dùng cục bộ.
-- **`PaymentAttempt.record()` đọc rồi mới ghi**: hai runner cùng giữ một lần thử (runner đầu bị treo quá lease 60 giây) có thể cùng phát `PaymentSucceeded`. Ở 4a ví giả trả lời ngay nên gần như không xảy ra, và order-service bỏ bản trùng vì đơn không còn `PAYING`. **Phải sửa ở 4b** (ví thật chậm): đổi sang `UPDATE … WHERE status = 'PENDING'` có điều kiện.
 - **Outbox tối đa khoảng 500 dòng/giây mỗi service** (100 dòng mỗi 200 ms, không lặp lại khi batch đầy); baseline đã ghi khoảng 260 dòng/giây. Có thể là nguyên nhân p99 `PENDING` → `RESERVED` 1.930 ms bên dưới, chưa kiểm chứng.
 - **Chưa giải thích được**: 1 lỗi checkout trong K5 (1/618) và độ chênh p99 của `PENDING` → `RESERVED` giữa hai lần chạy (526 ms và 1.930 ms).
 - **Giao diện web của 4a chưa được kiểm tra bằng tay trên trình duyệt** (đếm ngược, nút "Thanh toán"/"Huỷ đơn" khi trang tự hỏi lại); test của `web` chạy ở mức HTML.
@@ -200,3 +198,39 @@ bash scripts/k5-slow-inventory.sh 3                         # K5 mức 3, 50 req
 RATE=80 PRE_VUS=200 MAX_VUS=2000 bash scripts/k5-slow-inventory.sh 3   # cùng tải giai đoạn 3 → k5-level-3-phase-4-rate-80.json
 docker compose up -d --force-recreate gateway               # sau K5: về chế độ thường
 ```
+
+## 4b — Ví và thanh toán đúng một lần
+
+### Đã làm
+
+- **`wallet-provider`** (cổng 8085, database `wallet`): ví giả lập bên ngoài sàn. Trừ tiền idempotent theo `merchantTxnId` (ràng buộc `UNIQUE`; hai lời gọi đồng thời cùng mã chỉ trừ một lần, test `sameTxnConcurrently_debitsOnce`), nạp tiền, tra số dư (chỉ cho script), API key `X-Api-Key`. Không phụ thuộc `common`, không có Keycloak hay Kafka.
+- **Payment gọi ví**: client HTTP gửi lại **cùng `merchantTxnId`** tới khi ví trả lời, cộng một job quét các lần thử còn `PENDING`. Giãn cách giữa các lần gửi tính từ `tries`. Kết quả được ghi có điều kiện `status = 'PENDING'` nên mỗi lần thử chỉ phát một kết quả (test `settle_twice_publishesOnce`). Quy tắc "trên 10.000 thì thất bại" đã bị xoá.
+- **Hạ tầng và script**: wallet-provider chạy trong Compose; proxy `wallet` trong Toxiproxy; `seed-demo.sh` nạp 1000.00 cho `buyer1` và `buyer2`; `scripts/top-up.sh`; `smoke.sh` trả tiền bằng ví thật và nạp tiền sau khi bị từ chối; `k1-payment-retry.sh`, `k4-payment-outage.sh`, `demo-payment-timeout.sh` (M1).
+
+### M1: trước và sau
+
+| | Giai đoạn 3 | Mốc 4b |
+|---|---|---|
+| Ví thu tiền nhưng trả lời quá timeout | Payment `SUCCEEDED`, đơn `CANCELLED(PAYMENT_UNAVAILABLE)`: khách mất tiền, không có hàng | Payment gửi lại cùng `merchantTxnId`, ví trả kết quả đã lưu, đơn thành `PAID` |
+| Số liệu của `demo-payment-timeout.sh` | (xem bảng M1 của journal giai đoạn 3) | `wallet debited once, payment still waiting: tries=2` |
+
+### Thời gian phục hồi (lần chạy trên stack Compose khi làm Task 4)
+
+| Kịch bản | Kết quả đo |
+|---|---|
+| K4 (a): dừng payment-service giữa lúc thanh toán | `recovered 17 s after payment started` |
+| K4 (b): cắt proxy `wallet` | 3 lần thử trong lúc ví chết; `recovered 3 s after the wallet came back` |
+| K1: đơn không trả tiền quá hạn | `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5 |
+| K1: ví từ chối | `declined: balance 0.00, order 10.00`; nạp tiền rồi thử lại thì thành công |
+
+Mỗi con số là một lần chạy, chưa lặp lại nhiều lần nên chưa có độ dao động. Không đo ở mốc này: p50/p95 của thanh toán qua ví và baseline checkout (checkout không đổi so với 4a).
+
+### Giới hạn đã biết (4b)
+
+- **Ví chết lâu hơn TTL 24 giờ của Inventory**: hàng đã được trả về kho trong lúc Payment vẫn đang thử, nên `CommitStock` tới muộn phải đối soát tay.
+- **`NEEDS_REVIEW` phải xử lý tay.** Lần thử mà ví trả `409`, `200` với `status` lạ, hay 4xx khác `401` thì dừng ở `NEEDS_REVIEW`; chưa có công cụ xem hay xử lý.
+- **API key của ví là giá trị tĩnh trong repo** (`wallet-dev-key`), chỉ dùng cục bộ.
+- Sau K4 và M1, gateway vẫn trỏ `GATEWAY_INVENTORY_URL` vào Toxiproxy (script chỉ tạo lại order và payment); về chế độ thường bằng `docker compose up -d --force-recreate gateway`.
+- K1 không kiểm tra hai `merchantTxnId` khác nhau giữa hai lần thanh toán.
+
+Hai khoản nợ của 4a đã trả: "ví giả tạm thời" (thay bằng `wallet-provider`) và "`PaymentAttempt.record()` đọc rồi mới ghi" (sửa bằng ghi có điều kiện, test `settle_twice_publishesOnce`).

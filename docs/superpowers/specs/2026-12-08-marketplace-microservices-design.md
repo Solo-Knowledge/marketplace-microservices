@@ -24,10 +24,10 @@ Một sàn thương mại điện tử **nhiều người bán**:
 
 | # | Kịch bản | Kỳ vọng |
 |---|----------|---------|
-| K1 | Thanh toán thất bại sau khi đã giữ hàng | Người mua được thử lại đến hạn chót; quá hạn mà chưa thanh toán được thì hàng được trả lại kho, đơn chuyển trạng thái huỷ |
+| K1 | **Đạt** | Thanh toán thất bại (ví từ chối vì thiếu tiền) thì đơn quay về `RESERVED`, người mua nạp tiền rồi thử lại thành công; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (`k1-payment-retry.sh`; test `PaymentSagaTests`, `PaymentDeadlineTests`) | | 4 |
 | K2 | Flash sale: 1.000 người cùng mua 10 sản phẩm | Bán đúng 10, không bán vượt, không bán thiếu |
-| K3 | Người dùng bấm "Thanh toán" hai lần / client retry | Chỉ trừ tiền một lần |
-| K4 | Payment service hoặc nhà cung cấp ví chết | Order service vẫn nhận đơn; đơn đang thanh toán được xử lý tiếp khi chúng sống lại; không có đơn nào bị trừ tiền mà không có hàng |
+| K3 | Một phần | Bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); mỗi lần thử trừ tiền nhiều nhất một lần ở ví (`sameTxnConcurrently_debitsOnce`, test M1) | Idempotency key cho checkout: checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 5 |
+| K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
 | K5 | Một service chậm bất thường | Không gây lỗi dây chuyền toàn hệ thống |
 | K6 | Message bị gửi trùng hoặc đến sai thứ tự | Kết quả cuối vẫn đúng |
 
@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-10, trên nhánh `phase-4`. **Đã xong 3/8 giai đoạn**; giai đoạn 4 đã xong mốc 4a (xương sống Saga), còn 4b và 4c.
+Cập nhật ngày 2026-12-11. **Đã xong 3/8 giai đoạn**; giai đoạn 4: 4a, 4b xong; còn 4c.
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -290,7 +290,7 @@ Cập nhật ngày 2026-12-10, trên nhánh `phase-4`. **Đã xong 3/8 giai đo�
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
-| 4. Event-driven & Saga ⭐ | 🔄 Đang làm — 4a xong | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. Còn 4b (wallet-provider, M1, K1, K4) và 4c (Shipping, Notification) |
+| 4. Event-driven & Saga ⭐ | 🔄 Đang làm — 4a, 4b xong | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. Còn 4c (Shipping, Notification) |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
@@ -328,14 +328,23 @@ Cập nhật ngày 2026-12-10, trên nhánh `phase-4`. **Đã xong 3/8 giai đo�
 | ADR-003, ADR-004 | Đạt: [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md) |
 | Baseline qua gateway | Đo: checkout p50 13,3 ms, p95 25,0 ms, p99 51,1 ms (giai đoạn 3: 66,7 / 120,8 / 174,3 ms); ≈ 85 checkout/giây, không so được với ≈ 204 của giai đoạn 3 vì vòng đo giờ chờ giỏ được xoá. `PENDING` → `RESERVED`: p50 khoảng 220 ms, p95 351–365 ms lúc không tải; p50 271,5 ms, p95 344,5 ms trong baseline |
 
+### Tiêu chí hoàn thành mốc 4b
+
+| Tiêu chí (spec giai đoạn 4, mục 8) | Kết quả |
+|---|---|
+| `smoke.sh` dùng ví thật: ít tiền thì thất bại, nạp thêm rồi thử lại thì thành công | Đạt: `smoke.sh` trả tiền bằng ví thật và nạp tiền sau khi bị từ chối; chạy trên stack thật, in `SMOKE OK` |
+| Test M1; `demo-payment-timeout.sh` đổi kết luận | Đạt: ví trả lời chậm, đơn vẫn `PAID`, ví bị trừ một lần: `wallet debited once, payment still waiting: tries=2` (M1 test: `sameTxnConcurrently_debitsOnce`, `settle_twice_publishesOnce`) |
+| `k1-payment-retry.sh` và `k4-payment-outage.sh` chạy được | Đạt: K1 `declined: balance 0.00, order 10.00`, quá hạn `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5; K4 (a) `PAID` 17 s sau khi payment bật lại, (b) 3 lần thử, `PAID` 3 s sau khi ví về |
+| K3 ghi "một phần" | Đạt: xem bảng K1–K6 |
+
 ### Kịch bản lỗi K1–K6
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
-| K1 | Một phần | 4a: thanh toán thất bại thì đơn quay về `RESERVED` và người mua thử lại được đến hạn chót; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (test `PaymentSagaTests`, `PaymentDeadlineTests`). Thất bại chỉ đến từ ví giả trong process | Ví thật (`wallet-provider`) có số dư, nạp tiền rồi thử lại; script `k1-payment-retry.sh` (4b) | 4 |
+| K1 | **Đạt** | Thanh toán thất bại (ví từ chối vì thiếu tiền) thì đơn quay về `RESERVED`, người mua nạp tiền rồi thử lại thành công; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (`k1-payment-retry.sh`; test `PaymentSagaTests`, `PaymentDeadlineTests`) | | 4 |
 | K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
-| K3 | Một phần | 4a: checkout không thu tiền nữa; bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); Payment bỏ qua `ChargePayment` trùng | 4b: mỗi lần thử trừ tiền nhiều nhất một lần ở ví thật (6.3.3). Giai đoạn 5: idempotency key cho checkout, vì checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 4, 5 |
-| K4 | Một phần | 4a: Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ (lệnh nằm trong outbox hoặc Kafka) rồi đi tiếp khi chúng sống lại, không cần làm gì bằng tay (`demo-outage-recovery.sh`); Order không huỷ đơn đang `PAYING` (`paying_pastDeadline_isNeverCancelled_thenPaid`) | Payment và ví: dừng payment hoặc cắt ví giữa lúc thanh toán, đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`, 4b) | 4 |
+| K3 | Một phần | Bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); mỗi lần thử trừ tiền nhiều nhất một lần ở ví (`sameTxnConcurrently_debitsOnce`, test M1) | Idempotency key cho checkout: checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 5 |
+| K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
 | K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms) | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
 | K6 | **Đạt** | Outbox, consumer idempotent theo `message-id` cộng kiểm tra trạng thái, dead-letter topic; test nhận trùng cho từng consumer và test kết quả cũ bị bỏ qua; `k6-duplicate-replay.sh` đọc lại mọi topic từ đầu, trạng thái y hệt | 4c: thêm Shipping, Notification vào script; `ShipmentDelivered` đến trước `ShipmentDispatched` | 4 |
 
@@ -343,18 +352,21 @@ Cập nhật ngày 2026-12-10, trên nhánh `phase-4`. **Đã xong 3/8 giai đo�
 
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container và sơ đồ Saga dạng mermaid.
 - **Trạng thái `SHIPPING`, `DELIVERED`** chưa có vì chưa có Shipping (mốc 4c).
-- **M1** mới giải một nửa: Order không bao giờ huỷ đơn `PAYING` (4a), nhưng ví còn là class giả trong process; gửi lại cùng `merchantTxnId` khi ví trả lời chậm thuộc 4b.
 - Các route còn lại của monolith ở gateway chưa có circuit breaker (phi mục tiêu của giai đoạn 4).
 - **Nợ mới của mốc 4a** (chi tiết ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md)):
   - Đơn trùng khi checkout lại trong khoảng trễ của outbox (dạng K3, giai đoạn 5).
   - Người mua thêm lại đúng sản phẩm vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
-  - Ví giả trong process ("trên 10.000 thì thất bại"), thay ở 4b.
   - `processed_messages` không được dọn.
   - Message trong dead-letter topic phải xử lý tay; chưa có công cụ gửi lại.
   - TTL 24 giờ của Inventory có thể trả hàng trước một `CommitStock` rất muộn; phải đối soát tay.
   - `/actuator/circuitbreakers` của order-service mở không cần token (demo cục bộ); Kafka dùng PLAINTEXT; secret dev trong repo.
   - Chưa giải thích được: 1 lỗi checkout trong K5 (1/618 ở 50 request/giây) và p99 của `PENDING` → `RESERVED` dao động giữa hai lần chạy (526 ms và 1.930 ms).
   - Giao diện web của 4a chưa được kiểm tra bằng tay trên trình duyệt.
+- **Nợ mới của mốc 4b** (chi tiết ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md)):
+  - Ví chết lâu hơn TTL 24 giờ của Inventory thì phải đối soát tay.
+  - `NEEDS_REVIEW` phải xử lý tay; chưa có công cụ.
+  - API key của ví là giá trị tĩnh trong repo (chỉ dùng cục bộ).
+- **Đã trả ở mốc 4b:** **M1** (gửi lại cùng `merchantTxnId`, ví chỉ trừ một lần); ví giả trong process (thay bằng `wallet-provider`); `PaymentAttempt.record()` đọc rồi mới ghi (ghi có điều kiện).
 - **Đã trả ở mốc 4a:**
   - **Mất nhất quán M2–M4**: lệnh `CommitStock`, `ReleaseStock`, `ReserveStock` và kết quả đi qua outbox cùng transaction với lúc đổi trạng thái, bên nhận thử lại tới khi xong; Kafka hay Order chết thì đơn chờ rồi đi tiếp.
   - **Reservation TTL**: thay bằng hạn chót thanh toán do Order giữ (mặc định 15 phút), cộng TTL lưới an toàn 24 giờ ở Inventory.
