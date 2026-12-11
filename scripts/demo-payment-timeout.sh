@@ -19,7 +19,7 @@ FAIL_PREFIX="M1 FAILED"
 source scripts/lib.sh
 
 restore() {
-    toxic_clear wallet || true
+    (toxic_clear wallet) || true
     docker compose up -d order payment
 }
 trap 'restore; rm -f "$BODY"' EXIT
