@@ -257,7 +257,9 @@ Sửa: thêm `kc-admin-api` vào `defaultClientScopes` của client `marketplace
 - `k6-duplicate-replay.sh`: `K6 OK`, hai snapshot y hệt, kể cả số vận đơn và số email.
 - `demo-outage-recovery.sh`: `DEMO OK`. `k1-payment-retry.sh`: thoát 0.
 
-**Chưa kiểm tra** (chờ người kiểm tra): CI `compose-smoke` trên GitHub; xem nội dung email bằng mắt ở `http://localhost:8025`; giao diện web (nhãn giao hàng, mã vận đơn) trên trình duyệt; chạy lại `k4-payment-outage.sh`, `demo-payment-timeout.sh` (M1) sau khi thêm shipping và notification vào Compose.
+**CI:** `test`, `plan-runner` và `compose-smoke` xanh trên PR của 4c (2026-12-12).
+
+**Chưa kiểm tra** (chờ người kiểm tra): xem nội dung email bằng mắt ở `http://localhost:8025`; giao diện web (nhãn giao hàng, mã vận đơn) trên trình duyệt; chạy lại `k4-payment-outage.sh`, `demo-payment-timeout.sh` (M1) sau khi thêm shipping và notification vào Compose.
 
 ### Giới hạn đã biết (4c)
 

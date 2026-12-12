@@ -290,7 +290,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 | 2. Modular monolith hoàn chỉnh | ✅ Hoàn thành | CI xanh trên `main` |
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
-| 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh và kiểm tra trên trình duyệt chờ người kiểm tra |
+| 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
 | 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
@@ -341,7 +341,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 
 | Tiêu chí (spec giai đoạn 4, mục 8) | Kết quả |
 |---|---|
-| `smoke.sh` đi tới `DELIVERED` (CI đặt độ trễ giao hàng ngắn) và kiểm tra Mailpit: email đã thanh toán gửi người mua, email đơn mới gửi người bán | Đạt trên stack thật khi làm 4c (`SMOKE OK`, đủ email, độ trễ 2 s). Lần chạy trong CI (`compose-smoke`) chờ người kiểm tra |
+| `smoke.sh` đi tới `DELIVERED` (CI đặt độ trễ giao hàng ngắn) và kiểm tra Mailpit: email đã thanh toán gửi người mua, email đơn mới gửi người bán | Đạt trên stack thật khi làm 4c (`SMOKE OK`, đủ email, độ trễ 2 s) và trong CI (`compose-smoke` xanh trên PR của 4c, 2026-12-12) |
 | `k6-duplicate-replay.sh` thêm shipping và notification: đọc lại từ đầu không tạo vận đơn mới, không gửi thêm email | Đạt trên stack thật (`K6 OK`, snapshot gồm vận đơn và số email, y hệt) |
 | ADR-005 | Đạt: [ADR-005](../../adr/0005-orchestration-and-choreography.md) |
 | README có sơ đồ Saga, bảng kịch bản lỗi và cách chạy, cổng mới, ghi chú `down -v` | Đạt |
@@ -380,7 +380,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
   - Email người nhận được nhớ mãi trong cache; đổi email trên Keycloak cần khởi động lại Notification.
   - Email đầu tiên cho một người nhận chưa có trong cache đến muộn khi Keycloak chết.
   - Vận đơn giả lập không bao giờ thất bại, không có trả hàng.
-  - Giao diện web và email của 4c chưa được xem bằng mắt trên trình duyệt; CI `compose-smoke` của nhánh 4c chờ người kiểm tra.
+  - Giao diện web và email của 4c chưa được xem bằng mắt trên trình duyệt.
 - **Đã trả ở mốc 4b:** **M1** (gửi lại cùng `merchantTxnId`, ví chỉ trừ một lần); ví giả trong process (thay bằng `wallet-provider`); `PaymentAttempt.record()` đọc rồi mới ghi (ghi có điều kiện).
 - **Đã trả ở mốc 4a:**
   - **Mất nhất quán M2–M4**: lệnh `CommitStock`, `ReleaseStock`, `ReserveStock` và kết quả đi qua outbox cùng transaction với lúc đổi trạng thái, bên nhận thử lại tới khi xong; Kafka hay Order chết thì đơn chờ rồi đi tiếp.
