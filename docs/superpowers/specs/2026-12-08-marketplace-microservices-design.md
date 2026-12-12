@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c đều xong.
+Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c đều xong. Giai đoạn 5 đang làm, mốc 5a xong (5b, 5c chưa làm).
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -291,7 +291,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
 | 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
-| 5. Đồng thời & tải cao | ⬜ Chưa bắt đầu | |
+| 5. Đồng thời & tải cao | 🟡 Đang làm (5a xong) | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b (flash sale, rate limit) và 5c (tách Catalog) chưa làm |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
 | 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
@@ -347,13 +347,25 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 | README có sơ đồ Saga, bảng kịch bản lỗi và cách chạy, cổng mới, ghi chú `down -v` | Đạt |
 | Journal giai đoạn 4 hoàn chỉnh; mục 9 ghi giai đoạn 4 hoàn thành | Đạt: [journal](../../journal/phase-4-event-driven-saga.md). Giao diện web và email chưa được xem bằng mắt trên trình duyệt |
 
+### Tiêu chí hoàn thành mốc 5a
+
+| Tiêu chí (spec giai đoạn 5, mục 8) | Kết quả |
+|---|---|
+| 1. `smoke.sh` xanh, giỏ đi qua cart-service | Script đã sửa ở task 6 (giỏ đi qua gateway tới cart-service, kiểm tra một checkout gửi lại). Task 7 không chạy lại `smoke.sh`; kết quả trên stack thật và CI (`compose-smoke`) **chờ**: chưa đẩy nhánh |
+| 2. `checkoutTwiceAtOnce_createsOrdersOnce` bật lại và xanh; test cho cùng `Idempotency-Key`, cùng phiên bản giỏ (hai tab), dòng thêm lại sau checkout không bị xoá | Đạt: `checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameCartVersionAgain_replaysTheSameOrders` (order-service), `orderPlaced_lineChangedAfterCheckout_isKept` (cart-service) |
+| 3. `k3-duplicate-checkout.sh` chạy được, số liệu vào journal | Đạt: `K3 OK`, 300 vòng, 300 `checkoutId`, 1.192 lần trả lại kết quả cũ, 8 `422` giỏ rỗng; database 300 đơn, 300 dòng `checkouts`. Phải nâng bulkhead của Order tới cart-service và monolith từ 20 lên 100 mới đạt ([journal](../../journal/phase-5-concurrency-and-load.md)) |
+| 4. `checkout-baseline` chạy lại, so với giai đoạn 4 (p95 25 ms) | Đo: p50 48,1 ms, p95 105,0 ms, p99 136,8 ms (lần chạy sạch); chậm hơn giai đoạn 4 (13,3 / 25,0 / 51,1 ms), chưa tách nguyên nhân, khác máy đo. Một lần chạy khác ngay sau K3 vi phạm threshold (xem journal) |
+| 5. `k6-duplicate-replay.sh` có group `cart-service` thay cho monolith | Script đã sửa ở task 6. Task 7 không chạy lại; kết quả trên stack thật **chờ kiểm tra** |
+| ADR-007 | Đạt: [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md) |
+| CI xanh sau khi đẩy nhánh | **Chờ**: chưa thực hiện |
+
 ### Kịch bản lỗi K1–K6
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
 | K1 | **Đạt** | Thanh toán thất bại (ví từ chối vì thiếu tiền) thì đơn quay về `RESERVED`, người mua nạp tiền rồi thử lại thành công; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (`k1-payment-retry.sh`; test `PaymentSagaTests`, `PaymentDeadlineTests`) | | 4 |
 | K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
-| K3 | Một phần | Bấm "Thanh toán" hai lần (kể cả đồng thời) chỉ tạo một lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`); mỗi lần thử trừ tiền nhiều nhất một lần ở ví (`sameTxnConcurrently_debitsOnce`, test M1) | Idempotency key cho checkout: checkout trùng (kể cả trong khoảng trễ của outbox) vẫn tạo đơn trùng; test `checkoutTwiceAtOnce_createsOrdersOnce` đang tắt | 5 |
+| K3 | **Đạt** | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce`). Checkout trùng không tạo đơn trùng: gửi lại cùng `Idempotency-Key` (kể cả sau khi giỏ đã xoá), checkout lại cùng phiên bản giỏ, hai request đồng thời (`checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`); trên stack thật `scripts/k3-duplicate-checkout.sh`: `K3 OK`, 300 vòng, mỗi vòng đúng một bộ đơn | Giới hạn đã biết: sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa; request thua cuộc đua phiên bản giỏ với khoá mới thì không ghi khoá đó ([ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md)) | 5a |
 | K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
 | K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms) | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
 | K6 | **Đạt** | Outbox, consumer idempotent theo `message-id` cộng kiểm tra trạng thái, dead-letter topic; test nhận trùng cho từng consumer và test kết quả cũ bị bỏ qua; `k6-duplicate-replay.sh` đọc lại mọi topic từ đầu, trạng thái y hệt; 4c thêm shipping và notification vào script: không vận đơn mới, không email thêm; `ShipmentDelivered` đến trước `ShipmentDispatched` vẫn cho `DELIVERED` kèm `trackingCode` | | 4 |
@@ -363,8 +375,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container và sơ đồ Saga dạng mermaid.
 - Các route còn lại của monolith ở gateway chưa có circuit breaker (phi mục tiêu của giai đoạn 4).
 - **Nợ mới của mốc 4a** (chi tiết ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md)):
-  - Đơn trùng khi checkout lại trong khoảng trễ của outbox (dạng K3, giai đoạn 5).
-  - Người mua thêm lại đúng sản phẩm vào giỏ trước khi `OrderPlaced` tới thì dòng mới cũng bị xoá.
+  - ~~Đơn trùng khi checkout lại trong khoảng trễ của outbox (dạng K3)~~ và ~~dòng thêm lại trước khi `OrderPlaced` tới bị xoá~~: đã trả ở mốc 5a (xem dưới).
   - `processed_messages` không được dọn.
   - Message trong dead-letter topic phải xử lý tay; chưa có công cụ gửi lại.
   - TTL 24 giờ của Inventory có thể trả hàng trước một `CommitStock` rất muộn; phải đối soát tay.
@@ -381,6 +392,15 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
   - Email đầu tiên cho một người nhận chưa có trong cache đến muộn khi Keycloak chết.
   - Vận đơn giả lập không bao giờ thất bại, không có trả hàng.
   - Giao diện web và email của 4c chưa được xem bằng mắt trên trình duyệt.
+- **Nợ mới của mốc 5a** (chi tiết ở [journal giai đoạn 5](../../journal/phase-5-concurrency-and-load.md)):
+  - Sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa (ADR-007).
+  - Request thua cuộc đua phiên bản giỏ với một `Idempotency-Key` mới không ghi khoá đó; gửi lại sau khi giỏ đã xoá nhận `422` (ADR-007).
+  - Lỗi đọc phản hồi từ cart-service (`RestClientException`, ví dụ `Request cancelled`) chưa được đổi thành `503`; Order trả `500`.
+  - Checkout chậm hơn giai đoạn 4 (p95 105,0 ms so với 25,0 ms), chưa tách nguyên nhân; bulkhead 100 cho cart và monolith chỉ dựa vào K3.
+  - CI sau khi đẩy nhánh và giao diện web của 5a chưa được kiểm tra.
+- **Đã trả ở mốc 5a:**
+  - **Đơn trùng khi checkout lại** (K3): bảng `checkouts` với `UNIQUE(buyer_id, cart_version)` và `UNIQUE(buyer_id, idempotency_key)`; `k3-duplicate-checkout.sh`.
+  - **Dòng mới thêm lại bị xoá khi `OrderPlaced` tới**: cart-service chỉ xoá dòng không đổi kể từ lúc checkout (`changedAtVersion ≤ cartVersion`).
 - **Đã trả ở mốc 4b:** **M1** (gửi lại cùng `merchantTxnId`, ví chỉ trừ một lần); ví giả trong process (thay bằng `wallet-provider`); `PaymentAttempt.record()` đọc rồi mới ghi (ghi có điều kiện).
 - **Đã trả ở mốc 4a:**
   - **Mất nhất quán M2–M4**: lệnh `CommitStock`, `ReleaseStock`, `ReserveStock` và kết quả đi qua outbox cùng transaction với lúc đổi trạng thái, bên nhận thử lại tới khi xong; Kafka hay Order chết thì đơn chờ rồi đi tiếp.

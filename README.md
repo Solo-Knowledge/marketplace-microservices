@@ -4,7 +4,7 @@
 
 Dự án portfolio về thiết kế hệ phân tán bằng Java: một sàn thương mại điện tử nhiều người bán, bắt đầu từ modular monolith rồi tách dần thành microservice, mỗi bước xuất phát từ một vấn đề cụ thể. Xem [thiết kế và lộ trình](docs/superpowers/specs/2026-12-08-marketplace-microservices-design.md).
 
-**Trạng thái:** Giai đoạn 4/8 hoàn thành (4a, 4b, 4c) — checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Mốc 4b thêm ví điện tử giả lập ngoài sàn (`wallet-provider`): mỗi lần thử thanh toán trừ tiền đúng một lần, kể cả khi ví trả lời chậm hay chết giữa chừng. Mốc 4c thêm `shipping-service` (giả lập hãng vận chuyển: đơn được người bán xác nhận thì tự sang `SHIPPING` rồi `DELIVERED`) và `notification-service` (gửi email tiếng Việt tới Mailpit ở mỗi bước của đơn). Việc nào dùng orchestration, việc nào dùng choreography: [ADR-005](docs/adr/0005-orchestration-and-choreography.md).
+**Trạng thái:** Giai đoạn 4/8 hoàn thành (4a, 4b, 4c); giai đoạn 5 đang làm, mốc 5a xong — Redis và `cart-service` (giỏ có số phiên bản), checkout không tạo đơn trùng dù gửi lại, mở hai tab hay bấm lại ([ADR-007](docs/adr/0007-what-counts-as-a-duplicate-checkout.md)). Giai đoạn 4: checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Mốc 4b thêm ví điện tử giả lập ngoài sàn (`wallet-provider`): mỗi lần thử thanh toán trừ tiền đúng một lần, kể cả khi ví trả lời chậm hay chết giữa chừng. Mốc 4c thêm `shipping-service` (giả lập hãng vận chuyển: đơn được người bán xác nhận thì tự sang `SHIPPING` rồi `DELIVERED`) và `notification-service` (gửi email tiếng Việt tới Mailpit ở mỗi bước của đơn). Việc nào dùng orchestration, việc nào dùng choreography: [ADR-005](docs/adr/0005-orchestration-and-choreography.md).
 
 Java 25 · Spring Boot 4.1 · Spring for Apache Kafka 4.1 · Kafka 4.4 (KRaft) · Spring Cloud Gateway 5.0 · Resilience4j 2.4 · Spring Modulith 2.1 · Keycloak 26.8 · PostgreSQL 18 · Flyway · Testcontainers · WireMock · Docker Compose · Toxiproxy · k6
 
@@ -29,7 +29,8 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 |---|---|---|
 | 8080 | gateway | cửa vào duy nhất cho API; `/internal/**` không có route (404) |
 | 8081 | web | giao diện người mua và người bán |
-| 8090 | monolith | catalog, giỏ hàng; mở ra host chỉ để debug |
+| 8090 | monolith | catalog; mở ra host chỉ để debug |
+| 8088 | cart-service | giỏ hàng (lưu trong Redis, có số phiên bản); chỉ để debug |
 | 8084 | order-service | checkout, đơn hàng, điều phối Saga; chỉ để debug |
 | 8082 | inventory-service | tồn kho, giữ hàng; chỉ để debug |
 | 8085 | wallet-provider | ví điện tử giả lập bên ngoài sàn (số dư, trừ tiền, nạp tiền); chỉ để debug và cho script |
@@ -37,12 +38,15 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 | 8086 | shipping-service | giả lập hãng vận chuyển, không có API nghiệp vụ; chỉ để debug và `/actuator/health` |
 | 8087 | notification-service | gửi email qua Mailpit; chỉ để debug và `/actuator/health` |
 | 8025 | Mailpit | giao diện và API xem mọi email demo đã gửi (`http://localhost:8025`); SMTP ở cổng 1025 chỉ trong mạng Compose |
+| 6379 | Redis | giỏ hàng của cart-service; ACL trong `redis/users.acl`; mở ra host chỉ để debug (`redis-cli --user cart --pass cart-dev-secret`) |
 | 9092, 9094 | Kafka | 9092 chỉ trong mạng Compose (`kafka:9092`, các container dùng); 9094 mở ra máy host (`localhost:9094`) cho app chạy từ IDE và test |
 | 8180 | Keycloak | đăng nhập |
 | 5432 | PostgreSQL | một container, bảy database: `marketplace`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification` |
 | 8474 | Toxiproxy | chỉ ở [chế độ chaos](#chế-độ-chaos); đổi bằng `TOXIPROXY_API_PORT` nếu cổng đã bị chiếm |
 
 Các cổng này phải đang trống. Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
+
+> **Nâng cấp từ 4c lên 5a: chạy `docker compose down -v` một lần.** Redis có user mới (`cart`, trong `redis/users.acl`) và Keycloak cần client `marketplace-cart`, chỉ được nạp khi realm được import lần đầu. Giỏ hàng cũ trong database của monolith không được chuyển sang Redis.
 
 > **Nâng cấp từ mốc 4a hoặc 4b lên 4c: chạy `docker compose down -v` một lần.** Hai lý do: database `shipping` và `notification` chỉ được tạo khi volume PostgreSQL còn mới (từ 4a lên cũng cần cho database `wallet` của 4b); và client Keycloak `marketplace-notification` (kèm scope `kc-admin-api`) chỉ được nạp khi realm được import lần đầu. Keycloak giữ dữ liệu ngay trong container của nó (không có volume), và `docker compose up -d` không tạo lại container đó vì cấu hình không đổi, nên realm cũ thiếu client này và Notification sẽ nhận `401` từ Admin API. Chỉ cần nạp lại realm thì `docker compose up -d --force-recreate keycloak` là đủ.
 
@@ -97,7 +101,7 @@ Nếu đã đặt mật khẩu trong `.env`, hãy `export POSTGRES_PASSWORD=...`
 
 ## Module
 
-Repo có tám app Spring Boot và một thư viện dùng chung (`common`: lỗi dạng ProblemDetail, chuyển vai trò Keycloak, Transactional Outbox và consumer idempotent; không chứa DTO hay message nghiệp vụ).
+Repo có chín app Spring Boot và một thư viện dùng chung (`common`: lỗi dạng ProblemDetail, chuyển vai trò Keycloak, Transactional Outbox và consumer idempotent; không chứa DTO hay message nghiệp vụ).
 
 ```mermaid
 graph LR
@@ -106,8 +110,12 @@ graph LR
     web -- "token người dùng" --> gateway
     gateway -- "/api/checkout, /api/orders/**,<br/>/api/seller/shops/*/orders" --> order[order-service]
     gateway -- "/api/inventory/**" --> inventory[inventory-service]
-    gateway -- "/api/** còn lại" --> monolith["monolith<br/>catalog · cart"]
-    order -- "token service: đọc giỏ, tra sản phẩm<br/>(chỉ lúc checkout)" --> monolith
+    gateway -- "/api/cart/**" --> cart[cart-service]
+    gateway -- "/api/** còn lại" --> monolith["monolith<br/>catalog"]
+    order -- "token service: tra sản phẩm<br/>(chỉ lúc checkout)" --> monolith
+    order -- "token service: đọc giỏ và phiên bản<br/>(chỉ lúc checkout)" --> cart
+    cart -- "token service: tên, giá, shop" --> monolith
+    cart --- redis[(Redis)]
     inventory -- "token service: chủ sản phẩm" --> monolith
     order == "inventory-commands, payment-commands,<br/>order-events" ==> kafka{{Kafka}}
     kafka == "inventory-events, payment-events,<br/>shipping-events" ==> order
@@ -115,7 +123,7 @@ graph LR
     inventory == "inventory-events" ==> kafka
     kafka == "payment-commands" ==> payment[payment-service]
     payment == "payment-events" ==> kafka
-    kafka == "order-events (OrderPlaced: xoá giỏ)" ==> monolith
+    kafka == "order-events (OrderPlaced: xoá giỏ)" ==> cart
     kafka == "order-events (OrderSellerConfirmed)" ==> shipping[shipping-service]
     shipping == "shipping-events" ==> kafka
     kafka == "order-events" ==> notification[notification-service]
@@ -133,7 +141,8 @@ Mũi tên đậm là message qua Kafka, mũi tên thường là REST.
 
 - `web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API qua gateway bằng token của chính người dùng. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
 - `gateway` chỉ định tuyến, không kiểm tra JWT và không có logic nghiệp vụ. Nó không có route cho `/internal/**`, từ chối path mập mờ (`..`, `%2e`, `;`...), có timeout cho từng route và circuit breaker cho route Order và route inventory.
-- `order-service` chỉ gọi monolith lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Monolith chết thì đơn đã tạo vẫn thanh toán và xác nhận được, cả qua API lẫn trên web (đơn mang sẵn tên shop; trang đơn của người bán chỉ thiếu thông tin shop từ catalog); Order chết thì vẫn xem sản phẩm và sửa giỏ.
+- `cart-service` giữ giỏ trong Redis. Mỗi thay đổi (Lua script) tăng số phiên bản giỏ và ghi phiên bản đó lên dòng vừa đổi; nghe `OrderPlaced` để xoá những dòng không đổi kể từ lúc checkout. Catalog chết thì người mua vẫn xem được các dòng và số lượng (không có tên, giá); thêm sản phẩm thì `503`.
+- `order-service` chỉ gọi cart-service và monolith lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Monolith chết thì đơn đã tạo vẫn thanh toán và xác nhận được, cả qua API lẫn trên web (đơn mang sẵn tên shop; trang đơn của người bán chỉ thiếu thông tin shop từ catalog); Order chết thì vẫn xem sản phẩm và sửa giỏ (giỏ nằm ở cart-service).
 - Gọi nội bộ (`/internal/**`) dùng token service lấy bằng client credentials (`marketplace-order`, `marketplace-inventory`), chỉ vai trò `service` gọi được; token người dùng nhận 403. Mỗi bên gọi tự định nghĩa client và DTO của mình; mỗi bên nhận message tự định nghĩa record chỉ gồm field nó đọc.
 - Các database (`marketplace`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification`) nằm chung một container PostgreSQL, mỗi app một user riêng.
 
@@ -161,7 +170,7 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 | GET | `/api/cart` | người mua | 200 | |
 | PUT | `/api/cart/items/{productId}` | người mua | 200 (đặt số lượng 1–99) | 400, 404 |
 | DELETE | `/api/cart/items/{productId}` | người mua | 204 | |
-| POST | `/api/checkout` | người mua | 200 (các đơn ở `PENDING`) | 422 (giỏ rỗng, sản phẩm đã xoá), 503 (monolith không phản hồi; không tạo đơn nào) |
+| POST | `/api/checkout` | người mua | 200 (các đơn ở `PENDING`; header tuỳ chọn `Idempotency-Key`; checkout trùng nhận lại bộ đơn cũ, kèm `Idempotent-Replayed: true`) | 400 (`Idempotency-Key` sai định dạng), 422 (giỏ rỗng, sản phẩm đã xoá), 503 (cart-service hay monolith không phản hồi; không tạo đơn nào) |
 | GET | `/api/orders?page&size` | người mua | 200 | |
 | GET | `/api/orders/{id}` | người mua | 200 | 404 (kể cả đơn của người khác) |
 | POST | `/api/orders/{id}/pay` | người mua, chủ đơn | 202 (`PAYING`; đang `PAYING` thì không tạo lần thử mới) | 404, 409 (quá hạn hoặc không ở `RESERVED`) |
@@ -185,18 +194,20 @@ sequenceDiagram
     participant K as Kafka
     participant I as inventory-service
     participant P as payment-service
-    participant M as monolith (cart)
+    participant C as cart-service
+    participant M as monolith
     participant S as shipping-service
     participant N as notification-service
     B->>O: POST /api/checkout
-    O->>M: đọc giỏ, tra sản phẩm (REST)
+    O->>C: đọc giỏ và phiên bản (REST)
+    O->>M: tra sản phẩm (REST)
     O->>O: tạo đơn PENDING + outbox (ReserveStock, OrderPlaced), một transaction
     O-->>B: 200, đơn PENDING
     O->>K: ReserveStock (outbox, ~200 ms)
     K->>I: ReserveStock
     I->>K: StockReserved (hoặc StockReservationFailed → CANCELLED OUT_OF_STOCK)
     O->>K: OrderPlaced
-    K->>M: OrderPlaced → xoá các dòng đã đặt khỏi giỏ
+    K->>C: OrderPlaced → xoá các dòng đã đặt khỏi giỏ
     K->>O: StockReserved → RESERVED, hạn chót = now + 15 phút
     B->>O: POST /api/orders/{id}/pay
     O-->>B: 202, PAYING
@@ -237,14 +248,15 @@ Các script chạy trên stack đang chạy (`docker compose up -d`), tự bật
 |---|---|---|---|
 | K1 | Thanh toán thất bại: ví từ chối vì thiếu tiền, đơn quay về `RESERVED`; nạp tiền rồi thanh toán lại thì thành công; một đơn không trả tiền thì quá hạn bị huỷ và hàng về kho | `bash scripts/k1-payment-retry.sh` | In `K1 OK` (đo được: `declined: balance 0.00, order 10.00`; `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5) |
 | K2 | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công. Chưa có flash sale quy mô lớn (giai đoạn 5) | Không có script; test của `inventory-service` (xem [journal](docs/journal/phase-4-event-driven-saga.md)) | `./mvnw -B verify` xanh |
-| K3 | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử. Checkout trùng còn tạo đơn trùng (idempotency key ở giai đoạn 5) | Không có script; test `payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce` | `./mvnw -B verify` xanh. **Một phần** |
+| K3 | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử | Test `payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce` | `./mvnw -B verify` xanh |
+| K3 | Checkout trùng (gửi lại, hai tab, bấm lại) không tạo đơn trùng: 15 người mua × 20 vòng, mỗi vòng 5 checkout cùng lúc (2 cùng `Idempotency-Key`, 3 không có header) | `bash scripts/k3-duplicate-checkout.sh` (k6 trong Docker; kết quả ở `scripts/k6/results/k3-duplicate-checkout-phase-5a.json`) | In `K3 OK`: mỗi vòng đúng một `checkoutId`; đo được 300 vòng, 300 bộ đơn, 1.192 lần trả lại kết quả cũ ([journal](docs/journal/phase-5-concurrency-and-load.md)) |
 | K4 | Payment hoặc ví chết giữa lúc thanh toán: (a) dừng payment-service; (b) cắt proxy `wallet` | `bash scripts/k4-payment-outage.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | In `K4 OK` (đo được: (a) `PAID` 17 s sau khi payment bật lại; (b) 3 lần thử, `PAID` 3 s sau khi ví về) |
 | K4 | Kafka, Order, monolith chết: đơn chờ rồi đi tiếp, đơn đã có vẫn thanh toán được | `bash scripts/demo-outage-recovery.sh` | In `DEMO OK` và thời gian phục hồi |
 | K5 | Inventory chậm 5 s: breaker và bulkhead giữ trang xem sản phẩm; checkout không còn chờ Inventory | `bash scripts/k5-slow-inventory.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | Số liệu theo thang 4 mức; mức 3: checkout p95 11 ms trong pha chậm |
-| K6 | Message trùng và sai thứ tự: chạy đơn tới cuối luồng (`DELIVERED` và `CANCELLED`), chụp trạng thái (đơn, tồn kho, lần thử thanh toán, số dư, vận đơn, số email), đưa offset của mọi consumer group (order, inventory, payment, monolith, shipping, notification) về đầu, cho đọc lại toàn bộ | `bash scripts/k6-duplicate-replay.sh` | In `K6 OK`: trạng thái trước và sau y hệt, không có vận đơn mới, không có email thêm |
+| K6 | Message trùng và sai thứ tự: chạy đơn tới cuối luồng (`DELIVERED` và `CANCELLED`), chụp trạng thái (đơn, tồn kho, lần thử thanh toán, số dư, vận đơn, số email), đưa offset của mọi consumer group (order, inventory, payment, cart, shipping, notification) về đầu, cho đọc lại toàn bộ | `bash scripts/k6-duplicate-replay.sh` | In `K6 OK`: trạng thái trước và sau y hệt, không có vận đơn mới, không có email thêm |
 | M1 | Ví trả lời chậm hơn timeout nhưng đã trừ tiền: Payment gửi lại cùng `merchantTxnId` | `bash scripts/demo-payment-timeout.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | Đơn `PAID`, ví chỉ bị trừ một lần (đo được: `tries=2`); in `M1 OK` |
 
-Script phụ: `bash scripts/pending-to-reserved.sh [N]` đo thời gian `PENDING` → `RESERVED` lúc không tải (N checkout lần lượt, mặc định 50; `--shop 'Load test'` để đo lần baseline vừa xong); `bash scripts/k6/run-baseline.sh` đo baseline checkout qua gateway với 20 người mua (lưu vào `scripts/k6/results/checkout-baseline-phase-4.json`); `bash scripts/smoke.sh` đi cả luồng tới `DELIVERED` và đọc Mailpit.
+Script phụ: `bash scripts/pending-to-reserved.sh [N]` đo thời gian `PENDING` → `RESERVED` lúc không tải (N checkout lần lượt, mặc định 50; `--shop 'Load test'` để đo lần baseline vừa xong); `bash scripts/k6/run-baseline.sh` đo baseline checkout qua gateway với 20 người mua (lưu vào `scripts/k6/results/$RESULT.json`, mặc định `checkout-baseline-phase-5a`; kết quả giai đoạn 4 ở `checkout-baseline-phase-4.json`); `bash scripts/smoke.sh` đi cả luồng tới `DELIVERED` và đọc Mailpit.
 
 **Xem dead-letter topic.** Message lỗi nằm ở `<topic>-dlt` (ví dụ `inventory-commands-dlt`), kèm header cho biết topic, offset gốc và exception:
 
@@ -315,3 +327,4 @@ Mỗi lượt chạy mang tên `Execute plan · <branch> · <plan>`, nên `gh ru
 - **Giai đoạn 4, mốc 4a:** Kafka; Transactional Outbox tự viết và consumer idempotent có dead-letter topic trong `common`; tách Order thành service; checkout chạy bằng Saga, người mua bấm thanh toán trước hạn chót, ví giả trong process ([ADR-003](docs/adr/0003-transactional-outbox.md), [ADR-004](docs/adr/0004-split-order-in-phase-4.md), [journal](docs/journal/phase-4-event-driven-saga.md)). Checkout qua gateway: p50 13,3 ms, p95 25,0 ms, p99 51,1 ms (giai đoạn 3: 66,7 / 120,8 / 174,3 ms; throughput không so được vì vòng đo giờ chờ giỏ được xoá). `PENDING` → `RESERVED` lúc không tải: p50 khoảng 220 ms, p95 351–365 ms. M2–M4 có test và script chứng minh không còn xảy ra; đọc lại toàn bộ topic từ đầu không đổi gì (K6).
 - **Giai đoạn 4, mốc 4b:** `wallet-provider` (ví giả lập ngoài sàn, API key, giao dịch idempotent theo `merchantTxnId`); Payment gọi ví và gửi lại cùng `merchantTxnId` tới khi ví trả lời, ghi kết quả có điều kiện nên mỗi lần thử chỉ phát một kết quả; proxy `wallet` trong Toxiproxy. K1 và K4 đạt, M1 đã giải ([journal](docs/journal/phase-4-event-driven-saga.md)).
 - **Giai đoạn 4, mốc 4c — giai đoạn 4 hoàn thành:** `shipping-service` (giả lập hãng vận chuyển, choreography qua `shipping-events`; đơn tới `SHIPPING` rồi `DELIVERED`), `notification-service` (email tiếng Việt tới Mailpit, tra email người nhận qua Admin API của Keycloak bằng client `marketplace-notification`), nhãn giao hàng trên web. `smoke.sh` đi tới `DELIVERED` và kiểm tra email; `k6-duplicate-replay.sh` đọc lại cả shipping và notification mà không tạo vận đơn hay email mới. Orchestration cho thanh toán, choreography cho giao hàng, email và giỏ: [ADR-005](docs/adr/0005-orchestration-and-choreography.md). Giới hạn đã biết (email trùng, email người nhận được nhớ mãi...) ở [journal](docs/journal/phase-4-event-driven-saga.md). CI xanh (gồm `compose-smoke`); kiểm tra bằng mắt trên trình duyệt (giao diện web, `http://localhost:8025`) chờ người kiểm tra.
+- **Giai đoạn 5, mốc 5a:** Redis (AOF, ACL); `cart-service` giữ giỏ trong Redis với số phiên bản tăng mỗi lần giỏ đổi (không bao giờ lùi, kể cả khi Redis mất dữ liệu); monolith chỉ còn Catalog; Order ghi `(người mua, phiên bản giỏ)` và `Idempotency-Key` vào bảng `checkouts`, nên checkout trùng nhận lại đúng bộ đơn cũ; dòng người mua thêm lại ngay sau checkout không còn bị xoá ([ADR-007](docs/adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](docs/journal/phase-5-concurrency-and-load.md)). K3: 300 vòng, mỗi vòng một bộ đơn. Baseline checkout chậm hơn giai đoạn 4 (p50 48,1 ms, p95 105,0 ms, p99 136,8 ms so với 13,3 / 25,0 / 51,1 ms; khác máy đo, chưa tách nguyên nhân). CI sau khi đẩy nhánh và việc xem giao diện web bằng mắt chờ kiểm tra.
