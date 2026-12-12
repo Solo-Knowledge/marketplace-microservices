@@ -11,8 +11,8 @@ spring:
       imperative:
         factory: jdk
       connect-timeout: 1s
-      # The monolith route (catalog, cart, ...). Checkout now lives in the order service, which has
-      # its own timeout below.
+      # The global read timeout, for the monolith (catalog) and cart routes. Checkout lives in the order
+      # service, which has its own timeout below.
       read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:10s}
   cloud:
     circuitbreaker:

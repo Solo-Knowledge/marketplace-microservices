@@ -63,7 +63,7 @@ K3 không bao giờ tạo hai bộ đơn trong một vòng; mọi lần thất b
 | 5a, lần chạy 1 (bị nhiễu) | 117,2 ms | 233,2 ms | 318,8 ms | ≈ 36 (4.348 checkout) |
 
 - **Lần chạy 2** không vi phạm threshold nào: 9.933 vòng, mọi checkout `200` và `PENDING`, mọi giỏ rỗng trong 5 s.
-- **Lần chạy 1** chạy ngay sau K3 và **vi phạm** hai threshold: 1 checkout trả lỗi (`RestClientException: Request cancelled` khi đọc giỏ từ cart-service; Order không bắt loại lỗi này nên trả `500` thay vì `503`) và 12 giỏ chưa rỗng sau 5 s. Load trung bình của máy lúc đó lên tới 19 trên 2 vCPU; tôi cho rằng nguyên nhân là phần dồn lại của K3, nhưng chưa kiểm chứng. Lần chạy 2 bắt đầu sau khi load về khoảng 4.
+- **Lần chạy 1** chạy ngay sau K3 và **vi phạm** hai threshold: 1 checkout trả lỗi (`RestClientException: Request cancelled` khi đọc giỏ từ cart-service; lúc đó Order không bắt loại lỗi này nên trả `500` thay vì `503`; đã sửa sau đánh giá cuối, xem dưới) và 12 giỏ chưa rỗng sau 5 s. Load trung bình của máy lúc đó lên tới 19 trên 2 vCPU; tôi cho rằng nguyên nhân là phần dồn lại của K3, nhưng chưa kiểm chứng. Lần chạy 2 bắt đầu sau khi load về khoảng 4.
 - **Mục tiêu "không chậm hơn giai đoạn 4 quá vài mili giây" (spec 9.3) không đạt trên máy này**: p95 chậm hơn khoảng 80 ms. Chưa tách được bao nhiêu là do bước chống trùng, bao nhiêu do một chặng sang cart-service (cùng với một lần gọi Redis), bao nhiêu do máy khác nhau. Nên chạy lại giai đoạn 4 trên cùng máy để so cho đúng.
 
 ### Nợ đã trả
@@ -71,11 +71,13 @@ K3 không bao giờ tạo hai bộ đơn trong một vòng; mọi lần thất b
 - **"Dòng mới thêm lại bị xoá"** (nợ của 4a): người mua thêm lại đúng sản phẩm vào giỏ trước khi `OrderPlaced` tới thì dòng mới giờ được giữ, nhờ `changedAtVersion ≤ cartVersion` (`orderPlaced_lineChangedAfterCheckout_isKept`; trên stack thật trong `k6-duplicate-replay.sh`).
 - **K3, checkout trùng** (nợ của 4a): đơn trùng khi checkout lại trong khoảng trễ của outbox. Test `checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_sameCartVersionAgain_replaysTheSameOrders`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`, và `k3-duplicate-checkout.sh` trên stack thật.
 
+- **Lỗi đọc phản hồi `RestClientException`** (ví dụ `Request cancelled` khi hết read timeout lúc đang đọc body): `Carts` và `Monolith` giờ đổi thành `503`, retry cũng thử lại loại lỗi này (trừ `HttpClientErrorException` 4xx, vẫn đi thẳng ra như trước); `Catalog` của cart-service đổi thành `CatalogUnavailableException`, giỏ trả `detailsUnavailable=true`. Test dùng WireMock `MALFORMED_RESPONSE_CHUNK`. Chưa chạy lại load test.
+
 ### Giới hạn đã biết của 5a
 
 - **Sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa** (ADR-007). Cửa sổ vài trăm mili giây và cần một thao tác sửa giỏ xen giữa.
 - **Request thua cuộc đua phiên bản giỏ với một `Idempotency-Key` mới thì không ghi khoá đó**; gửi lại với khoá đó sau khi giỏ đã xoá nhận `422` (ADR-007).
-- **Bulkhead 100** chỉ vừa cho K3 (75 request cùng lúc); chưa có cơ sở nào khác cho con số này. Một lỗi đọc phản hồi (`RestClientException`, ví dụ `Request cancelled`) từ cart-service chưa được `Carts` đổi thành `503`; Order trả `500`.
+- **Bulkhead 100** chỉ vừa cho K3 (75 request cùng lúc); chưa có cơ sở nào khác cho con số này.
 - **Redis mất tới khoảng một giây ghi khi chết** (AOF `everysec`): giỏ có thể mất vài thay đổi cuối. Phiên bản giỏ thì không lùi.
 - **Độ trễ checkout cao hơn giai đoạn 4** (bảng trên), chưa được phân tách nguyên nhân.
 - **Chưa kiểm chứng**: CI (`test`, `compose-smoke`) sau khi đẩy nhánh chưa chạy ở thời điểm viết; giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt.

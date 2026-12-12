@@ -122,7 +122,9 @@ resilience4j:
         retry-exceptions:
           - org.springframework.web.client.ResourceAccessException
           - org.springframework.web.client.HttpServerErrorException
+          - org.springframework.web.client.RestClientException
         ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
           - io.github.resilience4j.circuitbreaker.CallNotPermittedException
           - io.github.resilience4j.bulkhead.BulkheadFullException
     instances:

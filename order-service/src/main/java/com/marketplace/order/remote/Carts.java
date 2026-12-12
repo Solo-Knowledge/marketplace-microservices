@@ -8,8 +8,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpServerErrorException;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -34,7 +34,9 @@ public class Carts {
     public CartView cartOf(String buyerId) {
         try {
             return calls.retryable(TARGET, () -> client.cart(buyerId));
-        } catch (ResourceAccessException | HttpServerErrorException | CallNotPermittedException
+        } catch (HttpClientErrorException ex) {
+            throw ex;
+        } catch (RestClientException | CallNotPermittedException
                  | BulkheadFullException | OAuth2AuthorizationException ex) {
             log.warn("The cart service could not be reached: {}", ex.toString());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The cart could not be read, try again");

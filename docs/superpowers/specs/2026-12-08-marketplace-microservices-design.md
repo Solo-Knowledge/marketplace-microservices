@@ -395,7 +395,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 - **Nợ mới của mốc 5a** (chi tiết ở [journal giai đoạn 5](../../journal/phase-5-concurrency-and-load.md)):
   - Sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa (ADR-007).
   - Request thua cuộc đua phiên bản giỏ với một `Idempotency-Key` mới không ghi khoá đó; gửi lại sau khi giỏ đã xoá nhận `422` (ADR-007).
-  - Lỗi đọc phản hồi từ cart-service (`RestClientException`, ví dụ `Request cancelled`) chưa được đổi thành `503`; Order trả `500`.
+  - Đã sửa sau đánh giá cuối: lỗi đọc phản hồi từ cart-service (`RestClientException`, ví dụ `Request cancelled`) trước đây trả `500`, nay `Carts` và `Monolith` đổi thành `503`.
   - Checkout chậm hơn giai đoạn 4 (p95 105,0 ms so với 25,0 ms), chưa tách nguyên nhân; bulkhead 100 cho cart và monolith chỉ dựa vào K3.
   - CI sau khi đẩy nhánh và giao diện web của 5a chưa được kiểm tra.
 - **Đã trả ở mốc 5a:**

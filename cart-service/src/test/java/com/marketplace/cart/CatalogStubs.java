@@ -39,6 +39,11 @@ record CatalogStubs(WireMockServer server) {
         return this;
     }
 
+    void catalogBodyCutShort() {
+        server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(1)
+                .willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
+    }
+
     void catalogDown() {
         server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(1)
                 .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));

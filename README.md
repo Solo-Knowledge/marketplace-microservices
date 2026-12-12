@@ -81,12 +81,13 @@ Client `marketplace-cli` bật *Direct Access Grants* (đổi mật khẩu lấy
 
 ## Phát triển
 
-Cần JDK 25 và Docker (test dùng PostgreSQL và Kafka thật qua Testcontainers, không cần Keycloak). Maven không cần cài, đã có Maven Wrapper.
+Cần JDK 25 và Docker (test dùng PostgreSQL, Kafka và Redis thật qua Testcontainers, không cần Keycloak). Maven không cần cài, đã có Maven Wrapper.
 
 ```bash
-docker compose up -d postgres keycloak kafka       # database, Keycloak và Kafka (localhost:9094)
+docker compose up -d postgres keycloak kafka redis # database, Keycloak, Kafka (localhost:9094) và Redis
 ./mvnw install -DskipTests                         # một lần: các app dùng module common
 ./mvnw -pl monolith spring-boot:run                # monolith (cổng 8090)
+./mvnw -pl cart-service spring-boot:run            # cart (8088)
 ./mvnw -pl order-service spring-boot:run           # order (8084), mỗi app một terminal
 ./mvnw -pl inventory-service spring-boot:run       # inventory (8082)
 ./mvnw -pl payment-service spring-boot:run         # payment (8083)
@@ -146,7 +147,7 @@ Mũi tên đậm là message qua Kafka, mũi tên thường là REST.
 - Gọi nội bộ (`/internal/**`) dùng token service lấy bằng client credentials (`marketplace-order`, `marketplace-inventory`), chỉ vai trò `service` gọi được; token người dùng nhận 403. Mỗi bên gọi tự định nghĩa client và DTO của mình; mỗi bên nhận message tự định nghĩa record chỉ gồm field nó đọc.
 - Các database (`marketplace`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification`) nằm chung một container PostgreSQL, mỗi app một user riêng.
 
-Lý do các quyết định: [ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md) (ranh giới service, gọi đồng bộ), [ADR-003](docs/adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](docs/adr/0004-split-order-in-phase-4.md) (tách Order), [ADR-005](docs/adr/0005-orchestration-and-choreography.md) (orchestration và choreography). Bên trong monolith, ranh giới giữa `catalog`, `cart` và `common` được kiểm tra bằng `ModularityTests`, test này cũng sinh sơ đồ PlantUML vào `monolith/target/spring-modulith-docs/`.
+Lý do các quyết định: [ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md) (ranh giới service, gọi đồng bộ), [ADR-003](docs/adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](docs/adr/0004-split-order-in-phase-4.md) (tách Order), [ADR-005](docs/adr/0005-orchestration-and-choreography.md) (orchestration và choreography). Bên trong monolith, ranh giới giữa `catalog` và `common` được kiểm tra bằng `ModularityTests`, test này cũng sinh sơ đồ PlantUML vào `monolith/target/spring-modulith-docs/`.
 
 ## API
 
@@ -185,7 +186,7 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 
 ### Checkout và Saga
 
-Một lần checkout tạo **một đơn cho mỗi shop**, chung `checkoutId`, trong **một** transaction của order-service, cùng các message `ReserveStock` và `OrderPlaced` ghi vào outbox, rồi trả `200` với các đơn ở `PENDING`. Giữ hàng và thanh toán chạy sau, qua Kafka; người mua theo dõi trạng thái trên trang đơn. Mỗi đơn đi Saga riêng (orchestration trong Order); việc xoá giỏ ở monolith nghe `OrderPlaced` (choreography).
+Một lần checkout tạo **một đơn cho mỗi shop**, chung `checkoutId`, trong **một** transaction của order-service, cùng các message `ReserveStock` và `OrderPlaced` ghi vào outbox, rồi trả `200` với các đơn ở `PENDING`. Giữ hàng và thanh toán chạy sau, qua Kafka; người mua theo dõi trạng thái trên trang đơn. Mỗi đơn đi Saga riêng (orchestration trong Order); việc xoá giỏ ở cart-service nghe `OrderPlaced` (choreography).
 
 ```mermaid
 sequenceDiagram
@@ -234,9 +235,9 @@ sequenceDiagram
 - **Không xử lý hai lần:** mọi consumer ghi `message-id` vào `processed_messages` trong cùng transaction với thay đổi; message trùng bị bỏ qua.
 - **Message hỏng** vào `<topic>-dlt` ngay; lỗi tạm thời của hạ tầng (database chết) được thử lại không giới hạn; lỗi khác thử 3 lần rồi vào `<topic>-dlt`. Cách xem ở [Kịch bản lỗi](#kịch-bản-lỗi).
 - **Lưới an toàn của Inventory:** hàng giữ cho một đơn không được chốt hay trả trong 24 giờ thì tự trả về kho (đổi bằng `INVENTORY_RESERVATION_TTL`, ví dụ `2m` để demo).
-- Giỏ được xoá sau khi monolith nhận `OrderPlaced`, nên có một khoảng trễ nhỏ; checkout lại trong khoảng đó tạo đơn trùng (giới hạn đã biết, chờ idempotency key ở giai đoạn 5).
+- Giỏ được xoá sau khi cart-service nhận `OrderPlaced`, nên có một khoảng trễ nhỏ; checkout lại trong khoảng đó nhận lại bộ đơn cũ thay vì tạo đơn trùng (đã giải quyết ở 5a, xem [ADR-007](docs/adr/0007-what-counts-as-a-duplicate-checkout.md)).
 
-Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith).
+Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith và cart-service).
 
 Request mẫu (cú pháp VS Code REST Client): [http/catalog.http](http/catalog.http), [http/checkout.http](http/checkout.http).
 

@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpServerErrorException;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 
 /** Product details from the catalog. One read, no retry: the timeout is short and the caller degrades. */
 @Component
@@ -32,7 +32,9 @@ class Catalog {
                 List<UUID> chunk = distinct.subList(from, Math.min(from + MAX_IDS, distinct.size()));
                 client.products(chunk).products().forEach(product -> found.put(product.productId(), product));
             }
-        } catch (ResourceAccessException | HttpServerErrorException | OAuth2AuthorizationException ex) {
+        } catch (HttpClientErrorException ex) {
+            throw ex;
+        } catch (RestClientException | OAuth2AuthorizationException ex) {
             throw new CatalogUnavailableException(ex);
         }
         return found;
