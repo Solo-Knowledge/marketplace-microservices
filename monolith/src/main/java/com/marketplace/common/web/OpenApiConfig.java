@@ -13,7 +13,7 @@ class OpenApiConfig {
     @Bean
     OpenAPI monolithOpenApi() {
         return new OpenAPI()
-                .info(new Info().title("Marketplace monolith: catalog, cart").version("phase-4"))
+                .info(new Info().title("Marketplace monolith: catalog").version("phase-5"))
                 .addServersItem(new Server().url("/").description("Through the gateway"));
     }
 }
