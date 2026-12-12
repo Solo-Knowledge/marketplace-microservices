@@ -110,6 +110,31 @@
       ]
     },
     {
+      "clientId": "marketplace-cart",
+      "name": "Cart service calling the catalog (secret: local development only)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "cart-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "marketplace-notification",
       "description": "local development only",
       "name": "Notification service reading user emails (secret: local development only)",
@@ -606,6 +631,14 @@
       "username": "service-account-marketplace-inventory",
       "enabled": true,
       "serviceAccountClientId": "marketplace-inventory",
+      "realmRoles": [
+        "service"
+      ]
+    },
+    {
+      "username": "service-account-marketplace-cart",
+      "enabled": true,
+      "serviceAccountClientId": "marketplace-cart",
       "realmRoles": [
         "service"
       ]
