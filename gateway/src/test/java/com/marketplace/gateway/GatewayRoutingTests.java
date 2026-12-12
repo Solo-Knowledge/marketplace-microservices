@@ -9,6 +9,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,7 +43,8 @@ import org.wiremock.spring.InjectWireMock;
 @EnableWireMock({
         @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
-        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
+        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL"),
+        @ConfigureWireMock(name = "cart", baseUrlProperties = "CART_URL")})
 class GatewayRoutingTests {
 
     @LocalServerPort
@@ -56,6 +59,9 @@ class GatewayRoutingTests {
     @InjectWireMock("order")
     WireMockServer order;
 
+    @InjectWireMock("cart")
+    WireMockServer cart;
+
     @Autowired
     CircuitBreakerRegistry breakers;
 
@@ -69,6 +75,9 @@ class GatewayRoutingTests {
         order.resetAll();
         order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
         order.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
+        cart.resetAll();
+        cart.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"cart\"}")));
+        cart.stubFor(put(anyUrl()).willReturn(okJson("{\"from\":\"cart\"}")));
     }
 
     @Test
@@ -234,6 +243,35 @@ class GatewayRoutingTests {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("\"o\"");
+    }
+
+    @Test
+    void cartPaths_goToTheCartService() throws Exception {
+        String id = "7f3c1c1e-0000-4000-8000-000000000001";
+
+        var read = send("/api/cart");
+        var write = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/cart/items/" + id))
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"quantity\":2}"))
+                .header("Content-Type", "application/json").timeout(Duration.ofSeconds(5)).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(read.statusCode()).isEqualTo(200);
+        assertThat(read.body()).contains("cart");
+        assertThat(write.statusCode()).isEqualTo(200);
+        cart.verify(getRequestedFor(urlEqualTo("/api/cart")));
+        cart.verify(putRequestedFor(urlEqualTo("/api/cart/items/" + id)));
+        assertThat(monolith.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void cartApiDocs_areRouted() throws Exception {
+        cart.stubFor(get("/v3/api-docs").willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"c\"}}")));
+
+        var response = send("/v3/api-docs/cart");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"c\"");
+        cart.verify(getRequestedFor(urlEqualTo("/v3/api-docs")));
     }
 
     private HttpResponse<String> postTo(String path) throws IOException, InterruptedException {

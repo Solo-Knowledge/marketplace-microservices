@@ -39,7 +39,7 @@ public final class ApiDtos {
             @Nullable BigDecimal unitPrice, int quantity, @Nullable BigDecimal lineTotal, boolean available) {
     }
 
-    public record Cart(List<CartItem> items, BigDecimal total) {
+    public record Cart(long version, List<CartItem> items, @Nullable BigDecimal total, boolean detailsUnavailable) {
 
         public int quantityOf(UUID productId) {
             return items.stream().filter(item -> item.productId().equals(productId))

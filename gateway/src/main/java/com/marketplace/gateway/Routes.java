@@ -92,6 +92,16 @@ class Routes {
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
+    // Declared before the monolith route, which also matches /api/**. No breaker, like the monolith route.
+    @Bean
+    RouterFunction<ServerResponse> cartRoute(@Value("${marketplace.gateway.cart.url}") String cartUrl) {
+        return route("cart")
+                .route(path("/api/cart", "/api/cart/**"), http())
+                .before(uri(cartUrl))
+                .onError(ResourceAccessException.class, Routes::upstreamFailed)
+                .build();
+    }
+
     @Bean
     RouterFunction<ServerResponse> monolithRoute(@Value("${marketplace.gateway.monolith.url}") String monolithUrl) {
         return route("monolith")
@@ -104,7 +114,8 @@ class Routes {
     @Bean
     RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.monolith.url}") String monolithUrl,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
-            @Value("${marketplace.gateway.order.url}") String orderUrl) {
+            @Value("${marketplace.gateway.order.url}") String orderUrl,
+            @Value("${marketplace.gateway.cart.url}") String cartUrl) {
         return route("monolith-api-docs")
                 .route(path("/v3/api-docs/monolith"), http())
                 .before(uri(monolithUrl))
@@ -118,6 +129,11 @@ class Routes {
                 .and(route("order-api-docs")
                         .route(path("/v3/api-docs/order"), http())
                         .before(uri(orderUrl))
+                        .before(setPath("/v3/api-docs"))
+                        .build())
+                .and(route("cart-api-docs")
+                        .route(path("/v3/api-docs/cart"), http())
+                        .before(uri(cartUrl))
                         .before(setPath("/v3/api-docs"))
                         .build());
     }

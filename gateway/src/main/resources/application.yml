@@ -34,6 +34,8 @@ marketplace:
       url: ${ORDER_URL:http://localhost:8084}
       read-timeout: ${GATEWAY_ORDER_TIMEOUT:10s}
       breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
+    cart:
+      url: ${CART_URL:http://localhost:8088}
 # Same starting values as the monolith's breakers (phase 3 design, 6.6).
 resilience4j:
   circuitbreaker:
@@ -67,3 +69,5 @@ springdoc:
         url: /v3/api-docs/inventory
       - name: order
         url: /v3/api-docs/order
+      - name: cart
+        url: /v3/api-docs/cart

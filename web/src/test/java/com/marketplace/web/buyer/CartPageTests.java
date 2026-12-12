@@ -75,6 +75,21 @@ class CartPageTests {
     }
 
     @Test
+    void cart_detailsUnavailable_showsQuantitiesAndMessage() {
+        api.expect(requestTo(API + "/api/cart"))
+                .andRespond(withSuccess("""
+                        {"version":4,"items":[{"productId":"%s","shopId":null,"name":null,"unitPrice":null,"quantity":3,"lineTotal":null,"available":true}],"total":null,"detailsUnavailable":true}"""
+                        .formatted(P1), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/cart").with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Không tải được thông tin sản phẩm, thử lại sau.",
+                P1.toString().substring(0, 8), "—", "Thanh toán");
+        assertThat(result).bodyText().contains("value=\"3\"");
+    }
+
+    @Test
     void changeQuantity_returnsUpdatedCartFragment() {
         api.expect(requestTo(API + "/api/cart/items/" + P1)).andExpect(method(PUT))
                 .andExpect(content().json("{\"quantity\":4}"))
@@ -178,7 +193,7 @@ class CartPageTests {
     }
 
     static String cartWithTotal(String total, String... items) {
-        return "{\"items\":[%s],\"total\":%s}".formatted(String.join(",", items), total);
+        return "{\"version\":1,\"items\":[%s],\"total\":%s,\"detailsUnavailable\":false}".formatted(String.join(",", items), total);
     }
 
     static String itemJson(UUID productId, String name, String price, int quantity, boolean available) {
