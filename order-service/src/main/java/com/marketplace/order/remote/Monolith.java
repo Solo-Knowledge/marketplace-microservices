@@ -1,6 +1,5 @@
 package com.marketplace.order.remote;
 
-import com.marketplace.order.remote.MonolithDtos.CartLine;
 import com.marketplace.order.remote.MonolithDtos.Product;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
@@ -20,7 +19,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Reads the cart and the product details from the monolith. Both reads are safe to repeat, so both are
+ * Reads the product details from the monolith. The read is safe to repeat, so it is
  * retried; whatever stops them from getting an answer (network, timeout, 5xx, open breaker) is reported
  * as 503.
  */
@@ -41,10 +40,6 @@ public class Monolith {
         this.calls = calls;
     }
 
-    public List<CartLine> cartOf(String buyerId) {
-        return call(() -> client.cart(buyerId).lines());
-    }
-
     public Map<UUID, Product> products(Collection<UUID> ids) {
         List<UUID> distinct = ids.stream().distinct().toList();
         Map<UUID, Product> found = new HashMap<>();
@@ -61,7 +56,7 @@ public class Monolith {
         } catch (ResourceAccessException | HttpServerErrorException | CallNotPermittedException
                  | BulkheadFullException | OAuth2AuthorizationException ex) {
             log.warn("The monolith could not be reached: {}", ex.toString());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The cart could not be read, try again");
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The product details could not be read, try again");
         }
     }
 }

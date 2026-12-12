@@ -4,45 +4,68 @@ import com.marketplace.common.error.UnprocessableException;
 import com.marketplace.order.OrderDtos.CheckoutOrder;
 import com.marketplace.order.OrderDtos.CheckoutResponse;
 import com.marketplace.order.remote.Monolith;
-import com.marketplace.order.remote.MonolithDtos.CartLine;
+import com.marketplace.order.remote.CartDtos.CartLine;
+import com.marketplace.order.remote.CartDtos.CartView;
+import com.marketplace.order.remote.Carts;
 import com.marketplace.order.remote.MonolithDtos.Product;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Turns a cart into one order per shop. The monolith is read outside the transaction; the orders, the
+ * Turns a cart into one order per shop. The cart and the products are read outside the transaction; the orders, the
  * stock reservations to ask for and the OrderPlaced events are then written in one transaction, so
  * either all of them exist or none do.
  */
 @Service
 class CheckoutService {
 
+    private final Carts carts;
     private final Monolith monolith;
+    private final Checkouts checkouts;
     private final OrderRepository orders;
     private final SagaCommands commands;
     private final OrderEvents events;
     private final TransactionTemplate transaction;
 
-    CheckoutService(Monolith monolith, OrderRepository orders, SagaCommands commands, OrderEvents events,
+    CheckoutService(Carts carts, Monolith monolith, Checkouts checkouts, OrderRepository orders, SagaCommands commands, OrderEvents events,
             PlatformTransactionManager transactionManager) {
+        this.carts = carts;
         this.monolith = monolith;
+        this.checkouts = checkouts;
         this.orders = orders;
         this.commands = commands;
         this.events = events;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    CheckoutResponse checkout(String buyerId) {
-        List<CartLine> cartLines = monolith.cartOf(buyerId);
-        if (cartLines.isEmpty()) {
+    record CheckoutResult(CheckoutResponse response, boolean replayed) {
+    }
+
+    CheckoutResult checkout(String buyerId, @Nullable String idempotencyKey) {
+        if (idempotencyKey != null) {
+            Optional<UUID> known = checkouts.byKey(buyerId, idempotencyKey);
+            if (known.isPresent()) {
+                return replay(known.get());
+            }
+        }
+        CartView cart = carts.cartOf(buyerId);
+        Optional<UUID> sameCart = checkouts.byCartVersion(buyerId, cart.version());
+        if (sameCart.isPresent()) {
+            return replay(sameCart.get());
+        }
+        if (cart.lines().isEmpty()) {
             throw new UnprocessableException("Cart is empty");
         }
+        List<CartLine> cartLines = cart.lines();
         Map<UUID, Product> products = monolith.products(cartLines.stream().map(CartLine::productId).toList());
         requireAllExist(cartLines, products);
 
@@ -50,20 +73,44 @@ class CheckoutService {
                 line -> products.get(line.productId()).shopId(), LinkedHashMap::new, Collectors.toList()));
 
         UUID checkoutId = UUID.randomUUID();
-        List<CheckoutOrder> placed = transaction.execute(status -> linesByShop.entrySet().stream()
-                .map(shop -> place(checkoutId, buyerId, shop.getValue(), products))
-                .toList());
-        return new CheckoutResponse(checkoutId, placed);
+        try {
+            List<CheckoutOrder> placed = transaction.execute(status -> {
+                List<CheckoutOrder> created = linesByShop.entrySet().stream()
+                        .map(shop -> place(checkoutId, buyerId, cart.version(), shop.getValue(), products))
+                        .toList();
+                checkouts.record(checkoutId, buyerId, cart.version(), idempotencyKey);
+                return created;
+            });
+            return new CheckoutResult(new CheckoutResponse(checkoutId, placed), false);
+        } catch (DuplicateKeyException ex) {
+            // A concurrent checkout of the same cart (or with the same key) won; return its orders.
+            Optional<UUID> winner = idempotencyKey == null ? Optional.empty()
+                    : checkouts.byKey(buyerId, idempotencyKey);
+            if (winner.isEmpty()) {
+                winner = checkouts.byCartVersion(buyerId, cart.version());
+            }
+            if (winner.isEmpty()) {
+                throw ex;
+            }
+            return replay(winner.get());
+        }
     }
 
-    private CheckoutOrder place(UUID checkoutId, String buyerId, List<CartLine> shopLines,
+    private CheckoutResult replay(UUID checkoutId) {
+        List<CheckoutOrder> existing = orders.findByCheckoutIdOrderByCreatedAtAscIdAsc(checkoutId).stream()
+                .map(CheckoutOrder::from)
+                .toList();
+        return new CheckoutResult(new CheckoutResponse(checkoutId, existing), true);
+    }
+
+    private CheckoutOrder place(UUID checkoutId, String buyerId, long cartVersion, List<CartLine> shopLines,
             Map<UUID, Product> products) {
         Product first = products.get(shopLines.getFirst().productId());
         List<OrderLine> lines = shopLines.stream()
                 .map(line -> toOrderLine(line, products.get(line.productId())))
                 .toList();
         Order order = orders.save(new Order(checkoutId, buyerId, first.shopId(), first.shopName(),
-                first.ownerId(), lines));
+                first.ownerId(), lines, cartVersion));
         commands.reserveStock(order);
         events.publish(order, "OrderPlaced");
         return CheckoutOrder.from(order);

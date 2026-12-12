@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 record OrderSnapshot(UUID orderId, UUID checkoutId, String buyerId, UUID shopId, String shopName, String sellerId,
         OrderStatus status, @Nullable CancelReason cancelReason, BigDecimal total,
         @Nullable Instant paymentDeadline, @Nullable UUID paymentAttemptId, @Nullable String paymentFailure,
-        @Nullable String trackingCode, List<Line> lines, Instant createdAt, Instant updatedAt, long version) {
+        @Nullable String trackingCode, @Nullable Long cartVersion, List<Line> lines, Instant createdAt, Instant updatedAt, long version) {
 
     record Line(UUID productId, String productName, BigDecimal unitPrice, int quantity) {
     }
@@ -23,6 +23,7 @@ record OrderSnapshot(UUID orderId, UUID checkoutId, String buyerId, UUID shopId,
                 order.getShopName(), order.getSellerId(), order.getStatus(), order.getCancelReason(),
                 order.getTotal(), order.getPaymentDeadline(), order.getPaymentAttemptId(),
                 order.getPaymentFailure(), order.getTrackingCode(),
+                order.getCartVersion(),
                 order.getLines().stream()
                         .map(line -> new Line(line.getProductId(), line.getProductName(), line.getUnitPrice(),
                                 line.getQuantity()))

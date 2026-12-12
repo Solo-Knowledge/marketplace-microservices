@@ -14,10 +14,14 @@ spring:
       imperative:
         # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
         factory: jdk
-    # Checkout calls the monolith directly, not through the gateway.
+    # Checkout calls the monolith and the cart service directly, not through the gateway.
     serviceclient:
       monolith:
         base-url: ${MONOLITH_URL:http://localhost:8090}
+        connect-timeout: 1s
+        read-timeout: 2s
+      cart:
+        base-url: ${CART_URL:http://localhost:8088}
         connect-timeout: 1s
         read-timeout: 2s
   kafka:
@@ -94,6 +98,8 @@ resilience4j:
     instances:
       monolith:
         base-config: default
+      cart:
+        base-config: default
   bulkhead:
     configs:
       default:
@@ -102,9 +108,11 @@ resilience4j:
     instances:
       monolith:
         base-config: default
+      cart:
+        base-config: default
   retry:
-    instances:
-      monolith:
+    configs:
+      default:
         # Total attempts, the first one included.
         max-attempts: 2
         wait-duration: 100ms
@@ -114,3 +122,8 @@ resilience4j:
         ignore-exceptions:
           - io.github.resilience4j.circuitbreaker.CallNotPermittedException
           - io.github.resilience4j.bulkhead.BulkheadFullException
+    instances:
+      monolith:
+        base-config: default
+      cart:
+        base-config: default

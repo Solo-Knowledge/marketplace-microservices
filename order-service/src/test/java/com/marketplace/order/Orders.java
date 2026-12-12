@@ -16,7 +16,7 @@ record Orders(JdbcTemplate jdbc) {
     }
 
     void clean() {
-        jdbc.execute("TRUNCATE order_lines, orders, outbox");
+        jdbc.execute("TRUNCATE order_lines, orders, checkouts, outbox");
     }
 
     /** An order with one line of 10.00, created now. */
