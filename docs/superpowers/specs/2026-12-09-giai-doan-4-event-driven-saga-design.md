@@ -125,6 +125,7 @@ Event chỉ mang `buyerId` và `sellerId`, tức `sub` của Keycloak. Email n�
 | 6.3.3: giãn cách giữa các lần gửi lại | Tính từ `tries` của lần thử | Không cần cột lịch riêng; giãn cách 1 s, 2 s, 4 s... tới mức tối đa |
 | 6.3.3: ghi kết quả của lần thử | Ghi có điều kiện `status = 'PENDING'` | Hai runner cùng giữ một lần thử chỉ phát một kết quả (`settle_twice_publishesOnce`) |
 | 7.5: wallet-provider | Không phụ thuộc `common` | Nó là bên ngoài sàn; dùng chung module sẽ buộc deploy cùng lúc (phản mục tiêu ở mục 2) |
+| 6.2: `ShipmentDelivered` chỉ mang `orderId` | Mang cả `trackingCode`, như `ShipmentDispatched` | `ShipmentDelivered` đến trước `ShipmentDispatched` (K6) vẫn đưa đơn sang `DELIVERED` kèm mã vận đơn; sau `DELIVERED` trạng thái không lùi nên `ShipmentDispatched` đến sau bị bỏ qua ([ADR-005](../../adr/0005-orchestration-and-choreography.md)) |
 
 ## 5. Kiến trúc sau giai đoạn 4
 
@@ -201,7 +202,7 @@ Database của Order tên là `orders` vì `order` là từ khoá SQL *(quyết 
 | `PaymentSucceeded` | `attemptId`, `orderId` |
 | `PaymentFailed` | `attemptId`, `orderId`, `reason` (`INSUFFICIENT_FUNDS`) |
 | `ShipmentDispatched` | `orderId`, `trackingCode` |
-| `ShipmentDelivered` | `orderId` |
+| `ShipmentDelivered` | `orderId`, `trackingCode` |
 | Event của Order (`OrderPlaced`, `OrderReserved`, `OrderPaymentStarted`, `OrderPaymentFailed`, `OrderPaid`, `OrderSellerConfirmed`, `OrderShipped`, `OrderDelivered`, `OrderCancelled`) | Toàn bộ trạng thái đơn: `orderId`, `checkoutId`, `buyerId`, `shopId`, `shopName`, `sellerId`, `status`, `cancelReason`, `total`, `paymentDeadline`, `paymentAttemptId`, `paymentFailure`, `trackingCode`, `lines[{productId, productName, unitPrice, quantity}]`, `createdAt`, `updatedAt`, `version` |
 
 Message chỉ được **thêm field**. Muốn đổi nghĩa một field thì phải tạo loại message mới.

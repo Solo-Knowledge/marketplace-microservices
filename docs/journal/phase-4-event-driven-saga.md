@@ -1,6 +1,6 @@
 # Giai đoạn 4 — Event-driven và Saga
 
-Giai đoạn 4 chia ba mốc (4a, 4b, 4c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 4](../superpowers/specs/2026-12-09-giai-doan-4-event-driven-saga-design.md). Lý do các quyết định: [ADR-003](../adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](../adr/0004-split-order-in-phase-4.md) (tách Order).
+Giai đoạn 4 chia ba mốc (4a, 4b, 4c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 4](../superpowers/specs/2026-12-09-giai-doan-4-event-driven-saga-design.md). Lý do các quyết định: [ADR-003](../adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](../adr/0004-split-order-in-phase-4.md) (tách Order), [ADR-005](../adr/0005-orchestration-and-choreography.md) (orchestration và choreography).
 
 ## 4a — Xương sống Saga
 
@@ -234,3 +234,69 @@ Mỗi con số là một lần chạy, chưa lặp lại nhiều lần nên chư
 - K1 chỉ kiểm tra gián tiếp việc hai lần thanh toán dùng `merchantTxnId` khác nhau (khẳng định ví bị trừ thêm 2 lần), không so sánh trực tiếp hai mã.
 
 Hai khoản nợ của 4a đã trả: "ví giả tạm thời" (thay bằng `wallet-provider`) và "`PaymentAttempt.record()` đọc rồi mới ghi" (sửa bằng ghi có điều kiện, test `settle_twice_publishesOnce`).
+
+## 4c — Giao hàng, email và hoàn thiện giai đoạn
+
+### Đã làm
+
+- **`shipping-service`** (cổng 8086, database `shipping`): nghe `OrderSellerConfirmed` trên `order-events`, tạo vận đơn (khoá chính `order_id`, nên tạo vận đơn cũng idempotent), một job mỗi giây chuyển vận đơn sang `IN_TRANSIT` sau `SHIPPING_DISPATCH_DELAY` (mặc định 30 s) và `DELIVERED` sau thêm `SHIPPING_DELIVERY_DELAY` (mặc định 60 s), cả hai gửi qua outbox lên `shipping-events`. Không có API HTTP.
+- **Order nghe `shipping-events`**: `SHIPPING`, `DELIVERED`; web có nhãn giao hàng và hiện mã vận đơn. `trackingCode` có trong cả `ShipmentDispatched` lẫn `ShipmentDelivered`, nên `ShipmentDelivered` đến trước vẫn cho đơn `DELIVERED` kèm mã ([ADR-005](../adr/0005-orchestration-and-choreography.md)).
+- **`notification-service`** (cổng 8087, database `notification`): nghe `order-events`, gửi email tiếng Việt qua SMTP tới Mailpit (cổng 8025); chống trùng bằng `processed_messages`; email người nhận lấy từ Admin API của Keycloak bằng service account của client `marketplace-notification`, có cache.
+- **Hạ tầng**: Dockerfile, init Postgres, Compose (shipping, notification, `mailpit:v1.27.10`), CI đặt `SHIPPING_DISPATCH_DELAY` và `SHIPPING_DELIVERY_DELAY` 2 s; `lib.sh` thêm `MAILPIT_URL`, `mail_subjects`, `wait_mail`; `smoke.sh` đi tới `DELIVERED` và kiểm tra 3 email; `k6-duplicate-replay.sh` thêm shipping và notification vào snapshot (số vận đơn, số email theo đơn) và vào danh sách service bị dừng rồi bật lại.
+
+### Phát hiện khi chạy trên stack thật: `401` từ Admin API của Keycloak
+
+Lần chạy đầu trên Compose, notification-service nhận `401` ("Expected audience not available in the token") khi gọi Admin API của Keycloak 26.8, nên không tra được email và message cứ bị thử lại. Nguyên nhân: token của service account phải có audience của Admin API, mà audience đó đến từ client scope `kc-admin-api`; client `marketplace-notification` chưa có scope này. Không phải do hostname (thử `KC_HOSTNAME_ADMIN` và các biến thể backchannel đều không đổi gì; lấy token qua `keycloak:8080` chạy đúng khi đã có scope).
+
+Sửa: thêm `kc-admin-api` vào `defaultClientScopes` của client `marketplace-notification` trong `keycloak/marketplace-realm.json`. **Test đơn vị không bắt được lỗi này vì chúng giả lập (stub) Keycloak**; chỉ chạy trên stack thật mới thấy. Hệ quả vận hành: Keycloak chỉ import realm khi volume còn mới, nên stack đã có volume phải chạy `docker compose down -v` để nạp lại realm.
+
+### Đã kiểm tra trên stack thật (khi làm Task 5, `down -v`, độ trễ giao hàng 2 s)
+
+- `./mvnw -B verify` BUILD SUCCESS (trên cây đã gộp, trước khi sửa Keycloak).
+- `smoke.sh`: `SMOKE OK`, đơn tới `DELIVERED`, đủ 3 email trong Mailpit (đã thanh toán gửi người mua, đơn mới đã thanh toán gửi người bán, đã giao thành công gửi người mua). Tiêu đề có dấu tiếng Việt đọc đúng qua API của Mailpit.
+- `k6-duplicate-replay.sh`: `K6 OK`, hai snapshot y hệt, kể cả số vận đơn và số email.
+- `demo-outage-recovery.sh`: `DEMO OK`. `k1-payment-retry.sh`: thoát 0.
+
+**Chưa kiểm tra** (chờ người kiểm tra): CI `compose-smoke` trên GitHub; xem nội dung email bằng mắt ở `http://localhost:8025`; giao diện web (nhãn giao hàng, mã vận đơn) trên trình duyệt; chạy lại `k4-payment-outage.sh`, `demo-payment-timeout.sh` (M1) sau khi thêm shipping và notification vào Compose.
+
+### Giới hạn đã biết (4c)
+
+- **Email có thể trùng.** Notification ghi `processed_messages`, gửi SMTP, rồi commit. Service chết sau khi SMTP đã nhận thư nhưng trước khi commit thì message được xử lý lại và người nhận có hai thư. Chọn "có thể trùng" hơn "có thể mất" ([ADR-005](../adr/0005-orchestration-and-choreography.md)). Không có test tái hiện tình huống này.
+- **Email người nhận được nhớ mãi.** Cache của Notification là `ConcurrentHashMap` không hết hạn: đổi email trên Keycloak thì phải khởi động lại notification-service mới có hiệu lực.
+- **Email đầu tiên có thể chậm khi Keycloak chết.** Người nhận chưa có trong cache mà Keycloak chết thì message được thử lại tới khi Keycloak sống lại (không mất, nhưng đến muộn). Người nhận đã có trong cache thì không bị ảnh hưởng.
+- **Vận đơn không bao giờ thất bại.** Shipping là giả lập: không có giao thất bại, trả hàng hay huỷ vận đơn, nên Saga không có bù trừ cho giao hàng. Đơn đã `SHIPPING` thì chỉ đi tới `DELIVERED`.
+- `processed_messages` của hai service mới cũng không được dọn (như các service khác); message hỏng ở `shipping-events-dlt` hay `order-events-dlt` phải xử lý tay.
+
+## Tổng kết giai đoạn 4
+
+### M1–M4: trước và sau
+
+| # | Giai đoạn 3 | Sau giai đoạn 4 | Mốc |
+|---|---|---|---|
+| M1 | Ví thu tiền nhưng trả lời quá hạn: đơn huỷ, khách mất tiền | Payment gửi lại cùng `merchantTxnId`, ví trả kết quả đã lưu, đơn `PAID`, ví chỉ trừ một lần (`tries=2`); Order không huỷ đơn `PAYING` | 4a (không huỷ `PAYING`), 4b (gửi lại cùng mã) |
+| M2 | Thu tiền xong, commit thất bại: hàng kẹt `reserved` | `PAID` và `CommitStock` cùng transaction, thử lại tới khi xong | 4a |
+| M3 | Release thất bại sau khi huỷ: hàng kẹt | Huỷ và `ReleaseStock` cùng transaction, thử lại tới khi xong | 4a |
+| M4 | Monolith chết giữa chừng: đơn và hàng kẹt | Outbox giữ message khi Kafka chết; Order chết thì kết quả chờ trong Kafka; checkout ghi mọi đơn trong một transaction | 4a |
+
+Chi tiết test và script ở các bảng của 4a và 4b phía trên.
+
+### K1, K3, K4, K6
+
+| # | Kết quả | Bằng chứng |
+|---|---|---|
+| K1 | Đạt | `declined: balance 0.00, order 10.00`; nạp tiền rồi thanh toán lại thành công; đơn quá hạn `RESERVED` sang `CANCELLED` trong 30 s, tồn kho về 5 (`k1-payment-retry.sh`) |
+| K3 | Một phần | Thanh toán hai lần chỉ tạo một lần thử; ví trừ tối đa một lần mỗi lần thử. Checkout trùng còn tạo đơn trùng, chờ idempotency key ở giai đoạn 5 |
+| K4 | Đạt | Payment dừng: `PAID` 17 s sau khi bật lại; ví bị cắt: 3 lần thử, `PAID` 3 s sau khi ví về; Kafka, Order, monolith chết: `demo-outage-recovery.sh` |
+| K6 | Đạt | Đọc lại hơn 113 nghìn message từ đầu (4a) cho order, inventory, payment, monolith; 4c thêm shipping và notification, trạng thái y hệt, không vận đơn hay email mới |
+
+### Số liệu đã có
+
+- Checkout qua gateway: p50 / p95 / p99 13,3 / 25,0 / 51,1 ms (giai đoạn 3: 66,7 / 120,8 / 174,3 ms).
+- `PENDING` → `RESERVED` lúc không tải: p50 khoảng 220 ms, p95 351–365 ms.
+- K5 mức 3: checkout p95 11 ms trong pha chậm ở 80 request/giây (giai đoạn 3: 2.117 ms).
+- Phục hồi: Kafka tắt, đơn sang `RESERVED` 49 s sau khi bật lại; Order bị `kill`, 43 s; K4 (a) 17 s, (b) 3 s.
+- Mỗi con số là một lần chạy, chưa lặp nhiều lần. Chưa đo ở 4c: thời gian từ `SELLER_CONFIRMED` tới `DELIVERED` ngoài các độ trễ cấu hình, độ trễ email.
+
+### Lý do kiến trúc
+
+Thanh toán dùng orchestration (Order quyết định hạn chót và trạng thái, có bù trừ); giao hàng, email và xoá giỏ dùng choreography (chỉ là phản ứng, không bù trừ): [ADR-005](../adr/0005-orchestration-and-choreography.md). Cùng [ADR-003](../adr/0003-transactional-outbox.md) và [ADR-004](../adr/0004-split-order-in-phase-4.md).
