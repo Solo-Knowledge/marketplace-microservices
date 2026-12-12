@@ -106,10 +106,13 @@ resilience4j:
         max-concurrent-calls: 20
         max-wait-duration: 0
     instances:
+      # K3 fires 15 buyers x 5 checkouts at once (75 in flight); with 20 permits a bulkhead rejected checkouts with 503.
       monolith:
         base-config: default
+        max-concurrent-calls: 100
       cart:
         base-config: default
+        max-concurrent-calls: 100
   retry:
     configs:
       default:
