@@ -18,7 +18,6 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
 
-    private static final String BUYER = "BUYER";
     private static final String SELLER = "SELLER";
     private static final String SERVICE = "SERVICE";
 
@@ -37,7 +36,6 @@ class SecurityConfig {
                         .requestMatchers(PUT, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(DELETE, "/api/shops/**", "/api/products/**").hasRole(SELLER)
                         .requestMatchers(GET, "/api/seller/**").hasRole(SELLER)
-                        .requestMatchers("/api/cart/**").hasRole(BUYER)
                         .requestMatchers("/internal/**").hasRole(SERVICE)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
