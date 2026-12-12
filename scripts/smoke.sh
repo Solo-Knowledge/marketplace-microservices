@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check against a running stack, through the gateway.
-# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url]
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url] [cart_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
@@ -14,12 +14,14 @@ WALLET_URL="${8:-http://localhost:8085}"
 SHIPPING_URL="${9:-http://localhost:8086}"
 NOTIFICATION_URL="${10:-http://localhost:8087}"
 MAILPIT_URL="${11:-http://localhost:8025}"
+CART_URL="${12:-http://localhost:8088}"
 TIMEOUT_SECONDS=90
 FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
 
 wait_healthy "$BASE_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$MONOLITH_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$CART_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$ORDER_URL" "$TIMEOUT_SECONDS"
@@ -39,8 +41,8 @@ request 403 POST /api/shops "$buyer" '{"name":"Buyer","slug":"buyer-shop"}'
 echo "Internal endpoints: absent behind the gateway, closed to user tokens on the service itself"
 request 404 GET /internal/carts/x "$buyer"
 status=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $buyer" \
-    "$MONOLITH_URL/internal/carts/x") || fail "GET $MONOLITH_URL/internal/carts/x: no response"
-[[ $status == 403 ]] || fail "GET $MONOLITH_URL/internal/carts/x as buyer: expected 403, got $status"
+    "$CART_URL/internal/carts/x") || fail "GET $CART_URL/internal/carts/x: no response"
+[[ $status == 403 ]] || fail "GET $CART_URL/internal/carts/x as buyer: expected 403, got $status"
 
 echo "Seller creates two shops with one product each"
 run="smoke-$(date +%s)"
@@ -136,5 +138,28 @@ expect '.trackingCode | test("^MP[0-9A-F]{10}$")'
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã được thanh toán"
 wait_mail "$order_a" "seller1@example.test" "Shop Cheap shop có đơn mới đã thanh toán"
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã giao thành công"
+
+echo "A replayed checkout returns the same orders"
+# Last on purpose: the lines of the first checkout are gone from the cart by now.
+wait_cart_empty_of "$product_a" "$buyer"
+wait_cart_empty_of "$product_b" "$buyer"
+request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_a\",\"name\":\"Replay\",\"price\":5.00}"
+product_r=$(jq -r .id "$BODY")
+set_stock "$seller" "$product_r" 5
+request 200 PUT "/api/cart/items/$product_r" "$buyer" '{"quantity":1}'
+idem_key="smoke-$(date +%s%N)"
+hdr1=$(mktemp) && hdr2=$(mktemp)
+for hdr in "$hdr1" "$hdr2"; do
+    status=$(curl -sS --max-time 20 -D "$hdr" -o "$BODY" -w '%{http_code}' -X POST -H "Authorization: Bearer $buyer" \
+        -H "Idempotency-Key: $idem_key" "$BASE_URL/api/checkout") || fail "POST /api/checkout: no response"
+    [[ $status == 200 ]] || fail "POST /api/checkout with key $idem_key: expected 200, got $status: $(cat "$BODY")"
+    cp "$BODY" "$hdr.body"
+done
+first_id=$(jq -r .checkoutId "$hdr1.body")
+second_id=$(jq -r .checkoutId "$hdr2.body")
+[[ $first_id != null && $first_id == "$second_id" ]] || fail "replayed checkout has another id: $first_id vs $second_id"
+grep -qi '^idempotent-replayed: true' "$hdr2" || fail "the second checkout lacks Idempotent-Replayed: true"
+! grep -qi '^idempotent-replayed' "$hdr1" || fail "the first checkout claims to be a replay"
+rm -f "$hdr1" "$hdr2" "$hdr1.body" "$hdr2.body"
 
 echo "SMOKE OK"
