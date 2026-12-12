@@ -23,14 +23,15 @@
                     <th:block th:replace="~{:: status-actions(false)}"></th:block>
                 </div>
             </th:block>
-            <!-- The poll's answer: the new status text, plus the actions only if the status moved on. -->
-            <th:block th:fragment="status-update">
-                <th:block th:replace="~{:: status-poll}"></th:block>
-                <th:block th:if="${changed}">
-                    <th:block th:replace="~{:: status-actions(true)}"></th:block>
-                </th:block>
-            </th:block>
+            <!-- Fragments only: the page itself renders none of what follows. -->
             <th:block th:if="false">
+                <!-- The poll's answer: the new status text, plus the actions only if the status moved on. -->
+                <th:block th:fragment="status-update">
+                    <th:block th:replace="~{:: status-poll}"></th:block>
+                    <th:block th:if="${changed}">
+                        <th:block th:replace="~{:: status-actions(true)}"></th:block>
+                    </th:block>
+                </th:block>
                 <span th:fragment="status-poll" class="order-poll" hx-swap="outerHTML"
                       th:with="poll=${@labels.inProgress(order.status)}"
                       th:attr="hx-get=${poll} ? @{/orders/{id}/status(id=${order.id},seen=${order.status + ':' + (order.paymentFailure ?: '')})}, hx-trigger=${poll} ? 'every 3s'">

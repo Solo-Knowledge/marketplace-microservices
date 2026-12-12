@@ -116,6 +116,18 @@ class OrderPageTests {
     }
 
     @Test
+    void orderPage_rendersTheStatusOnce() throws Exception {
+        // The poll's answer is a fragment of its own; the full page must not render it a second time.
+        expectShipped("SHIPPING", "MP3F9A0C21BE");
+
+        var body = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange()
+                .getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(body.split("class=\"order-poll\"", -1)).hasSize(2);
+        assertThat(body.split("Mã vận đơn: MP3F9A0C21BE", -1)).hasSize(2);
+    }
+
+    @Test
     void deliveredOrder_showsTrackingCode() {
         expectShipped("DELIVERED", "MP3F9A0C21BE");
 
