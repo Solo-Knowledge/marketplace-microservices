@@ -44,7 +44,7 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 
 Các cổng này phải đang trống. Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
 
-> **Nâng cấp từ mốc 4a hoặc 4b lên 4c: chạy `docker compose down -v` một lần.** Hai lý do: database `shipping` và `notification` chỉ được tạo khi volume PostgreSQL còn mới (từ 4a lên cũng cần cho database `wallet` của 4b); và client Keycloak `marketplace-notification` (kèm scope `kc-admin-api`) chỉ được nạp khi realm được import lần đầu, nên volume Keycloak cũ không có nó và Notification sẽ nhận `401` từ Admin API.
+> **Nâng cấp từ mốc 4a hoặc 4b lên 4c: chạy `docker compose down -v` một lần.** Hai lý do: database `shipping` và `notification` chỉ được tạo khi volume PostgreSQL còn mới (từ 4a lên cũng cần cho database `wallet` của 4b); và client Keycloak `marketplace-notification` (kèm scope `kc-admin-api`) chỉ được nạp khi realm được import lần đầu. Keycloak giữ dữ liệu ngay trong container của nó (không có volume), và `docker compose up -d` không tạo lại container đó vì cấu hình không đổi, nên realm cũ thiếu client này và Notification sẽ nhận `401` từ Admin API. Chỉ cần nạp lại realm thì `docker compose up -d --force-recreate keycloak` là đủ.
 
 **Demo nhanh giao hàng.** Mặc định vận đơn được tạo sau 30 s kể từ lúc người bán xác nhận, rồi 60 s nữa thì `DELIVERED`. Đặt ngắn hơn khi lên stack, ví dụ (CI dùng đúng cách này):
 
