@@ -10,6 +10,8 @@ services:
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
       WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:-wallet}
+      SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:-shipping}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
     ports:
       - "5432:5432" # for running the apps from the IDE or ./mvnw spring-boot:run
     volumes:
@@ -227,6 +229,65 @@ services:
     mem_limit: 384m
     ports:
       - "8084:8084" # for debugging
+
+  # Simulated carrier: dispatches a confirmed order after SHIPPING_DISPATCH_DELAY and delivers it
+  # SHIPPING_DELIVERY_DELAY later, announcing both on shipping-events.
+  shipping:
+    build:
+      context: .
+      args:
+        MODULE: shipping-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shipping
+      SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:-shipping}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SHIPPING_DISPATCH_DELAY: ${SHIPPING_DISPATCH_DELAY:-30s}
+      SHIPPING_DELIVERY_DELAY: ${SHIPPING_DELIVERY_DELAY:-60s}
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
+    mem_limit: 384m
+    ports:
+      - "8086:8086" # for debugging
+
+  # Emails buyers and sellers about their orders (recipients come from Keycloak) through Mailpit.
+  notification:
+    build:
+      context: .
+      args:
+        MODULE: notification-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      NOTIFICATION_CLIENT_SECRET: ${NOTIFICATION_CLIENT_SECRET:-notification-dev-secret}
+    mem_limit: 384m
+    ports:
+      - "8087:8087" # for debugging
+
+  # Fake mail server: every email the demo sends, viewable at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    mem_limit: 64m
+    ports:
+      - "8025:8025" # web UI and API
+      - "1025:1025" # SMTP
 
   # Chaos mode only (--profile chaos): sits between the gateway and the inventory service (proxy
   # inventory) and between payment and the wallet provider (proxy wallet) so scripts can add latency. Turn it on with the one command in the README.
