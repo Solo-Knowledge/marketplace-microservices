@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check against a running stack, through the gateway.
-# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url]
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
@@ -11,6 +11,9 @@ PAYMENT_URL="${5:-http://localhost:8083}"
 MONOLITH_URL="${6:-http://localhost:8090}"
 ORDER_URL="${7:-http://localhost:8084}"
 WALLET_URL="${8:-http://localhost:8085}"
+SHIPPING_URL="${9:-http://localhost:8086}"
+NOTIFICATION_URL="${10:-http://localhost:8087}"
+MAILPIT_URL="${11:-http://localhost:8025}"
 TIMEOUT_SECONDS=90
 FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
@@ -21,6 +24,8 @@ wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$ORDER_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$WALLET_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$SHIPPING_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$NOTIFICATION_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$WEB_URL" "$TIMEOUT_SECONDS"
 
 seller=$(token seller1) || fail "no token for seller1"
@@ -124,5 +129,13 @@ done
 echo "Seller confirms the paid order"
 request 200 POST "/api/orders/$order_a/confirm" "$seller"
 expect '.status == "SELLER_CONFIRMED"'
+
+echo "The carrier ships and delivers it, and the emails arrive"
+wait_status "$order_a" SHIPPING "$buyer" 120
+expect '.trackingCode | test("^MP[0-9A-F]{10}$")'
+wait_status "$order_a" DELIVERED "$buyer" 120
+wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã được thanh toán"
+wait_mail "$order_a" "seller1@example.test" "Shop Cheap shop có đơn mới đã thanh toán"
+wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã giao thành công"
 
 echo "SMOKE OK"

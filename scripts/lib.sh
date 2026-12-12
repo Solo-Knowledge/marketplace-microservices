@@ -143,6 +143,28 @@ debits_of() {
         -c "SELECT count(*) FROM debits WHERE buyer_id = '$1'"
 }
 
+# Mailpit (fake mail server): every email the demo sends
+MAILPIT_URL="${MAILPIT_URL:-http://localhost:8025}"
+
+# mail_subjects ORDER_ID: one "<to> | <subject>" line per email that mentions the order id
+mail_subjects() {
+    curl -fsS --max-time 10 --get --data-urlencode "query=$1" "$MAILPIT_URL/api/v1/search" |
+        jq -r '.messages[] | "\(.To[0].Address) | \(.Subject)"'
+}
+
+# wait_mail ORDER_ID TO SUBJECT [SECONDS=30]: until Mailpit holds that email about the order
+wait_mail() {
+    local order_id=$1 to=$2 subject=$3 timeout=${4:-30}
+    local deadline=$((SECONDS + timeout))
+    while ((SECONDS < deadline)); do
+        if mail_subjects "$order_id" 2>/dev/null | grep -qxF -- "$to | $subject"; then
+            return 0
+        fi
+        sleep 1
+    done
+    fail "no email '$subject' to $to about order $order_id within ${timeout}s, found: $(mail_subjects "$order_id" 2>/dev/null | paste -sd';' -)"
+}
+
 # Chaos mode: the gateway reaches inventory, and payment reaches the wallet, through Toxiproxy.
 # Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
 TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:${TOXIPROXY_API_PORT:-8474}}"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # K6: every consumer sees all its messages a second time (offsets reset to the beginning) and nothing changes.
-# 1. Runs 3 orders to SELLER_CONFIRMED, 1 to CANCELLED (buyer) and 1 to CANCELLED (out of stock).
+# 1. Runs 3 orders to DELIVERED (the carrier runs with 2 s delays during the script), 1 to CANCELLED (buyer) and 1 to CANCELLED (out of stock).
 # 2. Snapshots those orders (id, status, version), the stock, the payment attempts, the outbox rows, the
-#    wallet balance of buyer1 and the wallet debits of this run (matched by merchant_txn_id): a replayed
+#    shipments, the number of emails in Mailpit per order, the wallet balance of buyer1 and the wallet debits of this run (matched by merchant_txn_id): a replayed
 #    payment message must not debit the wallet again.
-# 3. Stops order, inventory, payment and monolith, resets every consumer group to the earliest offset.
+# 3. Stops order, inventory, payment, monolith, shipping and notification, resets every consumer group to the earliest offset.
 # 4. Starts them again, waits until the lag is 0 and snapshots again: the two snapshots must be identical.
 # The snapshots are limited to the orders of this run, so unrelated activity (payment deadlines of older
 # orders) cannot change them. Whatever the script stops it starts again.
@@ -18,21 +18,27 @@ MONOLITH_URL="${MONOLITH_URL:-http://localhost:8090}"
 INVENTORY_URL="${INVENTORY_URL:-http://localhost:8082}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:8083}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
+SHIPPING_URL="${SHIPPING_URL:-http://localhost:8086}"
+NOTIFICATION_URL="${NOTIFICATION_URL:-http://localhost:8087}"
 FAIL_PREFIX="K6 FAILED"
 source scripts/lib.sh
 
 KAFKA_BIN=/opt/kafka/bin
 # group -> topics it reads
 declare -A GROUP_TOPICS=(
-    [order-service]="inventory-events payment-events"
+    [order-service]="inventory-events payment-events shipping-events"
     [inventory-service]="inventory-commands"
     [payment-service]="payment-commands"
     [monolith]="order-events"
+    [shipping-service]="order-events"
+    [notification-service]="order-events"
 )
 
 restore() {
     rm -f "$BODY"
-    docker compose start monolith inventory payment order >/dev/null 2>&1 || true
+    docker compose start monolith inventory payment order notification >/dev/null 2>&1 || true
+    # Back to the default delays (this recreates the container only if the delays were changed).
+    docker compose up -d shipping >/dev/null 2>&1 || true
 }
 trap restore EXIT
 
@@ -89,10 +95,18 @@ snapshot() {
         echo "balance: $(wallet_balance "$(sub_of "$buyer")")"
         attempt_ids=$(sql payment "SELECT id FROM payment_attempts WHERE order_id IN ($ids) ORDER BY id" | sed "s/.*/'&'/" | paste -sd, -)
         echo "debits: $(sql wallet "SELECT count(*) FROM debits WHERE merchant_txn_id IN (${attempt_ids:-''})")"
+        echo "# shipments (order, status, tracking code)"
+        sql shipping "SELECT order_id, status, coalesce(tracking_code, '-') FROM shipments WHERE order_id IN ($ids) ORDER BY order_id"
+        echo "# emails in Mailpit per order"
+        local order
+        for order in "${ORDERS[@]}"; do
+            echo "$order: $(mail_subjects "$order" | wc -l)"
+        done
         echo "# outbox rows per service"
         echo "orders: $(sql orders "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
         echo "inventory: $(sql inventory "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
         echo "payment: $(sql payment "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
+        echo "shipping: $(sql shipping "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
     } >"$1"
 }
 
@@ -116,14 +130,18 @@ offsets() {
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
 WALLET_URL="${WALLET_URL:-http://localhost:8085}"
-for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL"; do
+for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url"
 done
+
+# Short carrier delays for this script; restore puts the defaults back.
+SHIPPING_DISPATCH_DELAY=2s SHIPPING_DELIVERY_DELAY=2s docker compose up -d shipping >/dev/null
+wait_healthy "$SHIPPING_URL" 120
 
 # The three paid orders cost 10.00 each; the wallet provider is a separate system, so fund it first.
 top_up "$(sub_of "$buyer")" 30.00 >/dev/null
 
-echo "Setting up: 3 orders SELLER_CONFIRMED, 1 cancelled by the buyer, 1 out of stock"
+echo "Setting up: 3 orders DELIVERED, 1 cancelled by the buyer, 1 out of stock"
 request 201 POST /api/shops "$seller" "{\"name\":\"Replay\",\"slug\":\"replay-$(date +%s)\"}"
 shop=$(jq -r .id "$BODY")
 PRODUCT_OK=$(new_product "$shop" 50)
@@ -137,6 +155,8 @@ for _ in 1 2 3; do
     wait_status "$ORDER_ID" PAID "$buyer"
     request 200 POST "/api/orders/$ORDER_ID/confirm" "$seller"
     expect '.status == "SELLER_CONFIRMED"'
+    wait_status "$ORDER_ID" DELIVERED "$buyer" 120
+    wait_mail "$ORDER_ID" "buyer1@example.test" "Đơn ${ORDER_ID:0:8} đã giao thành công" 60
 done
 checkout_one "$PRODUCT_OK"
 ORDERS+=("$ORDER_ID")
@@ -163,7 +183,7 @@ trap 'rm -f "$before" "$after"; restore' EXIT
 snapshot "$before"
 echo "Snapshot before the replay:"
 cat "$before"
-grep -q '^[0-9a-f-]* SELLER_CONFIRMED' <(grep -v '^#' "$before" | tr '|' ' ') || fail "no SELLER_CONFIRMED order in the snapshot"
+grep -q '^[0-9a-f-]* DELIVERED' <(grep -v '^#' "$before" | tr '|' ' ') || fail "no DELIVERED order in the snapshot"
 
 # Proof for later: where each group stands before the rewind (everything consumed: current == log end).
 declare -A END_BEFORE
@@ -175,8 +195,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
     echo "Before the reset: $group at offset $current of $end (lag 0)"
 done
 
-echo "Stopping order, inventory, payment and monolith"
-docker compose stop order inventory payment monolith >/dev/null
+echo "Stopping order, inventory, payment, monolith, shipping and notification"
+docker compose stop order inventory payment monolith shipping notification >/dev/null
 for group in "${!GROUP_TOPICS[@]}"; do
     topics=()
     for topic in ${GROUP_TOPICS[$group]}; do
@@ -193,8 +213,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
 done
 
 started=$SECONDS
-docker compose start order inventory payment monolith >/dev/null
-for url in "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL"; do
+docker compose start order inventory payment monolith shipping notification >/dev/null
+for url in "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url" 120
 done
 for group in "${!GROUP_TOPICS[@]}"; do
