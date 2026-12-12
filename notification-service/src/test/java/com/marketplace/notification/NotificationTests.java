@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.marketplace.common.messaging.MessageHeaderNames;
@@ -141,6 +143,18 @@ class NotificationTests {
         await().atMost(60, TimeUnit.SECONDS).until(() -> mailpit.count(orderId) == 1);
         assertThat(mailpit.forOrder(orderId).get(0).to()).isEqualTo("b9@example.test");
         assertThat(deadLetters(orderId)).isEmpty();
+    }
+
+    @Test
+    void sellerLookupFailing_isRetried_andBuyerIsEmailedOnce() {
+        keycloak.userAfterFailure("s1", "s1@example.test", 503);
+
+        send(UUID.randomUUID(), "OrderPaid", order(orderId, "Shop", "b1"));
+
+        await().atMost(60, TimeUnit.SECONDS).until(() -> mailpit.count(orderId) == 2);
+        assertThat(mailpit.forOrder(orderId)).extracting(Mail::to)
+                .containsExactlyInAnyOrder("b1@example.test", "s1@example.test");
+        verify(mailSender, times(2)).send(any(MimeMessage.class));
     }
 
     @Test

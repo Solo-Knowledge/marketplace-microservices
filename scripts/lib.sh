@@ -157,7 +157,7 @@ wait_mail() {
     local order_id=$1 to=$2 subject=$3 timeout=${4:-30}
     local deadline=$((SECONDS + timeout))
     while ((SECONDS < deadline)); do
-        if mail_subjects "$order_id" 2>/dev/null | grep -qxF -- "$to | $subject"; then
+        if mail_subjects "$order_id" 2>/dev/null | grep -xF -- "$to | $subject" >/dev/null; then
             return 0
         fi
         sleep 1
