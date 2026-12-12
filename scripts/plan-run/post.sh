@@ -57,6 +57,15 @@ if [[ -z "$status" ]] && ! push_branch "$branch"; then
     reason="push bị từ chối — xem log của bước post"
 fi
 
+# The last step of SDD deletes its workspace. Without the working ledger the tasks count as 0,
+# which would read as "no progress" even when every task is done.
+if [[ -z "$status" && ! -f "$(work_dir "$plan")/progress.md" ]] \
+    && { git cat-file -e "HEAD:$(ledger_dir "$plan")/progress.md" 2>/dev/null \
+        || [[ "$(jq -r '.status // empty' <<<"$claude_output" 2>/dev/null || true)" == "done" ]]; }; then
+    status="stopped:error"
+    reason="Claude đã xoá ledger đang làm việc ($(work_dir "$plan")) nên không đếm được task; commit đã được push, ledger đã commit có thể đã cũ"
+fi
+
 if [[ -z "$status" ]]; then
     if ! after="$(count_complete "$plan")" \
         || ! result="$(CLAUDE_OUTCOME="$outcome" CLAUDE_OUTPUT="$claude_output" BEFORE="$before" \

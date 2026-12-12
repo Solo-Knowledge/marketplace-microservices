@@ -124,6 +124,29 @@ test_iterationWithoutProgress_stopsWithDraftPr() {
     assert_contains "$(cat "$FAKE_GH_LOG")" "--draft"
 }
 
+test_workingLedgerDeleted_stopsWithErrorAndPushes() {
+    first_iteration
+    fresh_clone
+    run_pre
+    fake_claude 2
+    # What SDD's final step does: rm -rf <workspace>
+    rm -rf .superpowers/sdd/plan
+    run_post success '{"status":"done","reason":"xong","pr_body":"x"}' 2
+    assert_eq stopped:error "$(read_output status "$POST_OUT")"
+    assert_contains "$(read_output reason "$POST_OUT")" "xoá ledger đang làm việc"
+    assert_eq "feat: task 2" "$(git --git-dir="$ORIGIN" log -1 --format=%s "$BRANCH_NAME")"
+}
+
+test_workingLedgerDeletedOnFirstIteration_doneStillStopsWithError() {
+    setup
+    fresh_clone
+    run_pre
+    fake_claude 1
+    rm -rf .superpowers/sdd/plan
+    run_post success '{"status":"done","reason":"xong","pr_body":"x"}' 1
+    assert_eq stopped:error "$(read_output status "$POST_OUT")"
+}
+
 test_lastIteration_withProgress_stopsAtCap() {
     setup
     fresh_clone

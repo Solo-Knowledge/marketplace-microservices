@@ -4,7 +4,7 @@
 
 2. Thực thi plan bằng `superpowers:subagent-driven-development`. Nếu đã có ledger (`.superpowers/sdd/<slug>/`) thì làm tiếp theo `resuming.md` của skill, không làm lại các task đã `complete`.
 
-3. Không push, không tạo hay sửa PR, không merge, không dùng `superpowers:finishing-a-development-branch`; workflow lo việc đó. Không sửa `.superpowers/ledger/`. Không commit `.superpowers/sdd/`.
+3. Không push, không tạo hay sửa PR, không merge, không dùng `superpowers:finishing-a-development-branch`; workflow lo việc đó. Không sửa `.superpowers/ledger/`. Không commit `.superpowers/sdd/`, và không xoá nó, kể cả ở bước dọn workspace cuối cùng của SDD: workflow đếm task từ đó và tự dọn ledger khi xong.
 
 4. Không có người để hỏi. Tự quyết định theo plan và ghi lại mỗi quyết định thành ruling trong ledger. Thao tác phá huỷ hoặc nhạy cảm về bảo mật thì không làm; ghi ruling nói rõ lý do. Nếu plan không thể đi tiếp thì kết thúc với status `blocked` kèm lý do.
 
