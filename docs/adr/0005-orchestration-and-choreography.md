@@ -50,7 +50,7 @@ Nếu điều phối cả ba từ Order, Order phải biết thêm ba bên chỉ
 
 Mất:
 
-- **Email trùng khi service chết giữa lúc gửi và lúc commit.** Notification ghi `processed_messages`, gửi email qua SMTP, rồi mới commit (spec 7.7). Gửi lỗi thì rollback và thử lại, nên không mất email. Nhưng SMTP và PostgreSQL không chung một transaction: nếu service chết **sau khi SMTP đã nhận thư nhưng trước khi commit**, message được xử lý lại và người nhận có hai thư. Đây là at-least-once, không phải exactly-once; chống được hoàn toàn cần khoá idempotency ở phía nhận thư, mà SMTP không có. Đã chọn "có thể trùng" hơn "có thể mất" cho một email thông báo.
+- **Email trùng khi service chết giữa lúc gửi và lúc commit.** Notification ghi `processed_messages`, gửi email qua SMTP, rồi mới commit (spec 7.7). Gửi lỗi thì rollback và thử lại, nên không mất email. Nhưng SMTP và PostgreSQL không chung một transaction: nếu service chết **sau khi SMTP đã nhận thư nhưng trước khi commit**, message được xử lý lại và người nhận có hai thư. Đây là at-least-once, không phải exactly-once; chống được hoàn toàn cần khoá idempotency ở phía nhận thư, mà SMTP không có. Cùng lý do: OrderPaid gửi hai thư (người mua rồi người bán), nên nếu lần gửi thứ hai lỗi thì lần thử lại gửi lại cả thư đầu (các lần tra địa chỉ đã làm xong trước khi gửi, nên lỗi tra cứu thì không trùng). Đã chọn "có thể trùng" hơn "có thể mất" cho một email thông báo.
 - **Không có một nơi nào cho biết "luồng giao hàng đang ở đâu"** ngoài trạng thái đơn. Shipping không có API HTTP.
 - Thứ tự giữa hai topic (`order-events`, `shipping-events`) không được bảo đảm; Order phải chịu được event đến sai thứ tự, và bỏ qua event làm trạng thái lùi.
 

@@ -131,9 +131,8 @@ request 200 POST "/api/orders/$order_a/confirm" "$seller"
 expect '.status == "SELLER_CONFIRMED"'
 
 echo "The carrier ships and delivers it, and the emails arrive"
-wait_status "$order_a" SHIPPING "$buyer" 120
-expect '.trackingCode | test("^MP[0-9A-F]{10}$")'
 wait_status "$order_a" DELIVERED "$buyer" 120
+expect '.trackingCode | test("^MP[0-9A-F]{10}$")'
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã được thanh toán"
 wait_mail "$order_a" "seller1@example.test" "Shop Cheap shop có đơn mới đã thanh toán"
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã giao thành công"

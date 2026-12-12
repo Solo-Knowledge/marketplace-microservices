@@ -8,6 +8,8 @@ import com.marketplace.common.messaging.TransientFailureException;
 import com.marketplace.notification.Emails.Draft;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
@@ -54,6 +56,8 @@ class OrderEventListener {
             throw new InvalidMessageException(message.type() + " " + message.id() + " has no orderId or buyerId");
         }
         idempotentConsumer.process(message, m -> {
+            // Resolve every address before the first send, so a failed lookup does not resend an earlier email.
+            Map<Draft, String> addresses = new LinkedHashMap<>();
             for (Draft draft : Emails.forEvent(message.type(), event)) {
                 String userId = switch (draft.who()) {
                     case BUYER -> event.buyerId();
@@ -65,8 +69,9 @@ class OrderEventListener {
                             draft.subject());
                     continue;
                 }
-                send(address.get(), draft);
+                addresses.put(draft, address.get());
             }
+            addresses.forEach((draft, to) -> send(to, draft));
         });
     }
 
