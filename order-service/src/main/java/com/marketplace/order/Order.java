@@ -57,6 +57,8 @@ class Order {
 
     private @Nullable String trackingCode;
 
+    private @Nullable Long cartVersion;
+
     @Version
     private long version;
 
@@ -75,12 +77,13 @@ class Order {
     }
 
     Order(UUID checkoutId, String buyerId, UUID shopId, String shopName, String sellerId,
-            List<OrderLine> lines) {
+            List<OrderLine> lines, @Nullable Long cartVersion) {
         this.checkoutId = checkoutId;
         this.buyerId = buyerId;
         this.shopId = shopId;
         this.shopName = shopName;
         this.sellerId = sellerId;
+        this.cartVersion = cartVersion;
         this.status = OrderStatus.PENDING;
         this.lines.addAll(lines);
         this.total = lines.stream().map(OrderLine::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -207,6 +210,10 @@ class Order {
 
     @Nullable String getTrackingCode() {
         return trackingCode;
+    }
+
+    @Nullable Long getCartVersion() {
+        return cartVersion;
     }
 
     long getVersion() {

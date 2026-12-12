@@ -13,12 +13,13 @@ import org.springframework.web.client.support.RestClientHttpServiceGroupConfigur
 import org.springframework.web.service.registry.ImportHttpServices;
 
 /**
- * The HTTP service group for the monolith; base URL and timeouts come from
- * {@code spring.http.serviceclient.monolith.*}. Calls as the order service itself (client
+ * The HTTP service groups for the monolith and the cart service; base URLs and timeouts come from
+ * {@code spring.http.serviceclient.monolith.*} and {@code spring.http.serviceclient.cart.*}. Calls as the order service itself (client
  * credentials), never with the buyer's token: internal endpoints only accept the {@code service} role.
  */
 @Configuration(proxyBeanMethods = false)
 @ImportHttpServices(group = "monolith", types = MonolithClient.class)
+@ImportHttpServices(group = "cart", types = CartClient.class)
 class RemoteClientsConfig {
 
     static final String REGISTRATION = "marketplace-order";

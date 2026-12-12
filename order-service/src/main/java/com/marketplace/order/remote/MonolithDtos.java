@@ -10,12 +10,6 @@ public final class MonolithDtos {
     private MonolithDtos() {
     }
 
-    record CartView(List<CartLine> lines) {
-    }
-
-    public record CartLine(UUID productId, int quantity) {
-    }
-
     record ProductsView(List<Product> products) {
     }
 

@@ -16,7 +16,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * One WireMock server plays the monolith's internal API and Keycloak's token endpoint; their paths do
+ * One WireMock server plays the monolith's and the cart service's internal APIs and Keycloak's token endpoint; their paths do
  * not overlap. Every stub answers the way the real monolith would.
  */
 record MonolithStubs(WireMockServer server) {
@@ -25,6 +25,7 @@ record MonolithStubs(WireMockServer server) {
 
     // Test properties: the monolith group and the token endpoint point at the WireMock server.
     static final String MONOLITH_URL = "spring.http.serviceclient.monolith.base-url";
+    static final String CART_URL = "spring.http.serviceclient.cart.base-url";
     static final String TOKEN_URI = "spring.security.oauth2.client.provider.keycloak.token-uri="
             + "${spring.http.serviceclient.monolith.base-url}/realms/marketplace/protocol/openid-connect/token";
 
@@ -41,11 +42,11 @@ record MonolithStubs(WireMockServer server) {
         return this;
     }
 
-    MonolithStubs cart(String buyerId, CartItem... items) {
+    MonolithStubs cart(String buyerId, long version, CartItem... items) {
         String lines = Arrays.stream(items)
                 .map(item -> "{\"productId\":\"%s\",\"quantity\":%d}".formatted(item.productId(), item.quantity()))
                 .collect(Collectors.joining(","));
-        server.stubFor(get("/internal/carts/" + buyerId).willReturn(okJson("{\"lines\":[" + lines + "]}")));
+        server.stubFor(get("/internal/carts/" + buyerId).willReturn(okJson("{\"version\":" + version + ",\"lines\":[" + lines + "]}")));
         return this;
     }
 
@@ -69,7 +70,7 @@ record MonolithStubs(WireMockServer server) {
 
     void cartIsSlow(int millis) {
         server.stubFor(get("/internal/carts/b1").atPriority(1)
-                .willReturn(okJson("{\"lines\":[]}").withFixedDelay(millis)));
+                .willReturn(okJson("{\"version\":1,\"lines\":[]}").withFixedDelay(millis)));
     }
 
     private static ResponseDefinitionBuilder productsBody(Product... products) {

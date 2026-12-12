@@ -16,7 +16,7 @@ class OrderTests {
     void newOrder_isPending_andTotalsItsLines() {
         var order = new Order(UUID.randomUUID(), "b1", UUID.randomUUID(), "Shop", "s1", List.of(
                 new OrderLine(UUID.randomUUID(), "P", new BigDecimal("15.00"), 2),
-                new OrderLine(UUID.randomUUID(), "Q", new BigDecimal("2.50"), 4)));
+                new OrderLine(UUID.randomUUID(), "Q", new BigDecimal("2.50"), 4)), null);
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
         assertThat(order.getTotal()).isEqualByComparingTo("40.00");
@@ -25,7 +25,7 @@ class OrderTests {
     @Test
     void confirmBySeller_outsidePaid_isRejected() {
         var order = new Order(UUID.randomUUID(), "b1", UUID.randomUUID(), "Shop", "s1",
-                List.of(new OrderLine(UUID.randomUUID(), "P", new BigDecimal("15.00"), 2)));
+                List.of(new OrderLine(UUID.randomUUID(), "P", new BigDecimal("15.00"), 2)), null);
 
         assertThatThrownBy(order::confirmBySeller).isInstanceOf(ConflictException.class);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
@@ -77,6 +77,6 @@ class OrderTests {
 
     private static Order pendingOrder() {
         return new Order(UUID.randomUUID(), "b1", UUID.randomUUID(), "Shop", "s1",
-                List.of(new OrderLine(UUID.randomUUID(), "P", new BigDecimal("15.00"), 2)));
+                List.of(new OrderLine(UUID.randomUUID(), "P", new BigDecimal("15.00"), 2)), null);
     }
 }

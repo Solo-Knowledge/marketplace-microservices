@@ -21,7 +21,7 @@ import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
 @SpringBootTest(properties = MonolithStubs.TOKEN_URI)
-@EnableWireMock(@ConfigureWireMock(name = "monolith", baseUrlProperties = MonolithStubs.MONOLITH_URL))
+@EnableWireMock(@ConfigureWireMock(name = "monolith", baseUrlProperties = {MonolithStubs.MONOLITH_URL, MonolithStubs.CART_URL}))
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class OrderApiTests {

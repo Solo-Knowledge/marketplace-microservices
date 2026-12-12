@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 
 interface OrderRepository extends JpaRepository<Order, UUID> {
 
+    List<Order> findByCheckoutIdOrderByCreatedAtAscIdAsc(UUID checkoutId);
+
     Page<Order> findByBuyerId(String buyerId, Pageable pageable);
 
     Page<Order> findByShopIdAndSellerId(UUID shopId, String sellerId, Pageable pageable);
