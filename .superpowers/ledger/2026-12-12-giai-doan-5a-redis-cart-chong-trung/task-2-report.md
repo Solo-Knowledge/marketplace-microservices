@@ -1,5 +1,0 @@
-# Task 2 report
-Implemented: KafkaErrorHandling (bean kafkaErrorHandler + static isTransient moved verbatim from ConsumerConfiguration; ConsumerConfiguration now @Import(KafkaErrorHandling) + IdempotentConsumer only); cart-service MessagingConfig, OrderPlacedListener (ignores non-OrderPlaced; JSON/missing buyerId/cartVersion/lines/productId -> InvalidMessageException; calls store.removeOrdered), OrderPlacedListenerTests (7 tests).
-Evidence: common verify green after split (19 tests). RED: with listener removed, 7 tests: 2 failures + 5 errors (timeouts). GREEN: `./mvnw -B -pl common,cart-service -am verify` BUILD SUCCESS, common 19, cart-service 34 (OrderPlacedListenerTests 7).
-Files: common/.../messaging/{KafkaErrorHandling,ConsumerConfiguration}.java; cart-service/src/main/java/com/marketplace/cart/{MessagingConfig,OrderPlacedListener}.java; cart-service/src/test/.../OrderPlacedListenerTests.java. remove-ordered.lua/CartStore unchanged (Task 1).
-Concerns: redisDown test pauses the container via docker client (needs Docker pause permission; worked in CI env). isTransient stays package-private in KafkaErrorHandling (no outside users).
