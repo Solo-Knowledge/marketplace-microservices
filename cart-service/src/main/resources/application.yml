@@ -1,0 +1,44 @@
+server:
+  port: 8088
+spring:
+  application:
+    name: cart-service
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Local development only; set REDIS_USERNAME and REDIS_PASSWORD anywhere else.
+      username: ${REDIS_USERNAME:cart}
+      password: ${REDIS_PASSWORD:cart-dev-secret}
+      timeout: 1s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: cart-service
+      auto-offset-reset: earliest
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
+      # The service's own identity, used when it calls the catalog.
+      client:
+        registration:
+          marketplace-cart:
+            provider: keycloak
+            client-id: marketplace-cart
+            # Local development only; set CART_CLIENT_SECRET anywhere else.
+            client-secret: ${CART_CLIENT_SECRET:cart-dev-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
+marketplace:
+  catalog:
+    url: ${CATALOG_URL:http://localhost:8090}
+    connect-timeout: 1s
+    read-timeout: 2s

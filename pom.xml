@@ -85,6 +85,7 @@
         <module>notification-service</module>
         <module>wallet-provider</module>
         <module>inventory-service</module>
+        <module>cart-service</module>
         <module>order-service</module>
         <module>gateway</module>
         <module>web</module>
