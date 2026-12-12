@@ -169,7 +169,32 @@ class CheckoutTests {
     }
 
     @Test
-    void checkout_monolithSlow_returns503InUnder6Seconds() {
+    void checkout_cartBodyCutShort_returns503AndCreatesNothing() {
+        monolith.cartFails(Fault.MALFORMED_RESPONSE_CHUNK);
+
+        var result = checkout("b1");
+
+        assertProblem(result, HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("The cart could not be read, try again");
+        assertThat(orders.count()).isZero();
+        assertThat(orders.outbox()).isEmpty();
+    }
+
+    @Test
+    void checkout_productDetailsFail_returns503AndCreatesNothing() {
+        var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
+        monolith.cart("b1", 1, new CartItem(p1.id(), 1)).productsFail(Fault.MALFORMED_RESPONSE_CHUNK);
+
+        var result = checkout("b1");
+
+        assertProblem(result, HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("The product details could not be read, try again");
+        assertThat(orders.count()).isZero();
+        assertThat(orders.outbox()).isEmpty();
+    }
+
+    @Test
+    void checkout_cartServiceSlow_returns503InUnder6Seconds() {
         monolith.cartIsSlow(3000);
 
         long start = System.nanoTime();

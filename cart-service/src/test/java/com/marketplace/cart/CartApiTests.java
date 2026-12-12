@@ -167,6 +167,17 @@ class CartApiTests {
     }
 
     @Test
+    void view_catalogBodyCutShort_listsLinesWithoutDetails() {
+        putItem(buyerId, productId, 3);
+        catalog.catalogBodyCutShort();
+
+        var cart = getCart(buyerId);
+
+        assertThat(cart).hasStatusOk();
+        assertThat(cart).bodyJson().extractingPath("$.detailsUnavailable").isEqualTo(true);
+    }
+
+    @Test
     void view_catalogDown_listsLinesWithoutDetails() {
         putItem(buyerId, productId, 3);
         catalog.catalogDown();

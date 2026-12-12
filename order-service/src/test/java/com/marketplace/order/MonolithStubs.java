@@ -68,6 +68,10 @@ record MonolithStubs(WireMockServer server) {
         server.stubFor(get("/internal/carts/b1").atPriority(1).willReturn(aResponse().withFault(fault)));
     }
 
+    void productsFail(Fault fault) {
+        server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(1).willReturn(aResponse().withFault(fault)));
+    }
+
     void cartIsSlow(int millis) {
         server.stubFor(get("/internal/carts/b1").atPriority(1)
                 .willReturn(okJson("{\"version\":1,\"lines\":[]}").withFixedDelay(millis)));
