@@ -4,7 +4,7 @@
 # 2. Snapshots those orders (id, status, version), the stock, the payment attempts, the outbox rows, the
 #    shipments, the number of emails in Mailpit per order, the wallet balance of buyer1 and the wallet debits of this run (matched by merchant_txn_id): a replayed
 #    payment message must not debit the wallet again.
-# 3. Stops order, inventory, payment, monolith, shipping and notification, resets every consumer group to the earliest offset.
+# 3. Stops order, inventory, payment, cart, shipping and notification, resets every consumer group to the earliest offset.
 # 4. Starts them again, waits until the lag is 0 and snapshots again: the two snapshots must be identical.
 # The snapshots are limited to the orders of this run, so unrelated activity (payment deadlines of older
 # orders) cannot change them. Whatever the script stops it starts again.
@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
-MONOLITH_URL="${MONOLITH_URL:-http://localhost:8090}"
+CART_URL="${CART_URL:-http://localhost:8088}"
 INVENTORY_URL="${INVENTORY_URL:-http://localhost:8082}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:8083}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
@@ -29,14 +29,14 @@ declare -A GROUP_TOPICS=(
     [order-service]="inventory-events payment-events shipping-events"
     [inventory-service]="inventory-commands"
     [payment-service]="payment-commands"
-    [monolith]="order-events"
+    [cart-service]="order-events"
     [shipping-service]="order-events"
     [notification-service]="order-events"
 )
 
 restore() {
     rm -f "$BODY"
-    docker compose start monolith inventory payment order notification >/dev/null 2>&1 || true
+    docker compose start cart inventory payment order notification >/dev/null 2>&1 || true
     # Back to the default delays (this recreates the container only if the delays were changed).
     docker compose up -d shipping >/dev/null 2>&1 || true
 }
@@ -85,6 +85,9 @@ snapshot() {
     {
         echo "# orders (id, status, cancel_reason, version)"
         sql orders "SELECT id, status, coalesce(cancel_reason, '-'), version FROM orders WHERE id IN ($ids) ORDER BY id"
+        echo "# cart of buyer1"
+        request 200 GET /api/cart "$buyer"
+        jq -c '[.items[] | {productId, quantity}]' "$BODY"
         echo "# stock (product, available, reserved, version)"
         sql inventory "SELECT product_id, available, reserved, version FROM stock_items WHERE product_id IN ($products) ORDER BY product_id"
         echo "# reservations (order, status)"
@@ -111,26 +114,27 @@ snapshot() {
 }
 
 # total_lag GROUP: the summed LAG of the group, or "none" while it has no partitions assigned yet
+# (an empty partition without a committed offset counts as lag 0)
 total_lag() {
     docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
         --describe --group "$1" 2>/dev/null |
-        awk -v g="$1" '$1 == g { if ($6 ~ /^[0-9]+$/) { lag += $6; rows++ } else { bad = 1 } }
+        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($6 ~ /^[0-9]+$/) { lag += $6; rows++ } else { bad = 1 } }
             END { if (rows == 0 || bad) print "none"; else print lag }'
 }
 
 # offsets GROUP: "<sum of CURRENT-OFFSET> <sum of LOG-END-OFFSET> <sum of LAG>" over the group's partitions;
-# "none" while the group has no committed offsets (a "-" counts as unknown)
+# "none" while the group has no committed offsets (a "-" counts as unknown, except on a partition that is empty)
 offsets() {
     docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
         --describe --group "$1" 2>/dev/null |
-        awk -v g="$1" '$1 == g { if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
+        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
             END { if (rows == 0 || bad) print "none"; else print c, e, l }'
 }
 
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
 WALLET_URL="${WALLET_URL:-http://localhost:8085}"
-for url in "$BASE_URL" "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
+for url in "$BASE_URL" "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url"
 done
 
@@ -167,7 +171,10 @@ checkout_one "$PRODUCT_OOS"
 ORDERS+=("$ORDER_ID")
 wait_status "$ORDER_ID" CANCELLED "$buyer"
 expect '.cancelReason == "OUT_OF_STOCK"'
+# Leave one line in the cart: every older OrderPlaced for this product carries an older cart version, so the
+# replay must not remove it.
 clear_cart
+request 200 PUT "/api/cart/items/$PRODUCT_OK" "$buyer" '{"quantity":1}'
 
 # Let the messages of the last orders (releases, cart cleanup) settle before the first snapshot.
 for group in "${!GROUP_TOPICS[@]}"; do
@@ -195,8 +202,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
     echo "Before the reset: $group at offset $current of $end (lag 0)"
 done
 
-echo "Stopping order, inventory, payment, monolith, shipping and notification"
-docker compose stop order inventory payment monolith shipping notification >/dev/null
+echo "Stopping order, inventory, payment, cart, shipping and notification"
+docker compose stop order inventory payment cart shipping notification >/dev/null
 for group in "${!GROUP_TOPICS[@]}"; do
     topics=()
     for topic in ${GROUP_TOPICS[$group]}; do
@@ -213,8 +220,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
 done
 
 started=$SECONDS
-docker compose start order inventory payment monolith shipping notification >/dev/null
-for url in "$MONOLITH_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
+docker compose start order inventory payment cart shipping notification >/dev/null
+for url in "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url" 120
 done
 for group in "${!GROUP_TOPICS[@]}"; do

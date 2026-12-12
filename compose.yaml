@@ -24,6 +24,33 @@ services:
       timeout: 3s
       retries: 10
 
+  # Cart storage. Users come from redis/users.acl; AOF keeps the carts across restarts.
+  redis:
+    image: redis:8.12.2-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - 200mb
+      - --maxmemory-policy
+      - noeviction
+      - --aclfile
+      - /usr/local/etc/redis/users.acl
+    volumes:
+      - ./redis/users.acl:/usr/local/etc/redis/users.acl:ro
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--user", "healthcheck", "--pass", "x", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+    ports:
+      - "6379:6379" # for running the cart service from the IDE
+
   # Identity provider in development mode: local demo only, not a production setup.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
@@ -98,8 +125,11 @@ services:
         condition: service_started
       order:
         condition: service_started
+      cart:
+        condition: service_started
     environment:
       MONOLITH_URL: http://monolith:8090
+      CART_URL: http://cart:8088
       GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-10s}
       ORDER_URL: http://order:8084
       GATEWAY_ORDER_TIMEOUT: ${GATEWAY_ORDER_TIMEOUT:-10s}
@@ -112,8 +142,7 @@ services:
     ports:
       - "8080:8080"
 
-  # Catalog and cart. Consumes only order-events (OrderPlaced empties the cart) and answers the order
-  # and inventory services' internal cart and product calls.
+  # Catalog only: answers the product calls of the cart, order and inventory services.
   monolith:
     build:
       context: .
@@ -122,8 +151,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
@@ -131,11 +158,35 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
     mem_limit: 512m
     ports:
       - "8090:8090" # for debugging; everything else goes through the gateway
+
+  # Shopping cart in Redis. OrderPlaced (order-events) removes the checked-out lines; product details
+  # come from the catalog and are optional.
+  cart:
+    build:
+      context: .
+      args:
+        MODULE: cart-service
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_CART_PASSWORD:-cart-dev-secret}
+      CATALOG_URL: http://monolith:8090
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+    mem_limit: 320m
+    ports:
+      - "8088:8088" # for debugging
 
   inventory:
     build:
@@ -203,7 +254,7 @@ services:
     ports:
       - "8085:8085"
 
-  # Checkout, payment and cancellation. Gets the cart from the monolith, talks to inventory and
+  # Checkout, payment and cancellation. Gets the cart from the cart service, talks to inventory and
   # payment only through Kafka.
   order:
     build:
@@ -223,6 +274,7 @@ services:
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
       MONOLITH_URL: http://monolith:8090
+      CART_URL: http://cart:8088
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ORDER_PAYMENT_DEADLINE: ${ORDER_PAYMENT_DEADLINE:-15m}
       OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
@@ -322,3 +374,4 @@ services:
 volumes:
   pgdata:
   kafkadata:
+  redisdata:
