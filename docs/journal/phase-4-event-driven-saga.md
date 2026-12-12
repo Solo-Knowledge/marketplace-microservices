@@ -230,7 +230,7 @@ Mỗi con số là một lần chạy, chưa lặp lại nhiều lần nên chư
 - **Ví chết lâu hơn TTL 24 giờ của Inventory**: hàng đã được trả về kho trong lúc Payment vẫn đang thử, nên `CommitStock` tới muộn phải đối soát tay.
 - **`NEEDS_REVIEW` phải xử lý tay.** Lần thử mà ví trả `409`, `200` với `status` lạ, hay 4xx khác `401` thì dừng ở `NEEDS_REVIEW`; chưa có công cụ xem hay xử lý.
 - **API key của ví là giá trị tĩnh trong repo** (`wallet-dev-key`), chỉ dùng cục bộ.
-- Sau K4 và M1, gateway vẫn trỏ `GATEWAY_INVENTORY_URL` vào Toxiproxy (script chỉ tạo lại order và payment); về chế độ thường bằng `docker compose up -d --force-recreate gateway`.
+- Sau K4 và M1, gateway từng còn trỏ `GATEWAY_INVENTORY_URL` vào Toxiproxy. Đã sửa: hai script tạo lại cả gateway khi kết thúc. Lỗi này làm lần K4 thứ hai liên tiếp có thể nhận 503 ở checkout. Gateway không được tạo lại nên vẫn giữ địa chỉ cũ của `order`, trong khi order và payment tạo lại cùng lúc có thể đổi IP cho nhau (tái hiện 2/3 lần, 503 kéo dài 1–6 s). Image giờ đặt `networkaddress.cache.ttl=5` và `networkaddress.cache.negative.ttl=1` (JVM mặc định khoảng 30 s và 10 s). K1, K4 và M1 cũng chờ tới khi gateway gọi được order (`wait_order_routed`), không chỉ chờ health của order.
 - K1 chỉ kiểm tra gián tiếp việc hai lần thanh toán dùng `merchantTxnId` khác nhau (khẳng định ví bị trừ thêm 2 lần), không so sánh trực tiếp hai mã.
 
 Hai khoản nợ của 4a đã trả: "ví giả tạm thời" (thay bằng `wallet-provider`) và "`PaymentAttempt.record()` đọc rồi mới ghi" (sửa bằng ghi có điều kiện, test `settle_twice_publishesOnce`).

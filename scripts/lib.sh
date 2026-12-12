@@ -58,6 +58,19 @@ wait_healthy() {
     done
 }
 
+# wait_order_routed TOKEN [SECONDS=60]: until the gateway reaches the order service (GET /api/orders is 200).
+# The order service's own health is not enough: right after order is recreated the gateway can still
+# answer 503 for a few seconds, while its cached address of `order` is out of date.
+wait_order_routed() {
+    local bearer=$1 timeout=${2:-60}
+    local deadline=$((SECONDS + timeout))
+    until [[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $bearer" \
+        "$BASE_URL/api/orders" 2>/dev/null) == 200 ]]; do
+        ((SECONDS < deadline)) || fail "the gateway does not reach the order service after ${timeout}s"
+        sleep 1
+    done
+}
+
 # wait_status ORDER_ID STATUS TOKEN [SECONDS=30]: polls GET /api/orders/ID every 0.5 s until it has STATUS
 wait_status() {
     local order_id=$1 wanted=$2 bearer=$3 timeout=${4:-30}

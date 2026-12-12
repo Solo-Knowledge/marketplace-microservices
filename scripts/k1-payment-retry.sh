@@ -28,6 +28,7 @@ wait_healthy "$ORDER_URL" 180
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer19) || fail "no token for buyer19"
 buyer_sub=$(sub_of "$buyer")
+wait_order_routed "$buyer"
 
 run="k1-$(date +%s)"
 request 201 POST /api/shops "$seller" "{\"name\":\"K1 shop\",\"slug\":\"$run\"}"

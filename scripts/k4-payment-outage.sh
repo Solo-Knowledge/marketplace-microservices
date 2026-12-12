@@ -6,7 +6,8 @@
 # (b) the Toxiproxy proxy in front of the wallet is cut; payment keeps retrying with the same merchantTxnId
 #     (tries >= 3); when the proxy is enabled again the order reaches PAID within 60 s, charged once.
 # Usage: scripts/k4-payment-outage.sh   (needs the stack running; uses user buyer20)
-# On exit: `docker compose up -d order payment` puts order and payment back on their default settings,
+# On exit: `docker compose up -d order payment gateway` puts order, payment and the gateway back on their
+# default settings (no Toxiproxy in between),
 # and the `wallet` proxy is enabled again.
 set -euo pipefail
 
@@ -20,7 +21,7 @@ source scripts/lib.sh
 
 restore() {
     (toxic_proxy_enabled wallet true) || true
-    docker compose up -d order payment
+    docker compose up -d order payment gateway
 }
 trap 'restore; rm -f "$BODY"' EXIT
 
@@ -32,6 +33,7 @@ toxic_proxy_enabled wallet true
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer20) || fail "no token for buyer20"
 buyer_sub=$(sub_of "$buyer")
+wait_order_routed "$buyer"
 
 run="k4-$(date +%s)"
 request 201 POST /api/shops "$seller" "{\"name\":\"K4 shop\",\"slug\":\"$run\"}"
