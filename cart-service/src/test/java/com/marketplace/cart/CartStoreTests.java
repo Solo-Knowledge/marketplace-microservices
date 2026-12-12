@@ -102,10 +102,15 @@ class CartStoreTests {
         long changed = store.setQuantity(b, P2, 4);
 
         int removed = store.removeOrdered(b, ordered, List.of(P1, P2, p3));
+        long afterRemoval = store.read(b).version();
 
         // P1 is unchanged since the order and goes; P2 was changed after it and p3 was added after it.
         assertThat(store.read(b).lines()).extracting(StoredLine::productId, StoredLine::changedAtVersion)
                 .containsExactly(tuple(P2, changed), tuple(p3, changed - 1));
+        assertThat(afterRemoval).isGreaterThan(changed);
+
+        assertThat(store.removeOrdered(b, ordered, List.of(P1, P2, p3))).isZero();
+        assertThat(store.read(b).version()).isEqualTo(afterRemoval);
     }
 
     @Test

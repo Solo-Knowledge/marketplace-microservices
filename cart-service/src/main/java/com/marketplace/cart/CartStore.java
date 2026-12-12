@@ -53,7 +53,7 @@ class CartStore {
 
     /**
      * Removes the lines of an order placed from {@code cartVersion}, except those the buyer changed
-     * since. Returns how many were removed. Does not change the version.
+     * since. Returns how many were removed; the version bumps if any was, and stays if none was.
      */
     int removeOrdered(String buyerId, long cartVersion, Collection<UUID> productIds) {
         if (productIds.isEmpty()) {
@@ -61,8 +61,9 @@ class CartStore {
         }
         List<String> args = new ArrayList<>();
         args.add(Long.toString(cartVersion));
+        args.add(now());
         productIds.forEach(id -> args.add(id.toString()));
-        return (int) number(redis.execute(removeOrdered, List.of(linesKey(buyerId)), args.toArray()));
+        return (int) number(redis.execute(removeOrdered, keys(buyerId), args.toArray()));
     }
 
     /** The version and the lines from one read, oldest line first. */
