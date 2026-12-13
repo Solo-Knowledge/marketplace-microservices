@@ -64,14 +64,30 @@ K3 không bao giờ tạo hai bộ đơn trong một vòng; mọi lần thất b
 
 - **Lần chạy 2** không vi phạm threshold nào: 9.933 vòng, mọi checkout `200` và `PENDING`, mọi giỏ rỗng trong 5 s.
 - **Lần chạy 1** chạy ngay sau K3 và **vi phạm** hai threshold: 1 checkout trả lỗi (`RestClientException: Request cancelled` khi đọc giỏ từ cart-service; lúc đó Order không bắt loại lỗi này nên trả `500` thay vì `503`; đã sửa sau đánh giá cuối, xem dưới) và 12 giỏ chưa rỗng sau 5 s. Load trung bình của máy lúc đó lên tới 19 trên 2 vCPU; tôi cho rằng nguyên nhân là phần dồn lại của K3, nhưng chưa kiểm chứng. Lần chạy 2 bắt đầu sau khi load về khoảng 4.
-- **Mục tiêu "không chậm hơn giai đoạn 4 quá vài mili giây" (spec 9.3) không đạt trên máy này**: p95 chậm hơn khoảng 80 ms. Chưa tách được bao nhiêu là do bước chống trùng, bao nhiêu do một chặng sang cart-service (cùng với một lần gọi Redis), bao nhiêu do máy khác nhau. Nên chạy lại giai đoạn 4 trên cùng máy để so cho đúng.
+- **Trên runner CI, mục tiêu "không chậm hơn giai đoạn 4 quá vài mili giây" (spec 9.3) không đạt**: p95 chậm hơn khoảng 80 ms. Nhưng giai đoạn 4 không đo trên runner, nên hai con số không so được với nhau. Lần đo lại trên máy local (xem dưới) cho thấy mục tiêu đạt.
+
+#### Đo lại trên máy local (2026-12-13)
+
+Máy giống lần đo giai đoạn 4 (WSL2, khoảng 15 GB RAM, 16 nhân, mọi container trên một máy), chạy trên `main` tại `e99becd`, có cả fix wave `RestClientException`. Quy trình: `docker compose up -d --build` trên volume trống, `seed-demo.sh`, `smoke.sh`, `k6-duplicate-replay.sh`, `demo-outage-recovery.sh` (cả bốn đều xanh), rồi mới chạy load test.
+
+| | p50 | p95 | p99 | Checkout/giây (120 s ổn định) |
+|---|---|---|---|---|
+| Giai đoạn 4 | 13,3 ms | 25,0 ms | 51,1 ms | ≈ 85 |
+| 5a local, máy rảnh (load < 3) | 14,5 ms | 24,7 ms | 46,9 ms | ≈ 62 (11.294 checkout) |
+| 5a local, ngay sau K3 đầu tiên | 16,4 ms | 41,3 ms | 80,6 ms | ≈ 60 (11.208 checkout) |
+
+- **Mục tiêu độ trễ checkout (spec 9.3) đạt trên máy này**: p95 24,7 ms so với 25,0 ms. Thêm bước chống trùng và một chặng sang cart-service không làm checkout chậm đi đáng kể. Throughput thấp hơn giai đoạn 4 (62 so với 85 vòng mỗi giây), chưa phân tích. Ở cả hai giai đoạn, mỗi vòng đều chờ giỏ rỗng, nên nghi vấn là thời gian giỏ được xoá (đi qua outbox, Kafka rồi cart-service) dài hơn.
+- **K3** chạy ba lần, lần nào cũng `K3 OK`: 300 vòng, 300 `checkoutId`, 1.200 lần trả lại kết quả cũ, 0 request lỗi. Lần đầu (stack vừa khởi động) p95 526,2 ms, p99 1.522,9 ms; các lần sau p95 64–120 ms.
+- **Baseline chạy ngay sau K3 đầu tiên lại vi phạm `carts_emptied_within_5s`** (13.652/13.656). Lần chạy 1 trên CI cũng có triệu chứng này. Bốn request `GET /api/cart` treo tới read timeout 10 s của gateway, nên bốn giỏ không kịp rỗng trong 5 s. Không còn checkout nào trả `500`: fix wave đã có tác dụng dưới tải. Xem "Giới hạn đã biết" để biết vì sao các request treo.
+- Chạy lại cùng chuỗi đó (K3 rồi baseline ngay sau) lần thứ hai thì **không tái hiện được**: 14.182/14.182 giỏ rỗng, 0 request lỗi.
+- **Giỏ khi Catalog chết**, kiểm tra qua API (tắt monolith): `GET /api/cart` trả `200` với `detailsUnavailable: true`; `PUT /api/cart/items/{id}` và checkout trả `503`.
 
 ### Nợ đã trả
 
 - **"Dòng mới thêm lại bị xoá"** (nợ của 4a): người mua thêm lại đúng sản phẩm vào giỏ trước khi `OrderPlaced` tới thì dòng mới giờ được giữ, nhờ `changedAtVersion ≤ cartVersion` (`orderPlaced_lineChangedAfterCheckout_isKept`; trên stack thật trong `k6-duplicate-replay.sh`).
 - **K3, checkout trùng** (nợ của 4a): đơn trùng khi checkout lại trong khoảng trễ của outbox. Test `checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_sameCartVersionAgain_replaysTheSameOrders`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`, và `k3-duplicate-checkout.sh` trên stack thật.
 
-- **Lỗi đọc phản hồi `RestClientException`** (ví dụ `Request cancelled` khi hết read timeout lúc đang đọc body): `Carts` và `Monolith` giờ đổi thành `503`, retry cũng thử lại loại lỗi này (trừ `HttpClientErrorException` 4xx, vẫn đi thẳng ra như trước); `Catalog` của cart-service đổi thành `CatalogUnavailableException`, giỏ trả `detailsUnavailable=true`. Test dùng WireMock `MALFORMED_RESPONSE_CHUNK`. Chưa chạy lại load test.
+- **Lỗi đọc phản hồi `RestClientException`** (ví dụ `Request cancelled` khi hết read timeout lúc đang đọc body): `Carts` và `Monolith` giờ đổi thành `503`, retry cũng thử lại loại lỗi này (trừ `HttpClientErrorException` 4xx, vẫn đi thẳng ra như trước); `Catalog` của cart-service đổi thành `CatalogUnavailableException`, giỏ trả `detailsUnavailable=true`. Test dùng WireMock `MALFORMED_RESPONSE_CHUNK`. Đã chạy lại load test trên local (2026-12-13): K3 và baseline không còn `500`.
 
 ### Giới hạn đã biết của 5a
 
@@ -79,6 +95,7 @@ K3 không bao giờ tạo hai bộ đơn trong một vòng; mọi lần thất b
 - **Request thua cuộc đua phiên bản giỏ với một `Idempotency-Key` mới thì không ghi khoá đó**; gửi lại với khoá đó sau khi giỏ đã xoá nhận `422` (ADR-007).
 - **Bulkhead 100** chỉ vừa cho K3 (75 request cùng lúc); chưa có cơ sở nào khác cho con số này.
 - **Redis mất tới khoảng một giây ghi khi chết** (AOF `everysec`): giỏ có thể mất vài thay đổi cuối. Phiên bản giỏ thì không lùi.
-- **Độ trễ checkout cao hơn giai đoạn 4** (bảng trên), chưa được phân tách nguyên nhân.
+- **Độ trễ checkout cao hơn giai đoạn 4 chỉ thấy trên runner CI.** Trên cùng loại máy với lần đo giai đoạn 4 thì ngang nhau (bảng đo lại trên local). Throughput thấp hơn, chưa phân tích.
+- **Thỉnh thoảng `GET /api/cart` treo tới timeout 10 s của gateway**, khi stack vừa khởi động mà đã chịu tải nặng (ngay sau K3 đầu tiên). Thấy trong lần chạy đầu trên local và chưa tái hiện được theo ý muốn. Lần chạy 1 trên CI có cùng triệu chứng (giỏ chưa rỗng sau 5 s, cộng một lần `Request cancelled` khi đọc giỏ), nhưng không ghi lại thời gian của các request đó. Không service nào ghi log về các request này. Timeout đã cấu hình của cart-service (Redis 1 s, Catalog 2 s) không giải thích được việc chờ 10 s. Nghi vấn, chưa kiểm chứng: lời gọi lấy token client-credentials hoặc tải JWKS tới Keycloak không có timeout riêng. Tìm nguyên nhân cần metrics và tracing (giai đoạn 6).
 - **CI:** `test`, `plan-runner` và `compose-smoke` xanh trên PR của 5a (2026-12-12).
-- **Chưa kiểm chứng**: giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt.
+- **Chưa kiểm chứng**: giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt. API bên dưới đã được kiểm tra trên stack thật (đo lại trên local).

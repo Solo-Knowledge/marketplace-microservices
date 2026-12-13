@@ -5,8 +5,9 @@
 # 2. Runs scripts/k6/k3-duplicate-checkout.js in Docker; k6 itself checks the answers of every round.
 # 3. Checks the orders database: since the start, the 15 buyers have exactly one checkout per round and one
 #    set of orders per checkout (count(*) = count(DISTINCT checkout_id) = rounds), and rows in `checkouts` = rounds.
-# Prints "K3 OK ..." or "K3 FAILED: ..." (exit 1). Result: scripts/k6/results/k3-duplicate-checkout-phase-5a.json.
-# Usage: scripts/k3-duplicate-checkout.sh
+# Prints "K3 OK ..." or "K3 FAILED: ..." (exit 1). Result: scripts/k6/results/$RESULT.json; RESULT defaults to
+# k3-duplicate-checkout-phase-5a, so set it to keep a rerun from overwriting the committed result.
+# Usage: [RESULT=name] scripts/k3-duplicate-checkout.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -15,7 +16,7 @@ KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 FAIL_PREFIX="K3 FAILED"
 source scripts/lib.sh
 
-RESULT=k3-duplicate-checkout-phase-5a
+RESULT="${RESULT:-k3-duplicate-checkout-phase-5a}"
 BUYERS=15
 
 sql() {
