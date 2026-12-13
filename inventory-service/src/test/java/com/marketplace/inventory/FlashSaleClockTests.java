@@ -54,7 +54,7 @@ class FlashSaleClockTests {
 
     @BeforeEach
     void setUp() {
-        jdbc.execute("TRUNCATE flash_sales, stock_items, reservations");
+        jdbc.execute("TRUNCATE flash_sale_claims, flash_sale_counters, flash_sales, stock_items, reservations");
         catalog.stubFor(post(StockApiTests.TOKEN_PATH)
                 .willReturn(okJson("{\"access_token\":\"t\",\"token_type\":\"Bearer\",\"expires_in\":300}")));
         sales = new FlashSales(jdbc, saleRepository);

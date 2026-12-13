@@ -68,6 +68,8 @@ marketplace:
       clock-interval: 1s
       # Who gates the slots: redis, or pg-pessimistic, pg-optimistic, pg-atomic to compare.
       claim-strategy: ${FLASH_SALE_CLAIM_STRATEGY:redis}
+      # pg-optimistic: how many times a buyer who lost the race tries again before getting a 503.
+      optimistic-attempts: 5
       # A claim no order used within this is given back, checked every lease-check-interval.
       claim-lease: ${FLASH_SALE_CLAIM_LEASE:2m}
       lease-check-interval: 30s
