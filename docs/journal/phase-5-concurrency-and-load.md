@@ -1,6 +1,6 @@
 # Giai đoạn 5 — Đồng thời và tải cao
 
-Giai đoạn 5 chia ba mốc (5a, 5b, 5c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 5](../superpowers/specs/2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md). Lý do các quyết định: [ADR-007](../adr/0007-what-counts-as-a-duplicate-checkout.md) (thế nào là checkout trùng). Mốc 5b và 5c chưa làm.
+Giai đoạn 5 chia ba mốc (5a, 5b, 5c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 5](../superpowers/specs/2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md). Lý do các quyết định: [ADR-007](../adr/0007-what-counts-as-a-duplicate-checkout.md) (thế nào là checkout trùng) và [ADR-006](../adr/0006-redis-as-the-flash-sale-gate.md) (Redis làm cổng chặn flash sale, bảng so sánh bốn chiến lược). Mốc 5c chưa làm.
 
 ## 5a — Redis, Cart và chống checkout trùng
 
@@ -99,3 +99,111 @@ Máy giống lần đo giai đoạn 4 (WSL2, khoảng 15 GB RAM, 16 nhân, mọi
 - **Thỉnh thoảng `GET /api/cart` treo tới timeout 10 s của gateway**, khi stack vừa khởi động mà đã chịu tải nặng (ngay sau K3 đầu tiên). Thấy trong lần chạy đầu trên local và chưa tái hiện được theo ý muốn. Lần chạy 1 trên CI có cùng triệu chứng (giỏ chưa rỗng sau 5 s, cộng một lần `Request cancelled` khi đọc giỏ), nhưng không ghi lại thời gian của các request đó. Không service nào ghi log về các request này. Timeout đã cấu hình của cart-service (Redis 1 s, Catalog 2 s) không giải thích được việc chờ 10 s. Nghi vấn, chưa kiểm chứng: lời gọi lấy token client-credentials hoặc tải JWKS tới Keycloak không có timeout riêng. Tìm nguyên nhân cần metrics và tracing (giai đoạn 6).
 - **CI:** `test`, `plan-runner` và `compose-smoke` xanh trên PR của 5a (2026-12-12).
 - **Chưa kiểm chứng**: giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt. API bên dưới đã được kiểm tra trên stack thật (đo lại trên local).
+
+## 5b — Flash sale, rate limit và bảng so sánh
+
+### Đã xây
+
+- **Đợt sale trong Inventory.** Người bán tạo đợt (giá sale, `quota` 1–1.000, giờ bắt đầu và kết thúc); tạo đợt chuyển `quota` từ `available` sang `flash_sales.remaining` (ngăn riêng). Một job mỗi giây mở và đóng đợt; hết đợt, phần còn lại về `available`. Trạng thái đọc ra ngoài tính theo giờ hiện tại, không chờ job.
+- **Giành suất, bốn chiến lược** (`FLASH_SALE_CLAIM_STRATEGY`, mặc định `redis`): Lua script trong Redis, hoặc `pg-pessimistic`, `pg-optimistic`, `pg-atomic` trong PostgreSQL. Cùng ngữ nghĩa (`CLAIMED`/`USED`/`RETURNED`, tối đa một lần giành mỗi người mỗi đợt, `ALREADY_USED`), cùng một hợp đồng test. Job mỗi 30 s trả suất `CLAIMED` quá 2 phút.
+- **"Mua ngay" ở Order** (`POST /api/flash-sales/{id}/orders`): giành suất ở Inventory trước (người thua nhận `409 SOLD_OUT`, không có đơn), người thắng có đơn `PENDING` giá sale rồi đi qua cùng Saga. Hạn thanh toán 5 phút (`ORDER_FLASH_SALE_PAYMENT_DEADLINE`); đơn quá hạn mở lại suất nếu đợt còn chạy.
+- **Rate limit ở gateway**, tự viết trên Redis (token bucket bằng Lua), theo `sub` của token, chung một bucket cho `POST /api/checkout`, `POST /api/flash-sales/*/orders` và `POST /api/orders/*/pay`: 5 request mỗi giây, cho dồn 10 (`GATEWAY_RATE_LIMIT_PER_SECOND`, `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_RATE_LIMIT_ENABLED`). Vượt thì `429` ProblemDetail kèm `Retry-After`.
+- **Web:** khung flash sale ở trang sản phẩm (giá sale, đồng hồ đếm ngược, nút "Mua ngay"), form tạo đợt cho người bán, nhãn "Flash sale" ở trang đơn.
+- **Redis** có thêm user `inventory` và `gateway` (ACL).
+- **Script:** [`k2-flash-sale.sh`](../../scripts/k2-flash-sale.sh) (k6), `smoke.sh` có đoạn flash sale và đoạn rate limit, `k3-duplicate-checkout.js` giãn mỗi vòng tối thiểu 1,2 s để nằm dưới rate limit.
+
+### Quyết định trong lúc làm
+
+- **Redis là cổng chặn, PostgreSQL là nguồn sự thật** ([ADR-006](../adr/0006-redis-as-the-flash-sale-gate.md)): bộ đếm riêng, tách khỏi `remaining`; bộ đếm sai thì nhiều nhất là nhận dư một suất.
+- **Giành suất trước khi tạo đơn**, nên người thua không tạo đơn và không tạo message Kafka. Thứ tự này là quyết định của người viết spec.
+- **Mỗi lần giành có trạng thái**, thêm sau bước review của spec: `CLAIMED` (suất được giữ nhưng chưa có đơn), `USED`, `RETURNED`. Nhờ vậy job trả suất rơi và `ReleaseStock` không cộng hai lần.
+- **Thứ tự khoá dòng** `reservations` → `flash_sales` → `stock_items` ở mọi đường đi, để tránh deadlock.
+- **Trả hàng (`ReleaseStock`) quyết định đợt còn chạy hay đã kết thúc theo giờ hiện tại**, không theo cột `status`: nếu `endsAt` đã qua mà job chưa chạy thì suất về `available` ngay. Kế toán vẫn khớp, vì job sau đó chỉ trả `remaining`.
+- **Ba chiến lược PostgreSQL dùng bảng đếm riêng** (`flash_sale_counters`, `flash_sale_claims`), không cột trong `flash_sales`, để phiên bản lạc quan của bộ đếm không va với Saga cập nhật `remaining`.
+- **Rate limit tự viết**, không thêm thư viện: một Lua script, một key mỗi người, thời gian truyền vào làm tham số. Redis không trả lời thì cho qua.
+- **`smoke.sh` bắn 11 checkout cùng lúc** thay vì tuần tự: bucket hồi 5 token mỗi giây nên vòng lặp tuần tự trên runner chậm "kiếm lại" token và request thứ 11 không bị từ chối.
+- **K3 giãn mỗi vòng tối thiểu 1,2 s**: 5 checkout mỗi 1,2 s nằm dưới 5 request mỗi giây mỗi người, và loạt 5 nằm trong mức dồn 10.
+- **`k2-flash-sale.sh` có một bước khởi động (warm-up)** không có trong mô tả ban đầu: một đợt sale 3 suất trên sản phẩm khác, 3 vòng, mỗi vòng 20 người mua bấm cùng lúc; rồi chờ load trung bình 1 phút xuống dưới 3 (tối đa 3 phút). Lý do ở "Số liệu" bên dưới.
+
+### Số liệu
+
+Mọi con số dưới đây đo trên **một runner GitHub Actions 2 vCPU, 7,9 GB RAM, toàn bộ stack (15 container) và k6 (1.000 VU) trên cùng máy**, runner dùng chung nên nhiễu. Không so được với số đo giai đoạn 4 hay lần đo local của 5a. Lấy từ `scripts/k6/results/` và đầu ra của script.
+
+#### K2: bảng so sánh năm dòng
+
+`bash scripts/k2-flash-sale.sh <chiến lược>`: 1.000 người mua (`k2-buyer-0001` … `k2-buyer-1000`, tạo qua Admin API của Keycloak), đợt 10 suất, giá sale 29,00, mở sau 15 s và kéo dài 90 s, hạn thanh toán 20 s. Người mua theo vai (chỉ số từ 0): `i % 10` bằng 0, 1, 2 thắng thì không thanh toán; bằng 5, thua thì bấm lại mỗi 2 s tới 5 s trước khi hết đợt; còn lại thắng thì thanh toán. Load trung bình 1 phút ngay trước khi k6 chạy: 2,77 đến 2,98 ở cả sáu lần.
+
+| Chiến lược | Bán đúng 10 | `OUT_OF_STOCK` | Huỷ quá hạn | "Mua ngay" trả lời trong 2 s đầu (/s) | Người thắng p50 / p95 / p99 | Người thua p50 / p95 / p99 | `5xx` | Kết quả script |
+|---|---|---|---|---|---|---|---|---|
+| `redis` | có | 0 | 4 | 9,5 | 2.499 / 2.854 / 2.914 ms | 9,9 ms / 4.665 / 5.003 ms | 0 | `K2 FAILED` (threshold độ trễ) |
+| `pg-pessimistic` | có | 0 | 1 | 53,0 | 408 / 656 / 687 ms | 13,2 ms / 2.260 / 2.618 ms | 1.164 | `K2 OK` |
+| `pg-optimistic` | có | 0 | 4 | 116,0 | 368 / 932 / 934 ms | 13,2 ms / 3.017 / 3.836 ms | 1.608 | `K2 OK` |
+| `pg-atomic` | có | 0 | 3 | 51,5 | 638 / 976 / 984 ms | 10,3 ms / 2.202 / 2.716 ms | 1.096 | `K2 OK` |
+| `redis`, virtual threads | **không**: 5 `PAID` | 0 | 2 | 0,5 | 1.644 / 4.435 / 4.435 ms | 17,4 ms / 287 ms / 15.953 ms | 1.086 | `K2 FAILED: 5 orders are PAID, expected 10` |
+| `redis`, virtual threads, chạy lại | có | 0 | 4 | 22,5 | 918 / 2.598 / 2.608 ms | 21,8 ms / 11.215 / 12.557 ms | 316 | `K2 FAILED` (threshold độ trễ) |
+
+Dòng cuối là lần chạy lại (`k2-flash-sale-redis-virtual-rerun.json`), thêm vào vì lần virtual threads đầu không bán đủ 10; hai lần được giữ cả hai. Cột "Mua ngay trả lời trong 2 s đầu" là số request "Mua ngay" đã có câu trả lời trong 2 s đầu sau `startsAt`, chia 2. Số lượng request "Mua ngay" mỗi lần (kể cả bấm lại): 4.822, 4.811, 4.391, 4.923, 4.391, 4.299. Không lần nào có `429`.
+
+Điều số liệu **nói được**:
+
+- **Không bán vượt, kho khớp ở cả sáu lần** (database: `available + reserved + đã bán = 100`, `remaining = 0`, mỗi người mua tối đa một đơn của đợt, bộ đếm bằng 0 trước khi đợt kết thúc). Năm trong sáu lần có đúng 10 đơn `PAID`. Không lần nào có đơn `OUT_OF_STOCK`.
+- **Hạn 5 phút rút còn 20 s và mở lại suất chạy đúng:** có 1 đến 4 đơn huỷ `PAYMENT_EXPIRED` mỗi lần, suất của chúng được người bấm lại giành và thanh toán (10 `PAID` mà vẫn có đơn huỷ).
+- **Lần virtual threads đầu chỉ có 5 đơn `PAID`:** có 7 đơn cho 10 suất (5 `PAID`, 2 huỷ quá hạn). Nghi 3 suất đã giành mà đơn không tạo được (có 1.086 `5xx`), nằm ở `CLAIMED` tới hết đợt (lease 2 phút dài hơn thời gian còn lại), nên bộ đếm bằng 0 và người bấm lại không giành được. Tôi **không** kiểm tra trạng thái các lần giành trong database sau lần chạy đó, nên đây là giải thích hợp lý, chưa kiểm chứng. Đây là "suất bị rơi" của ADR-006 gặp ngoài đời. Lần chạy lại cùng cấu hình bán đủ 10, nên không kết luận được virtual threads làm hỏng việc.
+
+Điều số liệu **không nói được**:
+
+- **Không nói được chiến lược nào nhanh hơn.** Độ trễ ở 1.000 người bấm trong 1 s trên 2 vCPU là hàng đợi CPU. Các lần chạy `redis` trước khi sửa script (xem dưới) có người thua p95 từ 0,9 s tới 15,9 s với cùng cấu hình. Mỗi dòng chỉ chạy một lần.
+- **Mục tiêu "nhanh" của spec 9.3 (người thua p95 < 50 ms, người thắng p95 < 100 ms) không đạt trên runner này**, ở lần `redis` chính thức (người thua p95 4,7 s, người thắng p95 2,9 s) lẫn hai lần virtual threads. Phần lớn người thua có câu trả lời nhanh (p50 9,9 ms); đuôi dài do hàng đợi.
+- **Cột `5xx` của PostgreSQL không phải bằng chứng PostgreSQL kém hơn.** Trong khung 6 phút quanh lần `pg-atomic`, log order-service có 1.419 dòng `CircuitBreaker 'inventory' is OPEN`: lời gọi sang Inventory chậm hơn 2 s (`slow-call-duration-threshold`) trong cơn dồn 1.000 người, breaker mở 10 s, mọi "Mua ngay" trong khoảng đó nhận `503`. Tôi chỉ đếm dòng log này cho `pg-atomic`; các dòng khác là suy luận cùng cơ chế. Lần `redis` chính thức không có `5xx`, nhưng các lần `redis` chạy thử có (xem dưới).
+
+**Bảy lần `redis` chạy thử trước khi có kết quả chính thức** (đầu ra giữ ở log tạm, không commit JSON); không lần nào bán vượt 10:
+
+| Lần chạy | Thay đổi so với lần trước | `5xx` | Người thua p95 | `PAID` |
+|---|---|---|---|---|
+| 1 | script đầu tiên (chưa warm-up) | 828 | 9,57 s | 10 |
+| 2 | chạy lại, vẫn chưa warm-up | 577 | 15,94 s | 10 |
+| 3 | thêm warm-up và chờ load < 3 | 0 | 6,37 s | 10 |
+| 4 | chạy lại | 978 | 0,94 s | 0 (10 đơn nhận `RESERVED` sau khoảng 11 s, vượt 10 s chờ của k6, nên không ai thanh toán) |
+| 5 | chạy lại | 410 | 15,89 s | 5 |
+| 6 | chạy lại | 774 | 2,16 s | 6 |
+| 7 | người bấm lại không dừng khi nhận `5xx` (sửa lỗi script 2 bên dưới) | 3 | 10,26 s | 10 |
+
+Lần chính thức (lần thứ tám) sau khi sửa lỗi script 1 bên dưới: 0 `5xx`, người thua p95 4,67 s, 10 `PAID`. Ở lần 5 và 6, mỗi lần còn 4 đến 5 suất mở lại mà không ai giành lại, nghi là do người bấm lại dừng khi nhận `5xx` lúc breaker mở (lỗi script 2; suy luận từ việc lần 7 sau khi sửa thì đủ 10); không kiểm tra thêm. Lần 1 đến 7 đều có thêm một request `401` do lỗi script 1.
+
+**Hai lỗi của chính script k6, tìm ra khi chạy và đã sửa:**
+
+1. Chỉ số người mua tính từ `__VU - 1`, nhưng phiên bản đầu của script có thêm một scenario `observer` với một VU, nên có một VU buyer mang số 1001 và dùng `tokens[1000]` (không tồn tại): một request `401` mỗi lần. Sửa: một scenario 1.001 VU, VU cuối là người quan sát.
+2. Người mua vai "bấm lại" chỉ bấm lại khi nhận `409`; nhận `5xx` thì dừng. Người thật bấm lại khi gặp lỗi. Sửa: bấm lại cho tới khi thắng.
+
+**Khởi động:** lần chạy 1 và 2 ngay sau khi tạo lại container, trước khi có bước warm-up, có 828 và 577 `5xx`. Bước warm-up và bước chờ load < 3 giảm nhưng không hết `5xx` (lần 3: 0, lần 4: 978). Phát hiện này đáng giữ: **breaker `inventory` của Order (cửa sổ 20 lời gọi, mở khi 50% chậm quá 2 s) mở ngay trong cơn dồn khi máy có ít nhân**; các số 20, 2 s và bulkhead 200 chưa được chỉnh cho tải flash sale.
+
+#### Checkout thường có rate limit (5b)
+
+Chạy ở Task 8, trên runner này, **load trung bình khoảng 6,5 lúc bắt đầu, cao hơn 3 mà brief yêu cầu**, và chỉ một lần:
+
+| | p50 | p95 | p99 | Checkout/giây (120 s ổn định) |
+|---|---|---|---|---|
+| 5a, lần chạy sạch trên runner | 48,1 ms | 105,0 ms | 136,8 ms | ≈ 61 |
+| 5b, runner, load ≈ 6,5 | 195,0 ms | 350,8 ms | 434,3 ms | 24 (2.880 checkout) |
+
+Mọi vòng `200 PENDING`, mọi giỏ rỗng trong 5 s, 0 request lỗi, không `429`. **Chậm hơn 5a gấp bốn lần, nhưng không kết luận được** rate limit hay flash sale làm chậm checkout: load của máy gấp hơn đôi, và không có lần chạy sạch để so (đã ghi: `checkout-baseline-phase-5b.json`).
+
+#### K3 (5b)
+
+`k3-duplicate-checkout.sh` sau khi gateway có rate limit và vòng K3 được giãn 1,2 s: 300 vòng, 300 `checkoutId`, 1.189 lần trả lại kết quả cũ, 11 `422` giỏ rỗng, 0 request `429`; độ trễ checkout (5 request cùng lúc cho mỗi người) p50 1.739,7 ms, p95 3.629,3 ms, p99 4.116,1 ms trên runner đang quá tải (`k3-duplicate-checkout-phase-5b.json`). Không so được với 5a (p50 936,0 ms, p95 2.751,4 ms, p99 4.355,9 ms): hai lần chạy khác điều kiện máy.
+
+### Nợ đã trả
+
+- **K2 của giai đoạn 4** (tạo 1.000 đơn rồi huỷ 990): giờ người thua bị từ chối sau một lời gọi Inventory, không tạo đơn. Trên stack thật, K2 có đúng 10 đơn `PAID` ở năm trong sáu lần chạy, không bán vượt ở cả sáu; sáu lần đều không có đơn `OUT_OF_STOCK`.
+- **"Tắt rate limit khi cần":** `GATEWAY_RATE_LIMIT_ENABLED=false`.
+
+### Giới hạn đã biết của 5b
+
+- **Rate limit đọc `sub` từ token mà không kiểm tra chữ ký.** Gateway không xác thực (các service phía sau mới xác thực); nó chỉ giải mã phần payload của JWT để lấy khoá bucket. Một kẻ gửi token giả mang `sub` của người khác lấy token từ bucket của người đó, nên có thể làm người kia nhận `429` (request giả sau đó bị service trả `401`, nhưng token đã bị trừ). Chấp nhận được cho đồ án; production kiểm tra chữ ký trước khi tính giới hạn.
+- **Redis chết thì rate limit cho qua** (không có giới hạn nào). Chủ ý: giới hạn bảo vệ service, không được trở thành lý do không ai checkout được. Log của gateway có cảnh báo "Rate limit skipped, Redis did not answer", và đã thấy 3 đến 22 dòng như thế trong các lần K2 khi Redis trả lời chậm.
+- **Bulkhead 200 tới Inventory chỉ có K2 làm căn cứ** (bằng số thread mặc định của Tomcat, để bulkhead không từ chối trước thread pool). K2 trên runner 2 vCPU cho thấy breaker mở trước khi bulkhead đầy; chưa có máy lớn hơn để đo con số đúng.
+- **Redis chết thì giành suất trả `503`**; không có đường lùi sang PostgreSQL. Chọn `pg-*` là cấu hình, không phải dự phòng.
+- **Suất bị rơi, bộ đếm nhận dư một suất, người thắng bị huỷ oan khi đợt kết thúc lúc lần giành còn `CLAIMED`** (ADR-006). Lần virtual threads đầu của K2 có thể đã gặp suất rơi.
+- **Độ trễ K2 chưa đạt mục tiêu "nhanh"** (spec 9.3) và chưa có số trên máy lớn hơn. Cần chạy lại trên máy local nhiều nhân, mỗi dòng nhiều lần.
+- **Mỗi dòng của bảng so sánh chỉ chạy một lần** (riêng virtual threads hai lần). Không có khoảng tin cậy.
+- **Chưa kiểm chứng:** giao diện web của 5b (khung sale, đồng hồ đếm ngược, form người bán) chưa được xem bằng mắt trên trình duyệt; nhật ký task 5 liệt kê những gì cần kiểm tra.

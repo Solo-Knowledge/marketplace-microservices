@@ -165,7 +165,7 @@ Vòng đời một đơn: `PENDING → RESERVED ⇄ PAYING → PAID → SELLER_C
 
 **Hạn chót thanh toán thay cho TTL giữ hàng** *(cập nhật 2026-12-09)*: bản trước của spec cho mỗi lần giữ hàng một TTL do Inventory tự giải phóng. Nay thời hạn giữ hàng chính là hạn chót thanh toán do Order giữ (ở trên). Với K4: Order vẫn nhận đơn và nhận lệnh thanh toán khi Payment hoặc nhà cung cấp ví chết. Đơn đang thanh toán giữ hàng cho đến khi có kết quả; đơn không được thanh toán thì hết hạn và trả hàng về kho. Nhờ vậy K2 (không bán thiếu) và K4 (không mất tiền mà không có hàng) không mâu thuẫn.
 
-**Flash sale** *(quyết định của người viết)*: đi qua **cùng luồng Saga** với checkout thường, không làm đường tắt riêng. Redis đóng vai trò **cổng chặn** (giảm bộ đếm nguyên tử trước khi tạo đơn) để cắt bớt tải; **PostgreSQL vẫn là nguồn sự thật** về tồn kho. Khi reservation bị huỷ/hết hạn, bộ đếm Redis được cộng lại. Tiêu chí K2: **đúng 10 đơn được thanh toán thành công, không hơn**; lượng còn lại bị từ chối rõ ràng.
+**Flash sale** *(quyết định của người viết)*: đi qua **cùng luồng Saga** với checkout thường, không làm đường tắt riêng. Redis đóng vai trò **cổng chặn** (giảm bộ đếm nguyên tử trước khi tạo đơn) để cắt bớt tải; **PostgreSQL vẫn là nguồn sự thật** về tồn kho. Khi reservation bị huỷ/hết hạn, bộ đếm Redis được cộng lại. *(Cập nhật 2026-12-13, giai đoạn 5b:)* một đợt sale có **ngăn hàng riêng** (`quota` chuyển từ `available` sang đợt sale, hết đợt thì về lại); người mua **giành suất trước khi tạo đơn**, người thua bị từ chối ngay mà không có đơn; **hạn thanh toán của đơn sale là 5 phút** (đơn thường 15 phút); đơn quá hạn hay bị huỷ **mở lại suất trong giờ sale** (bộ đếm được cộng lại), sau giờ sale thì hàng về `available`. Chi tiết và giới hạn ở [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md). Tiêu chí K2: **đúng 10 đơn được thanh toán thành công, không hơn**; lượng còn lại bị từ chối rõ ràng.
 
 ### 6.3.2 Thiết kế event để dựng lại read model *(quyết định của người viết)*
 Ngay từ giai đoạn 4, event nghiệp vụ của Order mang **đầy đủ trạng thái cần cho phía đọc** (event-carried state transfer), không chỉ ID. Topic dùng cho read model đặt retention vô hạn (hoặc compaction theo khoá đơn hàng) để giai đoạn 7 có thể replay từ Kafka.
@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c đều xong. Giai đoạn 5 đang làm, mốc 5a xong (5b, 5c chưa làm).
+Cập nhật ngày 2026-12-13. **Đã xong 4/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c đều xong. Giai đoạn 5 đang làm, mốc 5a và 5b xong (5c chưa làm).
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -291,7 +291,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 | Giao diện web buyer/seller | ✅ Hoàn thành | Module `web`, [thiết kế](2026-12-08-web-ui-buyer-seller-design.md); admin/monitor để sau |
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
 | 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
-| 5. Đồng thời & tải cao | 🟡 Đang làm (5a xong) | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b (flash sale, rate limit) và 5c (tách Catalog) chưa làm |
+| 5. Đồng thời & tải cao | 🟡 Đang làm (5a, 5b xong) | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b: flash sale (đợt sale có ngăn hàng riêng, "Mua ngay" giành suất trước khi tạo đơn, bốn chiến lược giành suất), rate limit ở gateway, bảng so sánh K2 năm dòng; mục tiêu độ trễ của `redis` chưa đạt trên runner 2 vCPU. 5c (tách Catalog) chưa làm |
 | 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
 | 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
@@ -364,7 +364,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
 |---|---|---|---|---|
 | K1 | **Đạt** | Thanh toán thất bại (ví từ chối vì thiếu tiền) thì đơn quay về `RESERVED`, người mua nạp tiền rồi thử lại thành công; quá hạn thì Order huỷ đơn và `ReleaseStock` đi qua outbox (`k1-payment-retry.sh`; test `PaymentSagaTests`, `PaymentDeadlineTests`) | | 4 |
-| K2 | Một phần | Không bán vượt: 10 người mua đồng thời, 3 đơn vị, đúng 3 đơn thành công | Flash sale quy mô lớn, cổng chặn Redis, load test | 5 |
+| K2 | **Đạt** | Flash sale 1.000 người mua, 10 suất (`k2-flash-sale.sh`, k6): đúng 10 đơn `PAID`, không bán vượt, kho khớp, mỗi người tối đa một đơn, không ai nhận `429`, ở cả bốn chiến lược giành suất (5 trong 6 lần chạy có đúng 10 `PAID`; lần virtual threads đầu chỉ có 5, nghi suất bị rơi; không lần nào bán vượt). Bảng so sánh năm dòng ở [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md) và [journal](../../journal/phase-5-concurrency-and-load.md). Test `inventory-service` từng chiến lược; K2 của giai đoạn 4 (10 người, 3 đơn vị) vẫn là test | Mục tiêu độ trễ của `redis` (người thua p95 < 50 ms, người thắng p95 < 100 ms) chưa đạt trên runner 2 vCPU; chưa có số trên máy nhiều nhân; chưa biết chiến lược nào nhanh hơn | 5 |
 | K3 | **Đạt** | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce`). Checkout trùng không tạo đơn trùng: gửi lại cùng `Idempotency-Key` (kể cả sau khi giỏ đã xoá), checkout lại cùng phiên bản giỏ, hai request đồng thời (`checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`); trên stack thật `scripts/k3-duplicate-checkout.sh`: `K3 OK`, 300 vòng, mỗi vòng đúng một bộ đơn | Giới hạn đã biết: sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa; request thua cuộc đua phiên bản giỏ với khoá mới thì không ghi khoá đó ([ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md)) | 5a |
 | K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
 | K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms) | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
@@ -398,6 +398,13 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
   - Đã sửa sau đánh giá cuối: lỗi đọc phản hồi từ cart-service (`RestClientException`, ví dụ `Request cancelled`) trước đây trả `500`, nay `Carts` và `Monolith` đổi thành `503`.
   - Checkout chậm hơn giai đoạn 4 (p95 105,0 ms so với 25,0 ms), chưa tách nguyên nhân; bulkhead 100 cho cart và monolith chỉ dựa vào K3.
   - Giao diện web của 5a chưa được xem bằng mắt trên trình duyệt.
+- **Nợ mới của mốc 5b** (chi tiết ở [journal giai đoạn 5](../../journal/phase-5-concurrency-and-load.md) và [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md)):
+  - Mục tiêu độ trễ của `redis` (người thua p95 < 50 ms, người thắng p95 < 100 ms) chưa đạt trên runner 2 vCPU; bảng so sánh năm dòng chưa cho biết chiến lược nào nhanh hơn (mỗi dòng một lần chạy, runner nhiễu). Cần chạy lại trên máy nhiều nhân.
+  - Breaker `inventory` của Order mở trong cơn dồn 1.000 người trên máy ít nhân (cửa sổ 20 lời gọi, ngưỡng chậm 2 s); bulkhead 200 và các ngưỡng này chỉ có K2 làm căn cứ.
+  - Suất bị rơi, bộ đếm nhận dư một suất, người thắng bị huỷ oan khi đợt kết thúc lúc lần giành còn `CLAIMED`; mất Redis thì giành suất `503`.
+  - Rate limit đọc `sub` không kiểm tra chữ ký; Redis chết thì rate limit cho qua.
+  - Giao diện web của 5b chưa được xem bằng mắt trên trình duyệt.
+- **Đã trả ở mốc 5b:** **K2 của giai đoạn 4** (1.000 đơn rồi huỷ 990): người thua bị từ chối ở cổng Redis, không tạo đơn.
 - **Đã trả ở mốc 5a:**
   - **Đơn trùng khi checkout lại** (K3): bảng `checkouts` với `UNIQUE(buyer_id, cart_version)` và `UNIQUE(buyer_id, idempotency_key)`; `k3-duplicate-checkout.sh`.
   - **Dòng mới thêm lại bị xoá khi `OrderPlaced` tới**: cart-service chỉ xoá dòng không đổi kể từ lúc checkout (`changedAtVersion ≤ cartVersion`).
