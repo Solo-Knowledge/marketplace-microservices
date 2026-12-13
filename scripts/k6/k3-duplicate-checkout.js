@@ -3,6 +3,8 @@
 // none (several browser tabs). Whatever the interleaving, the round must create exactly one checkout:
 // every 200 carries the same checkoutId, exactly one 200 lacks `Idempotent-Replayed`, the rest are 422
 // (the cart was already emptied). Only the checkouts are measured; the wait for the empty cart is not.
+// Each round lasts at least ROUND_SECONDS: 5 checkouts per 1.2 s is under the gateway's rate limit of 5
+// requests per second per user, and the batch of 5 is within its burst of 10 (no 429 may appear).
 // Run it with scripts/k3-duplicate-checkout.sh against a running stack.
 import { check, fail, sleep } from 'k6';
 import http from 'k6/http';
@@ -13,6 +15,7 @@ const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
 const PRODUCT_ID = __ENV.PRODUCT_ID;
 const VUS = 15;
 const ITERATIONS = 20;
+const ROUND_SECONDS = 1.2;
 
 const checkoutsCreated = new Counter('checkouts_created');
 const checkoutsReplayed = new Counter('checkouts_replayed');
@@ -31,6 +34,7 @@ export const options = {
     },
     thresholds: {
         one_checkout_per_round: ['rate==1'],
+        'http_reqs{status:429}': ['count==0'],
         // Always true: listing it makes k6 report checkout latency on its own.
         'http_req_duration{name:checkout}': ['max>=0'],
     },
@@ -79,6 +83,7 @@ export function setup() {
 
 export default function ({ buyers }) {
     const buyer = buyers[__VU - 1];
+    const roundStart = Date.now();
 
     const added = http.put(`${BASE_URL}/api/cart/items/${PRODUCT_ID}`, JSON.stringify({ quantity: 1 }),
         params(buyer, 'cart'));
@@ -118,4 +123,10 @@ export default function ({ buyers }) {
         }
     }
     check(cartEmpty, { 'cart empty within 5 s': (e) => e });
+
+    // Pace the round so the buyer stays under the rate limit.
+    const rest = ROUND_SECONDS - (Date.now() - roundStart) / 1000;
+    if (rest > 0) {
+        sleep(rest);
+    }
 }

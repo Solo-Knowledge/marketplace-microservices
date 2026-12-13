@@ -1,7 +1,8 @@
 # Redis users for local development only. The passwords below are public: set real ones anywhere else
-# (and keep REDIS_CART_PASSWORD in line with the "cart" user).
+# (and keep REDIS_CART_PASSWORD and the REDIS_PASSWORD of inventory and the gateway in line with their users).
 # +info: Spring Boot's Redis health indicator runs INFO, which is in @dangerous.
-# 5b will add the users "inventory" and "gateway".
 user default off
 user healthcheck on nopass +ping
 user cart on >cart-dev-secret ~cart:* +@all -@dangerous +info
+user inventory on >inventory-dev-secret ~inventory:* +@all -@dangerous +info
+user gateway on >gateway-dev-secret ~gateway:* +@all -@dangerous +info

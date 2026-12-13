@@ -162,4 +162,69 @@ grep -qi '^idempotent-replayed: true' "$hdr2" || fail "the second checkout lacks
 ! grep -qi '^idempotent-replayed' "$hdr1" || fail "the first checkout claims to be a replay"
 rm -f "$hdr1" "$hdr2" "$hdr1.body" "$hdr2.body"
 
+echo "Rate limit: the 11th checkout in a burst is refused with 429"
+burst_buyer=$(token buyer17) || fail "no token for buyer17"
+request 200 GET /api/cart "$burst_buyer"
+for leftover in $(jq -r '.items[].productId' "$BODY"); do
+    request 204 DELETE "/api/cart/items/$leftover" "$burst_buyer"
+done
+# The bucket refills 5 tokens a second, so a sequential loop on a slow machine would earn tokens back:
+# send all 11 at once. The burst allows 10; the one that finds the bucket empty is the 11th to arrive.
+burst_dir=$(mktemp -d)
+for n in $(seq 1 11); do
+    curl -sS --max-time 10 -D "$burst_dir/$n.headers" -o /dev/null -w '%{http_code}' -X POST \
+        -H "Authorization: Bearer $burst_buyer" "$BASE_URL/api/checkout" >"$burst_dir/$n.status" 2>/dev/null &
+done
+wait
+refused=0
+for n in $(seq 1 11); do
+    status=$(<"$burst_dir/$n.status")
+    [[ $status =~ ^[0-9]{3}$ ]] || fail "checkout $n of the burst: no response"
+    if [[ $status == 429 ]]; then
+        refused=$((refused + 1))
+        grep -qi '^retry-after: [0-9]' "$burst_dir/$n.headers" || fail "the 429 has no Retry-After header"
+    else
+        [[ $status == 422 ]] || fail "checkout $n of the burst: expected 422 (empty cart), got $status"
+    fi
+done
+rm -rf "$burst_dir"
+((refused == 1)) || fail "expected exactly one of 11 checkouts in a burst to be refused with 429, got $refused"
+
+echo "Flash sale: one slot, two buyers"
+sale_buyer=$(token buyer19) || fail "no token for buyer19"
+late_buyer=$(token buyer20) || fail "no token for buyer20"
+sale_sub=$(sub_of "$sale_buyer")
+request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_a\",\"name\":\"Flash\",\"price\":19.99}"
+product_f=$(jq -r .id "$BODY")
+set_stock "$seller" "$product_f" 5
+starts_at=$(date -u -d '+6 seconds' +%Y-%m-%dT%H:%M:%SZ)
+ends_at=$(date -u -d '+10 minutes' +%Y-%m-%dT%H:%M:%SZ)
+request 201 POST /api/inventory/flash-sales "$seller" \
+    "{\"productId\":\"$product_f\",\"price\":9.90,\"quota\":1,\"startsAt\":\"$starts_at\",\"endsAt\":\"$ends_at\"}"
+sale_id=$(jq -r .id "$BODY")
+request 409 POST "/api/flash-sales/$sale_id/orders" "$sale_buyer"
+expect '.code == "SALE_NOT_OPEN"'
+deadline=$((SECONDS + 30))
+until [[ $(call GET "/api/inventory/flash-sales/$sale_id") == 200 ]] && jq -e '.status == "OPEN"' "$BODY" >/dev/null; do
+    ((SECONDS < deadline)) || fail "the flash sale did not open: $(cat "$BODY")"
+    sleep 0.5
+done
+request 200 POST "/api/flash-sales/$sale_id/orders" "$sale_buyer"
+expect ".status == \"PENDING\" and .flashSaleId == \"$sale_id\""
+sale_order=$(jq -r .id "$BODY")
+request 409 POST "/api/flash-sales/$sale_id/orders" "$late_buyer"
+expect '.code == "SOLD_OUT"'
+request 200 POST "/api/flash-sales/$sale_id/orders" "$sale_buyer"
+expect ".id == \"$sale_order\""
+wait_status "$sale_order" RESERVED "$sale_buyer"
+request 200 GET "/api/orders/$sale_order" "$sale_buyer"
+expect '.paymentDeadline != null and ((.paymentDeadline | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now) <= 300'
+if [[ $(jq -n "$(wallet_balance "$sale_sub") < 9.90") == true ]]; then
+    top_up "$sale_sub" 9.90 >/dev/null
+fi
+request 202 POST "/api/orders/$sale_order/pay" "$sale_buyer"
+wait_status "$sale_order" PAID "$sale_buyer"
+request 200 GET "/api/inventory/$product_f"
+expect '.available == 4'
+
 echo "SMOKE OK"

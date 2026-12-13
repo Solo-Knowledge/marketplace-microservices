@@ -1,0 +1,95 @@
+### Demo requests for a flash sale (VS Code REST Client syntax).
+### Run them from top to bottom against a running stack: docker compose up --build
+
+@baseUrl = http://localhost:8080
+@keycloakUrl = http://localhost:8180
+
+### Sign in as a seller
+# @name sellerLogin
+POST {{keycloakUrl}}/realms/marketplace/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=marketplace-cli&username=seller1&password=seller1
+
+### Sign in as a buyer
+# @name buyerLogin
+POST {{keycloakUrl}}/realms/marketplace/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=marketplace-cli&username=buyer1&password=buyer1
+
+###
+@seller = {{sellerLogin.response.body.$.access_token}}
+@buyer = {{buyerLogin.response.body.$.access_token}}
+
+### Create a shop (201)
+# @name createShop
+POST {{baseUrl}}/api/shops
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "name": "Flash Demo", "slug": "flash-{{$timestamp}}" }
+
+###
+@shopId = {{createShop.response.body.$.id}}
+
+### A product (201)
+# @name createProduct
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "shopId": "{{shopId}}", "name": "Flash keyboard", "price": 19.99 }
+
+###
+@productId = {{createProduct.response.body.$.id}}
+
+### Set stock (200; the first PUT creates the stock row)
+PUT {{baseUrl}}/api/inventory/{{productId}}
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{ "available": 5 }
+
+### Create the sale (201): 2 slots at 9.90. Set startsAt a little in the future (UTC) and endsAt after it.
+# @name createSale
+POST {{baseUrl}}/api/inventory/flash-sales
+Authorization: Bearer {{seller}}
+Content-Type: application/json
+
+{
+  "productId": "{{productId}}",
+  "price": 9.90,
+  "quota": 2,
+  "startsAt": "2030-01-01T00:00:00Z",
+  "endsAt": "2030-01-01T01:00:00Z"
+}
+
+###
+@saleId = {{createSale.response.body.$.id}}
+
+### See the sale (200, public): SCHEDULED, then OPEN once startsAt has passed, ENDED after endsAt
+GET {{baseUrl}}/api/inventory/flash-sales/{{saleId}}
+
+### The sales of the product (200)
+GET {{baseUrl}}/api/inventory/flash-sales?productId={{productId}}
+
+### Buy now (200 with a PENDING order; 409 SALE_NOT_OPEN before startsAt, 409 SOLD_OUT when the slots are gone;
+### pressing it again returns the same order)
+# @name buyNow
+POST {{baseUrl}}/api/flash-sales/{{saleId}}/orders
+Authorization: Bearer {{buyer}}
+
+###
+@orderId = {{buyNow.response.body.$.id}}
+
+### The order: RESERVED within a moment, with a payment deadline 5 minutes after the claim (200)
+GET {{baseUrl}}/api/orders/{{orderId}}
+Authorization: Bearer {{buyer}}
+
+### Pay it (202, status PAYING; a moment later PAID)
+POST {{baseUrl}}/api/orders/{{orderId}}/pay
+Authorization: Bearer {{buyer}}
+
+### Stock: 5 minus the quota while the sale runs (200, public)
+GET {{baseUrl}}/api/inventory/{{productId}}
