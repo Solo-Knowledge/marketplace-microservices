@@ -242,7 +242,7 @@ Thứ tự 1 rồi 2 *(quyết định của người viết)*: người thua b�
   - `USED`: `ReserveStock` của người này đã tới, **bất kể** giữ được hàng hay bị `OUT_OF_STOCK`. Từ đây suất đi theo Saga: đơn bị huỷ thì `ReleaseStock` mở lại suất (nếu đã giữ được hàng);
   - `RETURNED`: quá thời hạn giữ suất mà vẫn `CLAIMED`, suất đã được cộng lại vào bộ đếm.
 - Bộ đếm = `remaining` − số lần giành đang `CLAIMED`.
-- **Suất bị rơi:** giành được suất mà đơn không bao giờ được tạo (Order chết giữa chừng, người mua không thử lại). Một job mỗi 30 s chuyển các lần giành **còn `CLAIMED`** quá `FLASH_SALE_CLAIM_LEASE` (mặc định 2 phút) sang `RETURNED` và cộng lại bộ đếm. Chỉ `CLAIMED` mới được trả, nên một suất không bao giờ được cộng lại hai lần (một lần do job, một lần do `ReleaseStock`). Nếu `ReserveStock` của một lần giành đã `RETURNED` vẫn đến sau đó (Kafka chết lâu hơn 2 phút), nó vẫn bị PostgreSQL chặn đúng: còn hàng trong ngăn thì giữ được, hết thì `OUT_OF_STOCK`. Không bán vượt; bộ đếm có thể cho nhận dư một suất, và người thắng có thể bị huỷ oan; ghi vào giới hạn đã biết.
+- **Suất bị rơi:** giành được suất mà đơn không bao giờ được tạo (Order chết giữa chừng, người mua không thử lại). "Mua ngay" thất bại sau khi giành mà người mua chưa có đơn của đợt thì Order trả suất ngay (`DELETE /internal/flash-sales/{id}/claims/{buyerId}`): lần giành `CLAIMED` bị xoá, bộ đếm cộng lại, người mua giành lại được. Phần còn lại do một job mỗi 5 s: chuyển các lần giành **còn `CLAIMED`** quá `FLASH_SALE_CLAIM_LEASE` (mặc định 30 s) sang `RETURNED` và cộng lại bộ đếm. Chỉ `CLAIMED` mới được trả, nên một suất không bao giờ được cộng lại hai lần (một lần do job, một lần do `ReleaseStock`). Nếu `ReserveStock` của một lần giành đã `RETURNED` vẫn đến sau đó (Kafka chết lâu hơn thời hạn giữ suất), nó vẫn bị PostgreSQL chặn đúng: còn hàng trong ngăn thì giữ được, hết thì `OUT_OF_STOCK`. Không bán vượt; bộ đếm có thể cho nhận dư một suất, và người thắng có thể bị huỷ oan; ghi vào giới hạn đã biết.
 - **Mất dữ liệu Redis:** dựng lại bộ đếm từ `remaining` lúc khởi động và khi phát hiện thiếu khoá. Có thể nhận dư vài suất đang trên đường; các đơn đó bị PostgreSQL từ chối `OUT_OF_STOCK`. Không bán vượt.
 - Mỗi người mua **tối đa 1 lần giành suất mỗi đợt**, kể cả khi đơn trước bị huỷ hay suất bị trả do quá hạn *(quyết định của người viết: chống giữ suất rồi bỏ lặp đi lặp lại)*. Giành lại khi đang `CLAIMED` hay `USED` thì thành công lần nữa (idempotent); khi đã `RETURNED`, hay đơn đã bị huỷ, thì `ALREADY_USED`. Suất được trả quay lại cho người khác.
 
@@ -310,7 +310,7 @@ Sau 5a, monolith chỉ còn Catalog. 5c **chuyển phần còn lại thành `cat
 |---|---|---|
 | `ORDER_FLASH_SALE_PAYMENT_DEADLINE` | 5m | script K2 đặt ngắn |
 | `FLASH_SALE_CLAIM_STRATEGY` | `redis` | `pg-pessimistic`, `pg-optimistic`, `pg-atomic`, `redis` |
-| `FLASH_SALE_CLAIM_LEASE` | 2m | trả suất bị rơi |
+| `FLASH_SALE_CLAIM_LEASE` | 30s | trả suất bị rơi (trước đây 2m) |
 | `GATEWAY_RATE_LIMIT_ENABLED` | true | |
 | `GATEWAY_RATE_LIMIT_PER_SECOND`, `GATEWAY_RATE_LIMIT_BURST` | 5, 10 | |
 

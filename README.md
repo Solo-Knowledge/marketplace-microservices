@@ -241,7 +241,7 @@ sequenceDiagram
 
 **Flash sale và rate limit (5b).** Người bán tạo đợt sale (`POST /api/inventory/flash-sales`, hay form ở trang sản phẩm của shop); người mua bấm "Mua ngay" (`POST /api/flash-sales/{id}/orders`): người thua nhận `409 SOLD_OUT` ngay, người thắng nhận đơn `PENDING` giá sale, hạn thanh toán 5 phút (`ORDER_FLASH_SALE_PAYMENT_DEADLINE`); đơn quá hạn mở lại suất trong giờ sale. Request mẫu ở [http/flash-sale.http](http/flash-sale.http).
 
-- **Chiến lược giành suất:** `FLASH_SALE_CLAIM_STRATEGY` = `redis` (mặc định), `pg-pessimistic`, `pg-optimistic` hay `pg-atomic`; áp dụng khi tạo lại inventory: `FLASH_SALE_CLAIM_STRATEGY=pg-atomic docker compose up -d inventory`. Thời hạn giữ suất chưa có đơn: `FLASH_SALE_CLAIM_LEASE` (mặc định `2m`).
+- **Chiến lược giành suất:** `FLASH_SALE_CLAIM_STRATEGY` = `redis` (mặc định), `pg-pessimistic`, `pg-optimistic` hay `pg-atomic`; áp dụng khi tạo lại inventory: `FLASH_SALE_CLAIM_STRATEGY=pg-atomic docker compose up -d inventory`. Thời hạn giữ suất chưa có đơn: `FLASH_SALE_CLAIM_LEASE` (mặc định `30s`); "Mua ngay" thất bại sau khi giành thì suất được trả ngay.
 - **Rate limit ở gateway** cho `POST /api/checkout`, `POST /api/flash-sales/*/orders` và `POST /api/orders/*/pay`, chung một bucket mỗi người (theo `sub` của token): `GATEWAY_RATE_LIMIT_PER_SECOND` (mặc định `5`), `GATEWAY_RATE_LIMIT_BURST` (mặc định `10`), `GATEWAY_RATE_LIMIT_ENABLED` (mặc định `true`). Vượt thì `429` kèm `Retry-After`; Redis không trả lời thì cho qua.
 
 Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway), `http://localhost:8084/actuator/circuitbreakers` (Order gọi monolith và cart-service).
