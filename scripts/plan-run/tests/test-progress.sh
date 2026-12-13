@@ -29,6 +29,19 @@ PROGRESS
     assert_eq 2 "$(count_complete docs/plan.md)"
 }
 
+# SDD writes the line with or without the list dash (phase 5a had it, phase 5b did not).
+test_countComplete_acceptsLinesWithoutTheDash() {
+    mkdir -p .superpowers/sdd/plan
+    cat >.superpowers/sdd/plan/progress.md <<'PROGRESS'
+Task 1: complete (commits a..b, review clean)
+- Task 1: complete (again, with the dash)
+Task 2: complete (commits b..c, review clean)
+Ruling: Task 3: complete is only quoted here
+Task 4: implementer DONE
+PROGRESS
+    assert_eq 2 "$(count_complete docs/plan.md)"
+}
+
 test_countComplete_missingLedger_isZero() {
     assert_eq 0 "$(count_complete docs/plan.md)"
 }

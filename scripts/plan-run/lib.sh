@@ -30,7 +30,8 @@ count_total() {
 }
 
 # count_complete PLAN: distinct task numbers marked complete in progress.md (0 when there is none)
-# Depends on SDD's ledger line format "- Task <N>: complete"; if SDD changes it, update the regex.
+# Depends on SDD's ledger line format "Task <N>: complete", written with or without a leading "- ";
+# if SDD changes it, update the regex.
 count_complete() {
     local progress
     progress="$(work_dir "$1")/progress.md"
@@ -38,7 +39,7 @@ count_complete() {
         echo 0
         return 0
     fi
-    { grep -oE '^- Task [0-9]+: complete' "$progress" || true; } | sort -u | wc -l | tr -d ' '
+    { grep -oE '^(- )?Task [0-9]+: complete' "$progress" || true; } | sed 's/^- //' | sort -u | wc -l | tr -d ' '
 }
 
 # wf_git ARGS...: git as the github-actions bot
