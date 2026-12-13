@@ -66,7 +66,7 @@ class FlashSaleOrderTests {
         orders.clean();
         server.resetAll();
         monolith = new MonolithStubs(server).withToken();
-        inventory = new InventoryStubs(server);
+        inventory = new InventoryStubs(server).releases(saleId);
     }
 
     @Test
@@ -121,6 +121,7 @@ class FlashSaleOrderTests {
         assertThat(orders.count()).isZero();
         assertThat(orders.outbox()).isEmpty();
         assertThat(inventory.claimRequests(saleId)).isEqualTo(1);
+        assertThat(inventory.releaseRequests(saleId, "b1")).isZero();
     }
 
     @Test
@@ -175,6 +176,7 @@ class FlashSaleOrderTests {
         assertThat(result).hasStatusOk();
         assertThat(inventory.claimRequests(saleId)).isEqualTo(2);
         assertThat(orders.count()).isEqualTo(1);
+        assertThat(inventory.releaseRequests(saleId, "b1")).isZero();
     }
 
     @Test
@@ -202,6 +204,8 @@ class FlashSaleOrderTests {
 
         assertProblem(result, HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(orders.count()).isZero();
+        // Inventory may have claimed before it failed: the slot is given back.
+        assertThat(inventory.releaseRequests(saleId, "b1")).isEqualTo(1);
     }
 
     @Test
@@ -216,6 +220,34 @@ class FlashSaleOrderTests {
                 .isEqualTo("The product details could not be read, try again");
         assertThat(orders.count()).isZero();
         assertThat(orders.outbox()).isEmpty();
+        assertThat(inventory.releaseRequests(saleId, "b1")).isEqualTo(1);
+    }
+
+    @Test
+    void buyNow_catalogDown_releaseFails_isStill503() {
+        inventory.claimed(saleId, product.id(), "29.00").releaseFails(saleId);
+        monolith.productsFail(Fault.CONNECTION_RESET_BY_PEER);
+
+        var result = buyNow("b1");
+
+        assertProblem(result, HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.detail")
+                .isEqualTo("The product details could not be read, try again");
+        assertThat(inventory.releaseRequests(saleId, "b1")).isPositive();
+    }
+
+    @Test
+    void buyNow_catalogDown_withAnOrderAlready_keepsTheClaim() {
+        inventory.claimed(saleId, product.id(), "29.00");
+        monolith.products(product);
+        assertThat(buyNow("b1")).hasStatusOk();
+        monolith.productsFail(Fault.CONNECTION_RESET_BY_PEER);
+
+        var again = buyNow("b1");
+
+        assertProblem(again, HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(orders.count()).isEqualTo(1);
+        assertThat(inventory.releaseRequests(saleId, "b1")).isZero();
     }
 
     @Test
@@ -228,6 +260,7 @@ class FlashSaleOrderTests {
         assertProblem(result, HttpStatus.UNPROCESSABLE_CONTENT);
         assertThat(orders.count()).isZero();
         assertThat(orders.outbox()).isEmpty();
+        assertThat(inventory.releaseRequests(saleId, "b1")).isEqualTo(1);
     }
 
     @Test
@@ -238,6 +271,7 @@ class FlashSaleOrderTests {
 
         assertProblem(result, HttpStatus.NOT_FOUND);
         assertThat(orders.count()).isZero();
+        assertThat(inventory.releaseRequests(saleId, "b1")).isZero();
     }
 
     @Test

@@ -135,6 +135,18 @@ abstract class PgClaims implements ClaimStrategy {
     }
 
     @Override
+    public void release(UUID saleId, String buyerId) {
+        transactions.executeWithoutResult(status -> {
+            int dropped = jdbc.sql("DELETE FROM flash_sale_claims "
+                    + "WHERE flash_sale_id = :sale AND buyer_id = :buyer AND status = 'CLAIMED'")
+                    .param("sale", saleId).param("buyer", buyerId).update();
+            if (dropped == 1) {
+                giveBack(saleId, 1);
+            }
+        });
+    }
+
+    @Override
     public int returnExpired(UUID saleId, Instant claimedBefore) {
         Integer returned = transactions.execute(status -> {
             int n = jdbc.sql("UPDATE flash_sale_claims SET status = 'RETURNED' "

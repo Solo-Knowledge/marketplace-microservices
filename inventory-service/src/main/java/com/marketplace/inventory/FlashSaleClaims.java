@@ -37,4 +37,9 @@ class FlashSaleClaims {
                     ALREADY_USED);
         };
     }
+
+    /** Buy now failed after the claim: the slot goes back unless an order already used it. Repeatable. */
+    void release(UUID saleId, String buyerId) {
+        strategy.release(saleId, buyerId);
+    }
 }
