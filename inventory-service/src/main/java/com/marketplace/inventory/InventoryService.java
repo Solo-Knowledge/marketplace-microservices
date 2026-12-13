@@ -38,17 +38,22 @@ class InventoryService {
     }
 
     StockResponse setAvailable(UUID productId, int available, String userId) {
-        // Asked every time, outside the transaction: ownership can change in the catalog.
-        ProductOwner product = owner(productId);
-        if (!userId.equals(product.ownerId())) {
-            throw new AccessDeniedException("Product %s belongs to another seller".formatted(productId));
-        }
+        ProductOwner product = requireOwner(productId, userId);
         return transactions.execute(status -> {
             StockItem item = stockItems.findById(productId)
                     .orElseGet(() -> stockItems.save(new StockItem(productId, product.shopId())));
             item.setAvailable(available);
             return StockResponse.from(stockItems.saveAndFlush(item));
         });
+    }
+
+    /** Asked every time, outside any transaction: ownership can change in the catalog. */
+    ProductOwner requireOwner(UUID productId, String userId) {
+        ProductOwner product = owner(productId);
+        if (!userId.equals(product.ownerId())) {
+            throw new AccessDeniedException("Product %s belongs to another seller".formatted(productId));
+        }
+        return product;
     }
 
     private ProductOwner owner(UUID productId) {
