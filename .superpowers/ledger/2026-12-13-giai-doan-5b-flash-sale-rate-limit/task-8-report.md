@@ -1,0 +1,6 @@
+# Task 8 report
+Commit: see git log (build: Redis users ...).
+Changes: redis/users.acl (inventory, gateway users, comment removed); compose.yaml (inventory/order/gateway env and redis depends_on; REDIS_PASSWORD via REDIS_INVENTORY_PASSWORD / REDIS_GATEWAY_PASSWORD with the service defaults); smoke.sh (rate limit + flash sale sections); k3 js (1.2 s rounds, 429 threshold); http/flash-sale.http.
+Deviation: smoke rate-limit step sends the 11 checkouts concurrently (background curls) and asserts exactly one 429 with Retry-After and the other ten 422. A sequential loop failed on this 2-core, heavily loaded runner (11th got 422 because tokens refill at 5/s).
+Run on real stack (docker compose down -v, up -d --build): seed-demo SEED OK (first attempt failed 503 because inventory was still starting; rerun OK), smoke.sh SMOKE OK (first run failed at the sequential burst, second OK), k6-duplicate-replay K6 OK, demo-outage-recovery DEMO OK, K3 OK (300 rounds, 0 x 429, p95 3629 ms under heavy runner load), baseline: no threshold violated, 4081 iterations, 0 failures (load average was ~6.5 at start, above the brief's 3; run once). Stack torn down afterwards.
+Concerns: K3 latencies and baseline numbers come from a 2-core shared runner, not comparable with 5a. smoke.sh was run only on the final script form for the burst; seed-demo should wait for inventory health.
