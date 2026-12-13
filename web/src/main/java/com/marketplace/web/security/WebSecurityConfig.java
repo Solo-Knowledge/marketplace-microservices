@@ -37,7 +37,8 @@ class WebSecurityConfig {
         http
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/vendor/**", "/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/products/**", "/cart/**", "/checkout/**", "/orders/**").hasRole(BUYER)
+                        .requestMatchers("/products/**", "/cart/**", "/checkout/**", "/orders/**",
+                                "/flash-sales/**").hasRole(BUYER)
                         .requestMatchers("/seller/**").hasRole(SELLER)
                         .anyRequest().authenticated())
                 // When the session lapses under an open page, its HTMX requests can neither follow a

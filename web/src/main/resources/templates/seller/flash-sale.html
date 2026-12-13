@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(|Flash sale · ${product.name}|, ~{::#page})}">
+<body>
+<div id="page">
+    <p><a th:href="@{/seller/shops/{id}/products(id=${shop.id})}" th:text="|← Sản phẩm của ${shop.name}|">← Sản phẩm</a></p>
+    <h1 th:text="|Tạo flash sale: ${product.name}|">Tạo flash sale</h1>
+    <p class="muted">
+        Giá thường <span th:text="${#numbers.formatDecimal(product.price, 1, 'COMMA', 2, 'POINT')}">0.00</span>.
+        Số suất được lấy ra khỏi tồn kho khi đợt sale được tạo. Giờ theo giờ Việt Nam.
+    </p>
+
+    <article th:replace="~{fragments/form-error :: form-error(${formError})}"></article>
+    <form method="post" th:action="@{/seller/products/{id}/flash-sales(id=${product.id})}">
+        <div class="grid">
+            <label>Giá sale
+                <input name="price" type="number" step="0.01" min="0.01" th:value="${form.price}" required>
+            </label>
+            <label>Số suất
+                <input name="quota" type="number" min="1" max="1000" th:value="${form.quota}" required>
+            </label>
+        </div>
+        <div class="grid">
+            <label>Bắt đầu
+                <input name="startsAt" type="datetime-local" th:value="${form.startsAt}" required>
+            </label>
+            <label>Kết thúc
+                <input name="endsAt" type="datetime-local" th:value="${form.endsAt}" required>
+            </label>
+        </div>
+        <button type="submit">Tạo flash sale</button>
+    </form>
+</div>
+</body>
+</html>

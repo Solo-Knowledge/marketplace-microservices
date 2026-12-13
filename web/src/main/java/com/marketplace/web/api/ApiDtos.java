@@ -73,7 +73,7 @@ public final class ApiDtos {
     }
 
     /** {@code shopName} comes with the order, so the list does not need the catalog (the monolith). */
-    public record OrderSummary(UUID id, UUID checkoutId, UUID shopId, @Nullable String shopName, String status,
+    public record OrderSummary(UUID id, UUID checkoutId, @Nullable UUID flashSaleId, UUID shopId, @Nullable String shopName, String status,
             @Nullable String cancelReason, BigDecimal total, Instant createdAt) {
     }
 
@@ -83,12 +83,32 @@ public final class ApiDtos {
 
     /**
      * {@code paymentDeadline} stays the ISO-8601 instant text the API sent (e.g. {@code 2026-12-09T08:15:00Z});
-     * the browser counts down to it, so it is never reformatted here.
+     * the browser counts down to it, so it is never reformatted here. {@code flashSaleId} is set on orders
+ * placed with "Mua ngay" from a flash sale, null on orders from the cart.
      */
-    public record OrderDetail(UUID id, UUID checkoutId, UUID shopId, @Nullable String shopName, String status,
+    public record OrderDetail(UUID id, UUID checkoutId, @Nullable UUID flashSaleId, UUID shopId, @Nullable String shopName, String status,
             @Nullable String cancelReason, BigDecimal total, @Nullable String paymentDeadline,
             @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt, Instant updatedAt,
             List<OrderLine> lines) {
+    }
+
+    /**
+     * A flash sale of one product. {@code remaining} is the API's estimate; {@code status} is
+     * {@code SCHEDULED}, {@code OPEN} or {@code ENDED}, kept a string like the order statuses.
+     */
+    public record FlashSale(UUID id, UUID productId, UUID shopId, BigDecimal price, int quota, int remaining,
+            Instant startsAt, Instant endsAt, String status) {
+
+        public boolean isOpen() {
+            return "OPEN".equals(status);
+        }
+
+        public boolean isScheduled() {
+            return "SCHEDULED".equals(status);
+        }
+    }
+
+    public record CreateFlashSale(UUID productId, BigDecimal price, int quota, Instant startsAt, Instant endsAt) {
     }
 
     public record CreateShop(String name, String slug) {

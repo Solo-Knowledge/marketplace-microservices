@@ -63,6 +63,26 @@ public final class ApiJson {
                         quoted(paymentDeadline), quoted(paymentFailure), quoted(trackingCode), UUID.randomUUID(), half, total);
     }
 
+    /** The same order JSON, placed from a flash sale (the API sends {@code flashSaleId}, null for cart orders). */
+    public static String fromFlashSale(String orderJson, UUID saleId) {
+        return orderJson.replaceFirst("\\{", "{\"flashSaleId\":\"" + saleId + "\",");
+    }
+
+    /** A flash sale as {@code GET /api/inventory/flash-sales} lists it; times are ISO-8601 instants. */
+    public static String flashSaleJson(UUID id, UUID productId, UUID shopId, String price, int quota, int remaining,
+            String startsAt, String endsAt, String status) {
+        return """
+                {"id":"%s","productId":"%s","shopId":"%s","price":%s,"quota":%d,"remaining":%d,"startsAt":"%s","endsAt":"%s","status":"%s"}"""
+                .formatted(id, productId, shopId, price, quota, remaining, startsAt, endsAt, status);
+    }
+
+    /** A 409 refusal with the machine-readable {@code code} property (SOLD_OUT, SALE_NOT_OPEN, ALREADY_USED). */
+    public static String problemJson(int status, String detail, String code) {
+        return """
+                {"type":"about:blank","title":"Conflict","status":%d,"detail":"%s","code":"%s"}"""
+                .formatted(status, detail, code);
+    }
+
     private static String quoted(String value) {
         return value == null ? "null" : "\"" + value + "\"";
     }

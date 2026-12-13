@@ -8,6 +8,9 @@ spring:
     cache: true
 marketplace:
   api-url: ${MARKETPLACE_API_URL:http://localhost:8080}
+  web:
+    # The time zone of the seller's flash sale form: its datetime-local fields carry no zone.
+    zone: ${MARKETPLACE_WEB_ZONE:Asia/Ho_Chi_Minh}
   keycloak:
     # Env vars spelled out: relaxed binding would expect MARKETPLACE_KEYCLOAK_INTERNALURL.
     browser-url: ${MARKETPLACE_KEYCLOAK_BROWSER_URL:http://localhost:8180}

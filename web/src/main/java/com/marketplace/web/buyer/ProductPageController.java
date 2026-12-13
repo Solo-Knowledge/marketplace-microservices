@@ -1,8 +1,10 @@
 package com.marketplace.web.buyer;
 
 import com.marketplace.web.PageLinks;
+import com.marketplace.web.api.ApiDtos.FlashSale;
 import com.marketplace.web.api.ApiDtos.Product;
 import com.marketplace.web.api.ApiDtos.Shop;
+import com.marketplace.web.api.ApiException;
 import com.marketplace.web.api.MarketplaceApi;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +47,21 @@ class ProductPageController {
         Product product = api.getProduct(id);
         model.addAttribute("product", product);
         model.addAttribute("shopName", shopNames(api).getOrDefault(product.shopId(), product.shopId().toString()));
+        model.addAttribute("flashSale", flashSale(id));
         return "buyer/product";
+    }
+
+    /**
+     * The product's next or running sale, if any. The sale box is an extra: when inventory cannot
+     * answer, the page still shows the product, without the box.
+     */
+    private @Nullable FlashSale flashSale(UUID productId) {
+        try {
+            List<FlashSale> sales = api.listFlashSales(productId);
+            return sales.isEmpty() ? null : sales.getFirst();
+        } catch (ApiException ex) {
+            return null;
+        }
     }
 
     /** Shop id to shop name, from the first {@value #SHOP_LIMIT} shops. */

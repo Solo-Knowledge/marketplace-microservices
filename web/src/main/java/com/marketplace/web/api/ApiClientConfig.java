@@ -62,6 +62,8 @@ class ApiClientConfig {
         for (JsonNode error : problem.path("errors")) {
             fieldErrors.add(error.path("field").asString("") + ": " + error.path("message").asString(""));
         }
-        return new ApiException(status, detail.isBlank() ? fallback : detail, fieldErrors);
+        String code = problem.path("code").asString("");
+        return new ApiException(status, detail.isBlank() ? fallback : detail, fieldErrors,
+                code.isBlank() ? null : code);
     }
 }

@@ -2,8 +2,10 @@ package com.marketplace.web.api;
 
 import com.marketplace.web.api.ApiDtos.Cart;
 import com.marketplace.web.api.ApiDtos.CheckoutResult;
+import com.marketplace.web.api.ApiDtos.CreateFlashSale;
 import com.marketplace.web.api.ApiDtos.CreateProduct;
 import com.marketplace.web.api.ApiDtos.CreateShop;
+import com.marketplace.web.api.ApiDtos.FlashSale;
 import com.marketplace.web.api.ApiDtos.OrderDetail;
 import com.marketplace.web.api.ApiDtos.OrderSummary;
 import com.marketplace.web.api.ApiDtos.Page;
@@ -14,6 +16,7 @@ import com.marketplace.web.api.ApiDtos.SetStock;
 import com.marketplace.web.api.ApiDtos.Shop;
 import com.marketplace.web.api.ApiDtos.Stock;
 import com.marketplace.web.api.ApiDtos.UpdateProduct;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -73,6 +76,13 @@ public interface MarketplaceApi {
     @PutExchange("/inventory/{productId}")
     Stock setStock(@PathVariable UUID productId, @RequestBody SetStock request);
 
+    /** The product's sales that are scheduled or open, earliest start first. */
+    @GetExchange("/inventory/flash-sales")
+    List<FlashSale> listFlashSales(@RequestParam UUID productId);
+
+    @PostExchange("/inventory/flash-sales")
+    FlashSale createFlashSale(@RequestBody CreateFlashSale request);
+
     // Cart and checkout
 
     @GetExchange("/cart")
@@ -108,4 +118,8 @@ public interface MarketplaceApi {
 
     @PostExchange("/orders/{id}/cancel")
     OrderDetail cancel(@PathVariable UUID id);
+
+    /** "Mua ngay": claims a slot of the sale and places one order at the sale price. */
+    @PostExchange("/flash-sales/{saleId}/orders")
+    OrderDetail buyNow(@PathVariable UUID saleId);
 }
