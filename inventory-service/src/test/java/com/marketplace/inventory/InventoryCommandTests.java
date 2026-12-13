@@ -159,13 +159,16 @@ class InventoryCommandTests {
         var messageId = UUID.randomUUID();
         var payload = "{\"orderId\":\"" + orderId + "\"}";
 
+        var otherMessageId = UUID.randomUUID();
+
         send(messageId, "ReleaseStock", orderId, payload);
         send(messageId, "ReleaseStock", orderId, payload);
-        send("ReleaseStock", orderId, payload);
+        send(otherMessageId, "ReleaseStock", orderId, payload);
 
         await().atMost(30, TimeUnit.SECONDS).until(() -> status(orderId).equals("RELEASED"));
+        // Counted per id: the context is shared with other test classes, whose messages are in the table too.
         await().atMost(30, TimeUnit.SECONDS).until(() -> processedRows(messageId) == 1
-                && jdbcTemplate.queryForObject("SELECT count(*) FROM processed_messages", Integer.class) == 2);
+                && processedRows(otherMessageId) == 1);
         assertStock(productA, 5, 0);
     }
 
