@@ -8,6 +8,7 @@ import com.marketplace.common.messaging.Topics;
 import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -23,10 +24,14 @@ class InventoryCommandListener {
 
     private static final Logger log = LoggerFactory.getLogger(InventoryCommandListener.class);
 
+    // Fits reservations.buyer_id.
+    private static final int MAX_BUYER_ID_LENGTH = 64;
+
     // One try and three retries.
     private static final int MAX_RESERVE_ATTEMPTS = 4;
 
-    record ReserveStock(UUID orderId, List<Line> lines) {
+    /** A flash sale order names its sale and buyer, and has exactly one line of quantity 1. */
+    record ReserveStock(UUID orderId, List<Line> lines, @Nullable UUID flashSaleId, @Nullable String buyerId) {
     }
 
     record Line(UUID productId, int quantity) {
@@ -85,13 +90,16 @@ class InventoryCommandListener {
             }
             return new ReservationLine(line.productId(), line.quantity());
         }).toList();
+        if (command.flashSaleId() != null) {
+            requireFlashOrder(message, command, lines);
+        }
 
         // A lost race on a stock row rolls the whole attempt back, so each try is its own transaction. The
         // last loss propagates: it is a transient failure, which Kafka redelivers without limit and which
         // never cancels the order.
         for (int attempt = 1;; attempt++) {
             try {
-                idempotentConsumer.process(message, m -> replyTo(command.orderId(), lines));
+                idempotentConsumer.process(message, m -> replyTo(command, lines));
                 return;
             } catch (OptimisticLockingFailureException ex) {
                 if (attempt == MAX_RESERVE_ATTEMPTS) {
@@ -102,8 +110,20 @@ class InventoryCommandListener {
         }
     }
 
-    private void replyTo(UUID orderId, List<ReservationLine> lines) {
-        switch (reservations.reserve(orderId, lines)) {
+    private static void requireFlashOrder(InboundMessage message, ReserveStock command, List<ReservationLine> lines) {
+        String buyerId = command.buyerId();
+        if (buyerId == null || buyerId.isBlank() || buyerId.length() > MAX_BUYER_ID_LENGTH) {
+            throw new InvalidMessageException("Flash sale ReserveStock " + message.id() + " has no valid buyerId");
+        }
+        if (lines.size() != 1 || lines.get(0).quantity() != 1) {
+            throw new InvalidMessageException(
+                    "Flash sale ReserveStock " + message.id() + " must have one line of quantity 1");
+        }
+    }
+
+    private void replyTo(ReserveStock command, List<ReservationLine> lines) {
+        UUID orderId = command.orderId();
+        switch (reservations.reserve(orderId, lines, command.flashSaleId(), command.buyerId())) {
             case ReservationResult.Reserved reserved -> outbox.append(Topics.INVENTORY_EVENTS, orderId.toString(),
                     "StockReserved", new StockReserved(orderId));
             case ReservationResult.Insufficient insufficient -> outbox.append(Topics.INVENTORY_EVENTS,
