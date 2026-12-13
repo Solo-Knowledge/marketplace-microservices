@@ -5,12 +5,14 @@ import com.marketplace.common.web.PageResponse;
 import com.marketplace.order.OrderDtos.OrderResponse;
 import com.marketplace.order.OrderDtos.OrderSummary;
 import com.marketplace.common.error.ConflictException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -34,13 +36,19 @@ class OrderService {
     private final OrderEvents events;
     private final SagaCommands commands;
     private final TransactionTemplate tx;
+    private final Duration paymentDeadline;
+    private final Duration flashSalePaymentDeadline;
 
     OrderService(OrderRepository orders, OrderEvents events, SagaCommands commands,
-            PlatformTransactionManager txManager) {
+            PlatformTransactionManager txManager,
+            @Value("${marketplace.order.payment-deadline:15m}") Duration paymentDeadline,
+            @Value("${marketplace.order.flash-sale-payment-deadline:5m}") Duration flashSalePaymentDeadline) {
         this.orders = orders;
         this.events = events;
         this.commands = commands;
         this.tx = new TransactionTemplate(txManager);
+        this.paymentDeadline = paymentDeadline;
+        this.flashSalePaymentDeadline = flashSalePaymentDeadline;
     }
 
     PageResponse<OrderSummary> listForBuyer(String buyerId, Pageable pageable) {
@@ -196,11 +204,14 @@ class OrderService {
         return Optional.of(order);
     }
 
-    /** Inventory holds the stock: an order still waiting for it is now reserved, with a time limit to pay. */
+    /**
+     * Inventory holds the stock: an order still waiting for it is now reserved, with a time limit to pay. A flash
+     * sale order gets less time, so an unpaid slot goes back to the sale sooner.
+     */
     @Transactional
-    void stockReserved(UUID orderId, Instant paymentDeadline) {
+    void stockReserved(UUID orderId, Instant now) {
         pendingOrder(orderId, "StockReserved").ifPresent(order -> {
-            order.markReserved(paymentDeadline);
+            order.markReserved(now.plus(order.isFlashSale() ? flashSalePaymentDeadline : paymentDeadline));
             events.publish(order, "OrderReserved");
         });
     }

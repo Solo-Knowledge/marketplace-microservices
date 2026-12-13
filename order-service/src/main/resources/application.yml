@@ -14,7 +14,7 @@ spring:
       imperative:
         # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
         factory: jdk
-    # Checkout calls the monolith and the cart service directly, not through the gateway.
+    # Checkout calls the monolith and the cart service directly, not through the gateway; "Buy now" calls inventory.
     serviceclient:
       monolith:
         base-url: ${MONOLITH_URL:http://localhost:8090}
@@ -22,6 +22,10 @@ spring:
         read-timeout: 2s
       cart:
         base-url: ${CART_URL:http://localhost:8088}
+        connect-timeout: 1s
+        read-timeout: 2s
+      inventory:
+        base-url: ${INVENTORY_URL:http://localhost:8082}
         connect-timeout: 1s
         read-timeout: 2s
   kafka:
@@ -73,6 +77,8 @@ marketplace:
   order:
     # How long a buyer has to pay once the stock is held.
     payment-deadline: ${ORDER_PAYMENT_DEADLINE:15m}
+    # The same for a flash sale order: shorter, so an unpaid slot goes back to the sale sooner.
+    flash-sale-payment-deadline: ${ORDER_FLASH_SALE_PAYMENT_DEADLINE:5m}
     deadline-check-interval: 5s
 management:
   endpoints:
@@ -100,6 +106,8 @@ resilience4j:
         base-config: default
       cart:
         base-config: default
+      inventory:
+        base-config: default
   bulkhead:
     configs:
       default:
@@ -113,6 +121,11 @@ resilience4j:
       cart:
         base-config: default
         max-concurrent-calls: 100
+      # As many as Tomcat's default threads, so the bulkhead does not turn buyers away before the thread pool
+      # does when a flash sale opens.
+      inventory:
+        base-config: default
+        max-concurrent-calls: 200
   retry:
     configs:
       default:
@@ -132,3 +145,7 @@ resilience4j:
         base-config: default
       cart:
         base-config: default
+      # One call and up to two retries (phase 5 design, 7.2): a claim is idempotent per buyer.
+      inventory:
+        base-config: default
+        max-attempts: 3

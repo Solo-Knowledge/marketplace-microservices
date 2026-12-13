@@ -59,6 +59,8 @@ class Order {
 
     private @Nullable Long cartVersion;
 
+    private @Nullable UUID flashSaleId;
+
     @Version
     private long version;
 
@@ -87,6 +89,21 @@ class Order {
         this.status = OrderStatus.PENDING;
         this.lines.addAll(lines);
         this.total = lines.stream().map(OrderLine::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * A "Buy now" order: one line, quantity 1, at the sale price. It never came from a cart, so it has no cart
+     * version, and its checkout id is its own.
+     */
+    static Order forFlashSale(UUID flashSaleId, String buyerId, UUID shopId, String shopName, String sellerId,
+            OrderLine line) {
+        Order order = new Order(UUID.randomUUID(), buyerId, shopId, shopName, sellerId, List.of(line), null);
+        order.flashSaleId = flashSaleId;
+        return order;
+    }
+
+    boolean isFlashSale() {
+        return flashSaleId != null;
     }
 
     void confirmBySeller() {
@@ -214,6 +231,10 @@ class Order {
 
     @Nullable Long getCartVersion() {
         return cartVersion;
+    }
+
+    @Nullable UUID getFlashSaleId() {
+        return flashSaleId;
     }
 
     long getVersion() {
