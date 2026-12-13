@@ -72,15 +72,17 @@ class Routes {
     }
 
     // Declared before the monolith route, which also matches /api/**. Only the order paths are listed:
-    // the other /api/seller/shops paths stay on the monolith.
+    // the other /api/seller/shops and /api/flash-sales paths stay on the monolith.
     @Bean
-    RouterFunction<ServerResponse> orderRoute(RouteProxy orderProxy,
+    RouterFunction<ServerResponse> orderRoute(RouteProxy orderProxy, ObjectProvider<RateLimitFilter> rateLimit,
             @Value("${marketplace.gateway.order.url}") String orderUrl,
             @Value("${marketplace.gateway.order.breaker-enabled}") boolean breakerEnabled) {
         var builder = route("order")
-                .route(path("/api/checkout", "/api/orders", "/api/orders/**", "/api/seller/shops/*/orders"),
-                        orderProxy)
+                .route(path("/api/checkout", "/api/orders", "/api/orders/**", "/api/seller/shops/*/orders",
+                        "/api/flash-sales/*/orders"), orderProxy)
                 .before(uri(orderUrl));
+        // Added first, so it runs outside the breaker: a request turned away never counts as a call.
+        rateLimit.ifAvailable(builder::filter);
         if (breakerEnabled) {
             // 503 is left out on purpose: the order service answers it when the monolith is down during
             // checkout, and that must not block pay, cancel or confirm. Connection errors and timeouts

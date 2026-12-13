@@ -10,7 +10,8 @@
         <version>0.1.0-SNAPSHOT</version>
     </parent>
 
-    <!-- The single entry point: routes /api/** and hides /internal/**. No JWT checks, no database. -->
+    <!-- The single entry point: routes /api/** and hides /internal/**. No JWT checks, no database;
+         Redis holds the rate limit buckets. -->
     <artifactId>gateway</artifactId>
 
     <dependencies>
@@ -37,6 +38,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Rate limit buckets only; the gateway lets requests through when Redis does not answer. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
@@ -49,6 +55,16 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-restclient</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
