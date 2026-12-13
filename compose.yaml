@@ -24,7 +24,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # Cart storage. Users come from redis/users.acl; AOF keeps the carts across restarts.
+  # Cart storage, the flash sale gate and the rate limit. Users come from redis/users.acl; AOF keeps the carts across restarts.
   redis:
     image: redis:8.12.2-alpine
     command:
@@ -127,9 +127,16 @@ services:
         condition: service_started
       cart:
         condition: service_started
+      redis:
+        condition: service_healthy
     environment:
       MONOLITH_URL: http://monolith:8090
       CART_URL: http://cart:8088
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_GATEWAY_PASSWORD:-gateway-dev-secret}
+      GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
+      GATEWAY_RATE_LIMIT_PER_SECOND: ${GATEWAY_RATE_LIMIT_PER_SECOND:-5}
+      GATEWAY_RATE_LIMIT_BURST: ${GATEWAY_RATE_LIMIT_BURST:-10}
       GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-10s}
       ORDER_URL: http://order:8084
       GATEWAY_ORDER_TIMEOUT: ${GATEWAY_ORDER_TIMEOUT:-10s}
@@ -200,6 +207,8 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
@@ -208,6 +217,11 @@ services:
       CATALOG_URL: http://monolith:8090
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INVENTORY_RESERVATION_TTL: ${INVENTORY_RESERVATION_TTL:-24h}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_INVENTORY_PASSWORD:-inventory-dev-secret}
+      FLASH_SALE_CLAIM_STRATEGY: ${FLASH_SALE_CLAIM_STRATEGY:-redis}
+      FLASH_SALE_CLAIM_LEASE: ${FLASH_SALE_CLAIM_LEASE:-2m}
+      SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
       OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
     mem_limit: 384m
     ports:
@@ -277,6 +291,9 @@ services:
       CART_URL: http://cart:8088
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ORDER_PAYMENT_DEADLINE: ${ORDER_PAYMENT_DEADLINE:-15m}
+      INVENTORY_URL: http://inventory:8082
+      ORDER_FLASH_SALE_PAYMENT_DEADLINE: ${ORDER_FLASH_SALE_PAYMENT_DEADLINE:-5m}
+      SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
       OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-200ms}
     mem_limit: 384m
     ports:
