@@ -15,7 +15,8 @@ SHIPPING_URL="${9:-http://localhost:8086}"
 NOTIFICATION_URL="${10:-http://localhost:8087}"
 MAILPIT_URL="${11:-http://localhost:8025}"
 CART_URL="${12:-http://localhost:8088}"
-TIMEOUT_SECONDS=90
+# The first service waits while about eleven JVMs start at once; a 2-vCPU runner needs more than 90s.
+TIMEOUT_SECONDS=180
 FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
 
