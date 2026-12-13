@@ -8,6 +8,12 @@ on:
       - '*.md'
       - 'http/**'
       - '.claude/**'
+      # Load tests and demos, run by hand against a local stack; CI runs only smoke.sh, lib.sh and plan-run.
+      # Move a script out of here if CI starts running it.
+      - 'scripts/k6/**'
+      - 'scripts/k[0-9]*-*.sh'
+      - 'scripts/demo-*.sh'
+      - 'scripts/pending-to-reserved.sh'
   pull_request:
     # ready_for_review: a draft PR is skipped below, so it gets checked when it leaves draft
     types: [opened, synchronize, reopened, ready_for_review]
