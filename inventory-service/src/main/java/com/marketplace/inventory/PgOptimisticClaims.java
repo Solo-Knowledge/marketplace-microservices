@@ -1,7 +1,6 @@
 package com.marketplace.inventory;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,18 +42,19 @@ class PgOptimisticClaims extends PgClaims {
 
     @Override
     protected Taken take(UUID saleId) {
-        Optional<Map<String, Object>> row = jdbc.sql(
+        Optional<long[]> row = jdbc.sql(
                 "SELECT claimable, version FROM flash_sale_counters WHERE flash_sale_id = :sale")
-                .param("sale", saleId).query().listOfRows().stream().findFirst();
+                .param("sale", saleId).query((rs, n) -> new long[] {rs.getInt("claimable"), rs.getLong("version")})
+                .optional();
         if (row.isEmpty()) {
             return Taken.MISSING;
         }
-        if (((Number) row.get().get("claimable")).intValue() == 0) {
+        if (row.get()[0] == 0) {
             return Taken.SOLD_OUT;
         }
         int changed = jdbc.sql("UPDATE flash_sale_counters SET claimable = claimable - 1, version = version + 1 "
                 + "WHERE flash_sale_id = :sale AND version = :version")
-                .param("sale", saleId).param("version", ((Number) row.get().get("version")).longValue()).update();
+                .param("sale", saleId).param("version", row.get()[1]).update();
         if (changed == 0) {
             throw new LostRace();
         }
