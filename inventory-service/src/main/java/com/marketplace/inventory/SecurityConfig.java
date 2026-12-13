@@ -31,6 +31,7 @@ class SecurityConfig {
                         .requestMatchers(GET, "/api/inventory/**").permitAll()
                         .requestMatchers(POST, "/api/inventory/flash-sales").hasRole("SELLER")
                         .requestMatchers(PUT, "/api/inventory/**").hasRole("SELLER")
+                        .requestMatchers("/internal/**").hasRole("SERVICE")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(Customizer.withDefaults())

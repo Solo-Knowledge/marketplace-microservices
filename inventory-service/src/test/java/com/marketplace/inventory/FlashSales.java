@@ -26,10 +26,14 @@ final class FlashSales {
 
     /** An OPEN sale (started a minute ago, ends in ten) whose quota has been taken out of available. */
     FlashSale openSale(UUID productId, int quota) {
-        UUID shopId = jdbc.queryForObject("SELECT shop_id FROM stock_items WHERE product_id = ?", UUID.class, productId);
         Instant now = Instant.now();
-        FlashSale sale = new FlashSale(productId, shopId, new BigDecimal("29.00"), quota,
-                now.minus(1, ChronoUnit.MINUTES), now.plus(10, ChronoUnit.MINUTES));
+        return sale(productId, quota, now.minus(1, ChronoUnit.MINUTES), now.plus(10, ChronoUnit.MINUTES));
+    }
+
+    /** A sale with the given times, its column OPEN, whose quota has been taken out of available. */
+    FlashSale sale(UUID productId, int quota, Instant startsAt, Instant endsAt) {
+        UUID shopId = jdbc.queryForObject("SELECT shop_id FROM stock_items WHERE product_id = ?", UUID.class, productId);
+        FlashSale sale = new FlashSale(productId, shopId, new BigDecimal("29.00"), quota, startsAt, endsAt);
         sale.open();
         jdbc.update("UPDATE stock_items SET available = available - ? WHERE product_id = ?", quota, productId);
         return sales.save(sale);

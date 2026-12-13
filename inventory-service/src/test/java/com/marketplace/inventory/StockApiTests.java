@@ -31,6 +31,7 @@ import org.wiremock.spring.InjectWireMock;
 
 /** The catalog (the monolith) and Keycloak's token endpoint are both played by one WireMock server. */
 @SpringBootTest(properties = {
+        TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD,
         "marketplace.catalog.read-timeout=1s",
         "spring.security.oauth2.client.provider.keycloak.token-uri="
                 + "${marketplace.catalog.url}/realms/marketplace/protocol/openid-connect/token"})

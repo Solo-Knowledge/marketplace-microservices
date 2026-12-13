@@ -28,6 +28,7 @@ import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
 @SpringBootTest(properties = {
+        TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD,
         "marketplace.inventory.flash-sale.clock-interval=200ms",
         "marketplace.catalog.read-timeout=1s",
         "spring.security.oauth2.client.provider.keycloak.token-uri="
