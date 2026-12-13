@@ -1,5 +1,6 @@
 package com.marketplace.web.buyer;
 
+import static com.marketplace.web.ApiJson.fromFlashSale;
 import static com.marketplace.web.ApiJson.orderDetailJson;
 import static com.marketplace.web.ApiJson.orderSummaryJson;
 import static com.marketplace.web.ApiJson.pageJson;
@@ -282,6 +283,29 @@ class OrderPageTests {
 
         assertThat(result).bodyText().contains("Đang thanh toán…", "hx-swap-oob=\"outerHTML\"",
                 "id=\"order-actions-" + ORDER + "\"").doesNotContain("<button");
+    }
+
+    @Test
+    void order_fromAFlashSale_isLabelled() {
+        UUID sale = UUID.fromString("00000000-0000-0000-0000-0000000000e1");
+        api.expect(requestTo(API + "/api/orders/" + ORDER))
+                .andRespond(withSuccess(fromFlashSale(orderDetailJson(ORDER, SHOP_A, "RESERVED", null, "29000",
+                        DEADLINE, null), sale), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Flash sale", "Chờ thanh toán", "data-deadline=\"" + DEADLINE + "\"");
+    }
+
+    @Test
+    void order_fromTheCart_hasNoFlashSaleLabel() {
+        expectOrder("RESERVED", DEADLINE, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().doesNotContain("Flash sale");
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.marketplace.web.buyer;
 
 import static com.marketplace.web.MockApiServer.API;
+import static com.marketplace.web.ApiJson.flashSaleJson;
 import static com.marketplace.web.ApiJson.pageJson;
 import static com.marketplace.web.ApiJson.problemJson;
 import static com.marketplace.web.ApiJson.productJson;
@@ -81,6 +82,91 @@ class ProductPageTests {
 
         assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(result).bodyText().contains("Product " + P1 + " not found");
+    }
+
+    static final UUID SALE = UUID.fromString("00000000-0000-0000-0000-0000000000e1");
+    static final String STARTS = "2026-12-20T13:00:00Z";
+    static final String ENDS = "2026-12-20T14:00:00Z";
+
+    private void expectProductAndShops() {
+        api.expect(requestTo(API + "/api/products/" + P1))
+                .andRespond(withSuccess(productJson(P1, SHOP_A, "Trà Ô Long", "59000"), APPLICATION_JSON));
+        api.expect(requestTo(startsWith(API + "/api/shops")))
+                .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Nhà Trà")), APPLICATION_JSON));
+    }
+
+    private void expectSales(String... sales) {
+        api.expect(requestTo(API + "/api/inventory/flash-sales?productId=" + P1))
+                .andRespond(withSuccess("[" + String.join(",", sales) + "]", APPLICATION_JSON));
+    }
+
+    @Test
+    void product_withOpenSale_showsTheSaleBoxAndBuyNow() {
+        expectProductAndShops();
+        expectSales(flashSaleJson(SALE, P1, SHOP_A, "29000", 10, 7, STARTS, ENDS, "OPEN"));
+
+        var result = mvc.get().uri("/products/{id}", P1).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("⚡ Flash sale", "29,000.00", "<s>59,000.00</s>",
+                "Còn khoảng 7/10 suất", "data-countdown-to=\"" + ENDS + "\"",
+                "data-countdown-prefix=\"kết thúc sau \"", ">Mua ngay</button>",
+                "action=\"/flash-sales/" + SALE + "/buy?productId=" + P1 + "\"");
+        api.verify();
+    }
+
+    @Test
+    void product_withScheduledSale_showsTheCountdownWithoutTheButton() {
+        expectProductAndShops();
+        expectSales(flashSaleJson(SALE, P1, SHOP_A, "29000", 10, 10, STARTS, ENDS, "SCHEDULED"));
+
+        var result = mvc.get().uri("/products/{id}", P1).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("⚡ Flash sale", "Còn khoảng 10/10 suất",
+                "data-countdown-to=\"" + STARTS + "\"", "data-countdown-prefix=\"bắt đầu sau \"")
+                .doesNotContain("Mua ngay");
+        api.verify();
+    }
+
+    @Test
+    void product_withoutSale_hasNoSaleBox() {
+        expectProductAndShops();
+        expectSales();
+
+        var result = mvc.get().uri("/products/{id}", P1).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Trà Ô Long", "Nhà Trà")
+                .doesNotContain("Flash sale", "data-countdown-to=", "Mua ngay");
+        api.verify();
+    }
+
+    @Test
+    void product_whenSalesCannotBeRead_stillShowsTheProduct() {
+        expectProductAndShops();
+        api.expect(requestTo(API + "/api/inventory/flash-sales?productId=" + P1))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(503, "Inventory is not responding, try again later")));
+
+        var result = mvc.get().uri("/products/{id}", P1).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Trà Ô Long", "Thêm vào giỏ").doesNotContain("Flash sale");
+        api.verify();
+    }
+
+    @Test
+    void anyPage_rateLimited_showsTheTooFastMessage() {
+        api.expect(requestTo(startsWith(API + "/api/shops")))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(429, "Too Many Requests")));
+
+        var result = mvc.get().uri("/products").with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(result).bodyText().contains("Bạn thao tác quá nhanh, thử lại sau vài giây.")
+                .doesNotContain("Too Many Requests");
     }
 
     @Test

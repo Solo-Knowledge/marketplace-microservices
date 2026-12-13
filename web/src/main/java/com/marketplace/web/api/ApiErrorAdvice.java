@@ -16,6 +16,7 @@ import org.springframework.web.servlet.ModelAndView;
  * <li>Plain request: the {@code error/api} page with the API's status.</li>
  * <li>The API rejects the token (401), or it cannot be refreshed: sign in again.</li>
  * <li>The API cannot be reached: 503 with a "try again later" message.</li>
+ * <li>The gateway's rate limit (429): a "slow down" message instead of the API's detail.</li>
  * </ul>
  */
 @ControllerAdvice
@@ -29,7 +30,8 @@ class ApiErrorAdvice {
         if (ex.status() == HttpStatus.UNAUTHORIZED.value()) {
             return signInAgain(request, response);
         }
-        return show(ex.userMessage(), HttpStatus.valueOf(ex.status()), request, response);
+        String message = ex.isRateLimited() ? ApiException.TOO_FAST : ex.userMessage();
+        return show(message, HttpStatus.valueOf(ex.status()), request, response);
     }
 
     @ExceptionHandler(OAuth2AuthorizationException.class)

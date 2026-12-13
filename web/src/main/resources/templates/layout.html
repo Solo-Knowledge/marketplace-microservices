@@ -70,6 +70,26 @@
             var ss = String(left % 60).padStart(2, '0');
             el.textContent = 'còn ' + mm + ':' + ss + ' để thanh toán';
         });
+        // Sale countdowns: to the start of a scheduled sale or the end of an open one. At zero the page is
+        // reloaded once so the server shows the sale's new state; the sessionStorage mark keeps a clock
+        // ahead of the server's from reloading over and over.
+        document.querySelectorAll('[data-countdown-to]').forEach(function (el) {
+            var left = Math.floor((Date.parse(el.dataset.countdownTo) - Date.now()) / 1000);
+            if (isNaN(left)) { return; }
+            var prefix = el.dataset.countdownPrefix || '';
+            if (left <= 0) {
+                el.textContent = prefix + '00:00';
+                var mark = 'countdown-reloaded:' + el.dataset.countdownTo;
+                if (!sessionStorage.getItem(mark)) {
+                    sessionStorage.setItem(mark, '1');
+                    location.reload();
+                }
+                return;
+            }
+            var mm = String(Math.floor(left / 60)).padStart(2, '0');
+            var ss = String(left % 60).padStart(2, '0');
+            el.textContent = prefix + mm + ':' + ss;
+        });
     }
     tick();
     setInterval(tick, 1000);

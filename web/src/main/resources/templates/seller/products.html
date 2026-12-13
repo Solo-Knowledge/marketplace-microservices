@@ -41,6 +41,7 @@
             </td>
             </th:block>
             <td>
+                <p><a th:href="@{/seller/products/{id}/flash-sales(id=${product.id})}">Tạo flash sale</a></p>
                 <button type="button" class="secondary outline"
                         th:attr="hx-delete=@{/seller/products/{id}(id=${product.id})},
                                  hx-confirm=|Xoá sản phẩm ${product.name}?|"

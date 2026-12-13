@@ -12,6 +12,8 @@
         <dd th:text="${@labels.time(order.createdAt)}">01/12/2026 10:00</dd>
         <dt>Trạng thái</dt>
         <dd>
+            <!-- Outside the status badge, so polling and the pay/cancel swaps leave it alone. -->
+            <mark th:if="${order.flashSaleId}">Flash sale</mark>
             <!--
               The status text polls itself while the order is in progress, then stops. The buttons live in a
               sibling that polling never replaces (only when the status changes, via out-of-band swap), so

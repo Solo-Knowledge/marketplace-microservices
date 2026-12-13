@@ -1,8 +1,13 @@
 <!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(${product.name}, ~{::#page})}">
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:replace="~{layout :: layout(${product.name}, ~{::#page})}">
 <body>
 <div id="page">
     <p><a th:href="@{/products}">← Tất cả sản phẩm</a></p>
+    <!-- A message carried over a redirect, e.g. why buying from the sale was refused. -->
+    <th:block th:if="${alert}" th:with="message=${alert}, error=true">
+        <article th:replace="~{fragments/alert :: alert}"></article>
+    </th:block>
     <article>
         <header>
             <h1 th:text="${product.name}">Tên sản phẩm</h1>
@@ -10,6 +15,28 @@
         </header>
         <p th:text="${product.description}" th:if="${product.description}">Mô tả</p>
         <p><strong th:text="${#numbers.formatDecimal(product.price, 1, 'COMMA', 2, 'POINT')}">0.00</strong></p>
+        <!--
+          The product's next or running flash sale. The count is the API's estimate. The countdown runs in the
+          browser (see layout.html) to the end of an open sale or the start of a scheduled one, as an ISO instant.
+        -->
+        <section th:if="${flashSale}" class="flash-sale"
+                 th:with="open=${flashSale.isOpen()}">
+            <p>
+                <strong>⚡ Flash sale</strong>
+                <strong th:text="${#numbers.formatDecimal(flashSale.price, 1, 'COMMA', 2, 'POINT')}">0.00</strong>
+                <s th:text="${#numbers.formatDecimal(product.price, 1, 'COMMA', 2, 'POINT')}">0.00</s>
+            </p>
+            <p>
+                <span th:text="|Còn khoảng ${flashSale.remaining}/${flashSale.quota} suất · |">Còn khoảng 0/0 suất · </span><span
+                    th:attr="data-countdown-to=${open} ? ${flashSale.endsAt} : ${flashSale.startsAt},
+                             data-countdown-prefix=${open} ? 'kết thúc sau ' : 'bắt đầu sau '"
+                    th:text="${open} ? 'kết thúc sau --:--' : 'bắt đầu sau --:--'">--:--</span>
+            </p>
+            <form th:if="${open}" sec:authorize="hasRole('BUYER')" method="post"
+                  th:action="@{/flash-sales/{id}/buy(id=${flashSale.id}, productId=${product.id})}">
+                <button type="submit">Mua ngay</button>
+            </form>
+        </section>
         <footer>
             <form th:attr="hx-post=@{/cart/items/{id}(id=${product.id})}" hx-target="#alerts" hx-swap="innerHTML"
                   role="group">

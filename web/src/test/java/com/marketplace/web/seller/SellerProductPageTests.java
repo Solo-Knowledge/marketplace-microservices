@@ -54,7 +54,8 @@ class SellerProductPageTests {
         var result = mvc.get().uri("/seller/shops/{id}/products", SHOP_A).with(seller("s1")).exchange();
 
         assertThat(result).hasStatusOk();
-        assertThat(result).bodyText().contains("Shop A", "Ấm trà", "Chén", "value=\"5\"", "value=\"0\"");
+        assertThat(result).bodyText().contains("Shop A", "Ấm trà", "Chén", "value=\"5\"", "value=\"0\"",
+                "href=\"/seller/products/" + P1 + "/flash-sales\">Tạo flash sale</a>");
         api.verify();
     }
 
