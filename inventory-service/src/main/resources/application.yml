@@ -55,6 +55,9 @@ marketplace:
     # A reservation the order never settled is released after this, checked every expiry-check-interval.
     reservation-ttl: ${INVENTORY_RESERVATION_TTL:24h}
     expiry-check-interval: 1h
+    flash-sale:
+      # How often the clock opens sales that have started and ends those that are over.
+      clock-interval: 1s
   catalog:
     url: ${CATALOG_URL:http://localhost:8090}
     connect-timeout: 1s

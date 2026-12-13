@@ -54,6 +54,22 @@ class StockItem {
         available += quantity;
     }
 
+    void moveToSale(int quantity) {
+        available -= quantity;
+    }
+
+    void returnFromSale(int quantity) {
+        available += quantity;
+    }
+
+    void reserveFromSale() {
+        reserved += 1;
+    }
+
+    void releaseToSale() {
+        reserved -= 1;
+    }
+
     UUID getProductId() {
         return productId;
     }

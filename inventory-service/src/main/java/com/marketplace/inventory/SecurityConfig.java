@@ -1,6 +1,7 @@
 package com.marketplace.inventory;
 
 import static org.springframework.http.HttpMethod.GET;
+import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpMethod.PUT;
 
 import com.marketplace.common.security.KeycloakRealmRoleConverter;
@@ -28,6 +29,7 @@ class SecurityConfig {
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(GET, "/v3/api-docs/**").permitAll()
                         .requestMatchers(GET, "/api/inventory/**").permitAll()
+                        .requestMatchers(POST, "/api/inventory/flash-sales").hasRole("SELLER")
                         .requestMatchers(PUT, "/api/inventory/**").hasRole("SELLER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
