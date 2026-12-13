@@ -34,6 +34,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = {
+        TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD,
         "marketplace.kafka.retry-interval=100ms",
         "marketplace.kafka.transient-initial=100ms",
         "spring.datasource.hikari.connection-timeout=1000",

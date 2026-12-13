@@ -9,6 +9,14 @@ spring:
         # Boot's default is one thread shared by every @Scheduled job: the outbox publisher, blocked while
         # Kafka is down, would hold back the deadline, expiry and payment jobs.
         size: 4
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Local development only; set REDIS_USERNAME and REDIS_PASSWORD anywhere else.
+      username: ${REDIS_USERNAME:inventory}
+      password: ${REDIS_PASSWORD:inventory-dev-secret}
+      timeout: 1s
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
     consumer:
@@ -58,6 +66,11 @@ marketplace:
     flash-sale:
       # How often the clock opens sales that have started and ends those that are over.
       clock-interval: 1s
+      # Who gates the slots: redis, or pg-pessimistic, pg-optimistic, pg-atomic to compare.
+      claim-strategy: ${FLASH_SALE_CLAIM_STRATEGY:redis}
+      # A claim no order used within this is given back, checked every lease-check-interval.
+      claim-lease: ${FLASH_SALE_CLAIM_LEASE:2m}
+      lease-check-interval: 30s
   catalog:
     url: ${CATALOG_URL:http://localhost:8090}
     connect-timeout: 1s
