@@ -80,4 +80,5 @@ K3 không bao giờ tạo hai bộ đơn trong một vòng; mọi lần thất b
 - **Bulkhead 100** chỉ vừa cho K3 (75 request cùng lúc); chưa có cơ sở nào khác cho con số này.
 - **Redis mất tới khoảng một giây ghi khi chết** (AOF `everysec`): giỏ có thể mất vài thay đổi cuối. Phiên bản giỏ thì không lùi.
 - **Độ trễ checkout cao hơn giai đoạn 4** (bảng trên), chưa được phân tách nguyên nhân.
-- **Chưa kiểm chứng**: CI (`test`, `compose-smoke`) sau khi đẩy nhánh chưa chạy ở thời điểm viết; giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt.
+- **CI:** `test`, `plan-runner` và `compose-smoke` xanh trên PR của 5a (2026-12-12).
+- **Chưa kiểm chứng**: giao diện web (trang giỏ không có chi tiết sản phẩm khi Catalog chết) chưa được xem bằng mắt trên trình duyệt.

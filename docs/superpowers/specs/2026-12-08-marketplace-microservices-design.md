@@ -351,13 +351,13 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
 
 | Tiêu chí (spec giai đoạn 5, mục 8) | Kết quả |
 |---|---|
-| 1. `smoke.sh` xanh, giỏ đi qua cart-service | Script đã sửa ở task 6 (giỏ đi qua gateway tới cart-service, kiểm tra một checkout gửi lại). Task 7 không chạy lại `smoke.sh`; kết quả trên stack thật và CI (`compose-smoke`) **chờ**: chưa đẩy nhánh |
+| 1. `smoke.sh` xanh, giỏ đi qua cart-service | Script đã sửa ở task 6 (giỏ đi qua gateway tới cart-service, kiểm tra một checkout gửi lại). Đạt: xanh trên stack thật ở task 6 và trong CI (`compose-smoke`) trên PR của 5a (2026-12-12) |
 | 2. `checkoutTwiceAtOnce_createsOrdersOnce` bật lại và xanh; test cho cùng `Idempotency-Key`, cùng phiên bản giỏ (hai tab), dòng thêm lại sau checkout không bị xoá | Đạt: `checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameCartVersionAgain_replaysTheSameOrders` (order-service), `orderPlaced_lineChangedAfterCheckout_isKept` (cart-service) |
 | 3. `k3-duplicate-checkout.sh` chạy được, số liệu vào journal | Đạt: `K3 OK`, 300 vòng, 300 `checkoutId`, 1.192 lần trả lại kết quả cũ, 8 `422` giỏ rỗng; database 300 đơn, 300 dòng `checkouts`. Phải nâng bulkhead của Order tới cart-service và monolith từ 20 lên 100 mới đạt ([journal](../../journal/phase-5-concurrency-and-load.md)) |
 | 4. `checkout-baseline` chạy lại, so với giai đoạn 4 (p95 25 ms) | Đo: p50 48,1 ms, p95 105,0 ms, p99 136,8 ms (lần chạy sạch); chậm hơn giai đoạn 4 (13,3 / 25,0 / 51,1 ms), chưa tách nguyên nhân, khác máy đo. Một lần chạy khác ngay sau K3 vi phạm threshold (xem journal) |
 | 5. `k6-duplicate-replay.sh` có group `cart-service` thay cho monolith | Script đã sửa ở task 6. Task 7 không chạy lại; kết quả trên stack thật **chờ kiểm tra** |
 | ADR-007 | Đạt: [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md) |
-| CI xanh sau khi đẩy nhánh | **Chờ**: chưa thực hiện |
+| CI xanh sau khi đẩy nhánh | Đạt: `test`, `plan-runner`, `compose-smoke` xanh trên PR của 5a (2026-12-12) |
 
 ### Kịch bản lỗi K1–K6
 
@@ -397,7 +397,7 @@ Cập nhật ngày 2026-12-12. **Đã xong 4/8 giai đoạn**; giai đoạn 4 g�
   - Request thua cuộc đua phiên bản giỏ với một `Idempotency-Key` mới không ghi khoá đó; gửi lại sau khi giỏ đã xoá nhận `422` (ADR-007).
   - Đã sửa sau đánh giá cuối: lỗi đọc phản hồi từ cart-service (`RestClientException`, ví dụ `Request cancelled`) trước đây trả `500`, nay `Carts` và `Monolith` đổi thành `503`.
   - Checkout chậm hơn giai đoạn 4 (p95 105,0 ms so với 25,0 ms), chưa tách nguyên nhân; bulkhead 100 cho cart và monolith chỉ dựa vào K3.
-  - CI sau khi đẩy nhánh và giao diện web của 5a chưa được kiểm tra.
+  - Giao diện web của 5a chưa được xem bằng mắt trên trình duyệt.
 - **Đã trả ở mốc 5a:**
   - **Đơn trùng khi checkout lại** (K3): bảng `checkouts` với `UNIQUE(buyer_id, cart_version)` và `UNIQUE(buyer_id, idempotency_key)`; `k3-duplicate-checkout.sh`.
   - **Dòng mới thêm lại bị xoá khi `OrderPlaced` tới**: cart-service chỉ xoá dòng không đổi kể từ lúc checkout (`changedAtVersion ≤ cartVersion`).
