@@ -3,6 +3,16 @@ server:
 spring:
   application:
     name: gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Local development only; set REDIS_USERNAME and REDIS_PASSWORD anywhere else.
+      username: ${REDIS_USERNAME:gateway}
+      password: ${REDIS_PASSWORD:gateway-dev-secret}
+      # Short: when Redis does not answer, the rate limit lets the request through after this long.
+      timeout: 500ms
+      connect-timeout: 500ms
   mvc:
     problemdetails:
       enabled: true
@@ -36,6 +46,11 @@ marketplace:
       breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
     cart:
       url: ${CART_URL:http://localhost:8088}
+    # Checkout, Buy now and pay share one token bucket per buyer.
+    rate-limit:
+      enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+      per-second: ${GATEWAY_RATE_LIMIT_PER_SECOND:5}
+      burst: ${GATEWAY_RATE_LIMIT_BURST:10}
 # Same starting values as the monolith's breakers (phase 3 design, 6.6).
 resilience4j:
   circuitbreaker:
@@ -56,6 +71,10 @@ resilience4j:
         # Checkout calls other services and may take seconds: slowness alone must not open the breaker.
         slow-call-duration-threshold: 10s
 management:
+  health:
+    # The gateway works without Redis (the rate limit lets requests through), so it is not part of health.
+    redis:
+      enabled: false
   endpoints:
     web:
       exposure:

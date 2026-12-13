@@ -181,8 +181,10 @@ class GatewayRoutingTests {
         }
         assertThat(postTo("/api/checkout").statusCode()).isEqualTo(200);
         assertThat(postTo("/api/orders/" + id + "/pay").statusCode()).isEqualTo(200);
+        assertThat(postTo("/api/flash-sales/" + id + "/orders").statusCode()).isEqualTo(200);
         order.verify(postRequestedFor(urlEqualTo("/api/checkout")));
         order.verify(postRequestedFor(urlEqualTo("/api/orders/" + id + "/pay")));
+        order.verify(postRequestedFor(urlEqualTo("/api/flash-sales/" + id + "/orders")));
         assertThat(monolith.getAllServeEvents()).isEmpty();
         assertThat(inventory.getAllServeEvents()).isEmpty();
     }
