@@ -1,0 +1,76 @@
+package com.marketplace.order;
+
+import com.marketplace.common.error.UnprocessableException;
+import com.marketplace.order.OrderDtos.OrderResponse;
+import com.marketplace.order.remote.Inventory;
+import com.marketplace.order.remote.InventoryDtos.Claim;
+import com.marketplace.order.remote.Monolith;
+import com.marketplace.order.remote.MonolithDtos.Product;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * "Buy now" (phase 5 design, 7.2): claims a slot from inventory, reads the product from the monolith, both
+ * outside any transaction, then writes the order, its ReserveStock and its OrderPlaced in one transaction. A
+ * buyer has at most one order per sale (unique index): a second "Buy now", or one racing the first, gets that
+ * order back.
+ */
+@Service
+class FlashSaleOrders {
+
+    private static final Logger log = LoggerFactory.getLogger(FlashSaleOrders.class);
+
+    private final Inventory inventory;
+    private final Monolith monolith;
+    private final OrderRepository orders;
+    private final SagaCommands commands;
+    private final OrderEvents events;
+    private final TransactionTemplate transaction;
+
+    FlashSaleOrders(Inventory inventory, Monolith monolith, OrderRepository orders, SagaCommands commands,
+            OrderEvents events, PlatformTransactionManager transactionManager) {
+        this.inventory = inventory;
+        this.monolith = monolith;
+        this.orders = orders;
+        this.commands = commands;
+        this.events = events;
+        this.transaction = new TransactionTemplate(transactionManager);
+    }
+
+    OrderResponse buyNow(UUID saleId, String buyerId) {
+        Claim claim = inventory.claim(saleId, buyerId);
+        Product product = monolith.products(List.of(claim.productId())).get(claim.productId());
+        if (product == null) {
+            throw new UnprocessableException("The product of flash sale %s is no longer available".formatted(saleId));
+        }
+        try {
+            return transaction.execute(status -> place(claim, buyerId, product));
+        } catch (DataIntegrityViolationException ex) {
+            // Another request of the same buyer placed the order first.
+            Optional<OrderResponse> existing = transaction.execute(status -> orders
+                    .findByFlashSaleIdAndBuyerId(claim.flashSaleId(), buyerId).map(OrderResponse::from));
+            if (existing == null || existing.isEmpty()) {
+                throw ex;
+            }
+            log.debug("Buyer {} already has an order for flash sale {}", buyerId, saleId);
+            return existing.get();
+        }
+    }
+
+    private OrderResponse place(Claim claim, String buyerId, Product product) {
+        OrderLine line = new OrderLine(product.productId(), product.name(), claim.price(), 1);
+        Order order = orders.save(Order.forFlashSale(claim.flashSaleId(), buyerId, product.shopId(),
+                product.shopName(), product.ownerId(), line));
+        commands.reserveStock(order);
+        // The flush in publish is where a second order of the same buyer for the same sale fails.
+        events.publish(order, "OrderPlaced");
+        return OrderResponse.from(order);
+    }
+}

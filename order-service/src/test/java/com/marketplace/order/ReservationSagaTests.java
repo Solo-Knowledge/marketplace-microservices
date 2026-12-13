@@ -63,6 +63,22 @@ class ReservationSagaTests {
     }
 
     @Test
+    void stockReserved_flashSaleOrder_hasFiveMinutesToPay() {
+        var orderId = orders.insert("b1", shopId, "s1", OrderStatus.PENDING);
+        var saleId = UUID.randomUUID();
+        jdbcTemplate.update("UPDATE orders SET flash_sale_id = ? WHERE id = ?", saleId, orderId);
+
+        var now = Instant.now();
+        send("StockReserved", orderId, reserved(orderId));
+        await().atMost(30, TimeUnit.SECONDS).until(() -> status(orderId).equals("RESERVED"));
+
+        assertThat(deadline(orderId)).isBetween(now.plus(Duration.ofMinutes(5)).minusSeconds(5),
+                now.plus(Duration.ofMinutes(5)).plusSeconds(5));
+        assertThat(orders.outbox("OrderReserved")).singleElement()
+                .satisfies(row -> assertThat(row.<String>read("$.flashSaleId")).isEqualTo(saleId.toString()));
+    }
+
+    @Test
     void stockReservationFailed_cancelsAsOutOfStock_andPublishesOrderCancelled() {
         var orderId = orders.insert("b1", shopId, "s1", OrderStatus.PENDING);
 

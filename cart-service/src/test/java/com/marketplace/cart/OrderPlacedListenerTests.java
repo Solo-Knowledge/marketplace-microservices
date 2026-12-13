@@ -110,6 +110,21 @@ class OrderPlacedListenerTests {
     }
 
     @Test
+    void orderPlaced_flashSaleOrder_isIgnored() {
+        store.setQuantity(b, P1, 1);
+        store.setQuantity(other, P2, 1);
+
+        // "Buy now" never went through the cart: no cartVersion, and the cart keeps the same product.
+        UUID id = send(key, "OrderPlaced",
+                "{\"orderId\":\"o\",\"buyerId\":\"%s\",\"flashSaleId\":\"%s\",\"cartVersion\":null,\"lines\":[{\"productId\":\"%s\",\"quantity\":1}]}"
+                        .formatted(b, UUID.randomUUID(), P1));
+        awaitHandled(key, other, P2);
+
+        assertThat(store.read(b).lines()).extracting(StoredLine::productId).containsExactly(P1);
+        assertThat(isDeadLettered(id, Duration.ofSeconds(3))).isFalse();
+    }
+
+    @Test
     void orderPlaced_withoutCartVersion_isDeadLettered() {
         store.setQuantity(b, P1, 1);
 

@@ -5,13 +5,15 @@ import com.marketplace.common.messaging.Topics;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /** The commands the order saga sends to the other services. Call inside the transaction that decided to. */
 @Component
 class SagaCommands {
 
-    record ReserveStock(UUID orderId, List<StockLine> lines) {
+    /** {@code flashSaleId} is null for a cart order; a flash sale order has one line of quantity 1. */
+    record ReserveStock(UUID orderId, List<StockLine> lines, @Nullable UUID flashSaleId, String buyerId) {
     }
 
     record StockLine(UUID productId, int quantity) {
@@ -37,7 +39,7 @@ class SagaCommands {
                 .map(line -> new StockLine(line.getProductId(), line.getQuantity()))
                 .toList();
         outbox.append(Topics.INVENTORY_COMMANDS, key(order.getId()), "ReserveStock",
-                new ReserveStock(order.getId(), lines));
+                new ReserveStock(order.getId(), lines, order.getFlashSaleId(), order.getBuyerId()));
     }
 
     void commitStock(UUID orderId) {

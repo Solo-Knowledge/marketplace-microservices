@@ -2,6 +2,7 @@ package com.marketplace.order;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,6 +12,8 @@ import org.springframework.data.jpa.repository.Query;
 interface OrderRepository extends JpaRepository<Order, UUID> {
 
     List<Order> findByCheckoutIdOrderByCreatedAtAscIdAsc(UUID checkoutId);
+
+    Optional<Order> findByFlashSaleIdAndBuyerId(UUID flashSaleId, String buyerId);
 
     Page<Order> findByBuyerId(String buyerId, Pageable pageable);
 

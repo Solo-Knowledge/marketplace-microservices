@@ -21,7 +21,7 @@ class OrderPlacedListener {
     private static final String ORDER_PLACED = "OrderPlaced";
 
     // Only what this service needs; the rest of the event is ignored (ADR-002).
-    record OrderPlaced(String buyerId, Long cartVersion, List<Line> lines) {
+    record OrderPlaced(String buyerId, UUID flashSaleId, Long cartVersion, List<Line> lines) {
         record Line(UUID productId) {
         }
     }
@@ -41,6 +41,10 @@ class OrderPlacedListener {
             return;
         }
         OrderPlaced placed = read(message);
+        if (placed.flashSaleId() != null) {
+            // "Buy now" never went through the cart: there is nothing to remove, and no cartVersion to check.
+            return;
+        }
         if (placed.buyerId() == null || placed.cartVersion() == null || placed.lines() == null
                 || placed.lines().stream().anyMatch(line -> line == null || line.productId() == null)) {
             throw new InvalidMessageException("OrderPlaced " + message.id() + " has no buyerId, cartVersion or lines");
