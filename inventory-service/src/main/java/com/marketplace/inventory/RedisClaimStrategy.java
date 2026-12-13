@@ -36,6 +36,7 @@ class RedisClaimStrategy implements ClaimStrategy {
     private final DefaultRedisScript<String> claim = script("claim", String.class);
     private final DefaultRedisScript<Long> markUsed = script("mark-used", Long.class);
     private final DefaultRedisScript<Long> reopen = script("reopen", Long.class);
+    private final DefaultRedisScript<Long> release = script("release", Long.class);
     private final DefaultRedisScript<Long> returnExpired = script("return-expired", Long.class);
 
     RedisClaimStrategy(StringRedisTemplate redis, FlashSaleRepository sales) {
@@ -79,6 +80,11 @@ class RedisClaimStrategy implements ClaimStrategy {
     @Override
     public void reopen(UUID saleId, String buyerId) {
         redis.execute(reopen, keys(saleId), buyerId);
+    }
+
+    @Override
+    public void release(UUID saleId, String buyerId) {
+        redis.execute(release, keys(saleId), buyerId);
     }
 
     @Override

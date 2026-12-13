@@ -129,6 +129,52 @@ abstract class ClaimStrategyContract {
     }
 
     @Test
+    void release_whileClaimed_givesTheSlotBack_andTheBuyerMayClaimAgain() {
+        FlashSale sale = openSale(1);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+
+        strategy.release(sale.getId(), "a");
+
+        assertThat(counter(sale)).isEqualTo(1);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+        assertThat(counter(sale)).isZero();
+    }
+
+    @Test
+    void release_twice_addsOneSlot() {
+        FlashSale sale = openSale(10);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+
+        strategy.release(sale.getId(), "a");
+        strategy.release(sale.getId(), "a");
+
+        assertThat(counter(sale)).isEqualTo(10);
+    }
+
+    @Test
+    void release_afterUsed_changesNothing() {
+        FlashSale sale = openSale(10);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+        strategy.markUsed(sale.getId(), "a");
+
+        strategy.release(sale.getId(), "a");
+
+        assertThat(counter(sale)).isEqualTo(9);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+        assertThat(counter(sale)).isEqualTo(9);
+    }
+
+    @Test
+    void release_withoutAClaim_changesNothing() {
+        FlashSale sale = openSale(10);
+        assertThat(claim(sale, "a")).isEqualTo(ClaimOutcome.CLAIMED);
+
+        strategy.release(sale.getId(), "nobody");
+
+        assertThat(counter(sale)).isEqualTo(9);
+    }
+
+    @Test
     void soldOut_whenCounterIsZero() {
         FlashSale sale = openSale(1);
 

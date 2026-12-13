@@ -19,13 +19,13 @@ class ClaimLeaseJob {
     private final Duration claimLease;
 
     ClaimLeaseJob(FlashSaleRepository sales, ClaimStrategy claims,
-            @Value("${marketplace.inventory.flash-sale.claim-lease:2m}") Duration claimLease) {
+            @Value("${marketplace.inventory.flash-sale.claim-lease:30s}") Duration claimLease) {
         this.sales = sales;
         this.claims = claims;
         this.claimLease = claimLease;
     }
 
-    @Scheduled(fixedDelayString = "${marketplace.inventory.flash-sale.lease-check-interval:30s}")
+    @Scheduled(fixedDelayString = "${marketplace.inventory.flash-sale.lease-check-interval:5s}")
     void returnExpiredClaims() {
         Instant claimedBefore = Instant.now().minus(claimLease);
         for (FlashSale sale : sales.findByStatus(FlashSale.Status.OPEN)) {

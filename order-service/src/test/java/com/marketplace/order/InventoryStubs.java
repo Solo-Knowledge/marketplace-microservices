@@ -1,10 +1,13 @@
 package com.marketplace.order;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
@@ -64,6 +67,22 @@ record InventoryStubs(WireMockServer server) {
         server.stubFor(claim(saleId).inScenario(scenario).whenScenarioStateIs("failed")
                 .willReturn(okJson(terms(saleId, productId, price))));
         return this;
+    }
+
+    /** Inventory takes the slot back: 204, whatever there was to undo. */
+    InventoryStubs releases(UUID saleId) {
+        server.stubFor(delete(urlPathMatching(path(saleId) + "/[^/]+")).willReturn(aResponse().withStatus(204)));
+        return this;
+    }
+
+    InventoryStubs releaseFails(UUID saleId) {
+        server.stubFor(delete(urlPathMatching(path(saleId) + "/[^/]+")).willReturn(aResponse().withStatus(500)));
+        return this;
+    }
+
+    int releaseRequests(UUID saleId, String buyerId) {
+        return server.countRequestsMatching(deleteRequestedFor(urlPathEqualTo(path(saleId) + "/" + buyerId)).build())
+                .getCount();
     }
 
     int claimRequests(UUID saleId) {

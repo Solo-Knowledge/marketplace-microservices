@@ -71,8 +71,10 @@ marketplace:
       # pg-optimistic: how many times a buyer who lost the race tries again before getting a 503.
       optimistic-attempts: 5
       # A claim no order used within this is given back, checked every lease-check-interval.
-      claim-lease: ${FLASH_SALE_CLAIM_LEASE:2m}
-      lease-check-interval: 30s
+      # Short: Buy now gives a failed claim back at once, this only catches what it could not (order-service died).
+      # Longer than claim-to-ReserveStock under load (about 11 s in K2), so a claim in use is not returned.
+      claim-lease: ${FLASH_SALE_CLAIM_LEASE:30s}
+      lease-check-interval: 5s
   catalog:
     url: ${CATALOG_URL:http://localhost:8090}
     connect-timeout: 1s

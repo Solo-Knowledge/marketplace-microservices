@@ -88,6 +88,37 @@ class FlashSaleClaimApiTests {
         assertProblem(claim(sale.getId(), service(), "{\"buyerId\":\" \"}"), HttpStatus.BAD_REQUEST);
     }
 
+    @Test
+    void release_asService_is204_andTheSlotComesBack() {
+        FlashSale sale = sales.openSale(sales.stockedProduct(5), 1);
+        assertThat(claim(sale.getId(), service(), "{\"buyerId\":\"b1\"}")).hasStatusOk();
+
+        assertThat(release(sale.getId(), service(), "b1")).hasStatus(HttpStatus.NO_CONTENT);
+
+        assertThat(claim(sale.getId(), service(), "{\"buyerId\":\"b2\"}")).hasStatusOk();
+    }
+
+    @Test
+    void release_withoutAClaim_is204() {
+        FlashSale sale = sales.openSale(sales.stockedProduct(5), 1);
+
+        assertThat(release(sale.getId(), service(), "nobody")).hasStatus(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void release_asUser_is403() {
+        FlashSale sale = sales.openSale(sales.stockedProduct(5), 1);
+
+        var result = release(sale.getId(),
+                jwt().jwt(token -> token.subject("b1")).authorities(new SimpleGrantedAuthority("ROLE_BUYER")), "b1");
+
+        assertProblem(result, HttpStatus.FORBIDDEN);
+    }
+
+    private MvcTestResult release(UUID saleId, RequestPostProcessor caller, String buyerId) {
+        return mvc.delete().uri("/internal/flash-sales/{id}/claims/{buyer}", saleId, buyerId).with(caller).exchange();
+    }
+
     private MvcTestResult claim(UUID saleId, RequestPostProcessor caller, String body) {
         return mvc.post().uri("/internal/flash-sales/{id}/claims", saleId).with(caller)
                 .contentType(APPLICATION_JSON).content(body).exchange();

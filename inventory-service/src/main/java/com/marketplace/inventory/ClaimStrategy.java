@@ -22,6 +22,12 @@ interface ClaimStrategy {
     /** The buyer's unit came back while the sale runs: USED becomes RETURNED, freeing the slot once. Repeatable. */
     void reopen(UUID saleId, String buyerId);
 
+    /**
+     * Buy now failed after the claim, with no order for it: CLAIMED is dropped and the slot given back, so the
+     * buyer (or anyone) can claim it again. USED, RETURNED and no claim stay as they are. Repeatable.
+     */
+    void release(UUID saleId, String buyerId);
+
     /** Claims made before {@code claimedBefore} that no order used are returned; @return how many */
     int returnExpired(UUID saleId, Instant claimedBefore);
 
