@@ -12,7 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Enables the transactional outbox. Not a stereotype on purpose: every app scans {@code com.marketplace.common},
- * and the monolith has no {@code outbox} table. Services opt in with {@code @Import(OutboxConfiguration.class)}.
+ * and the catalog service has no {@code outbox} table. Services opt in with {@code @Import(OutboxConfiguration.class)}.
  */
 @EnableScheduling
 public class OutboxConfiguration {

@@ -76,6 +76,6 @@ marketplace:
       claim-lease: ${FLASH_SALE_CLAIM_LEASE:30s}
       lease-check-interval: 5s
   catalog:
-    url: ${CATALOG_URL:http://localhost:8090}
+    url: ${CATALOG_URL:http://localhost:8089}
     connect-timeout: 1s
     read-timeout: 2s
