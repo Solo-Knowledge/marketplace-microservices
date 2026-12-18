@@ -1,0 +1,102 @@
+# Gỡ lỗi
+
+Chạy mọi lệnh từ thư mục gốc của repo, với stack đang chạy. Bắt đầu bằng hai lệnh này:
+
+```bash
+docker compose ps -a                      # service nào thoát hoặc đang khởi động lại?
+docker compose logs --tail 100 order      # thay bằng tên service trong Compose
+```
+
+## Tra theo triệu chứng
+
+| Triệu chứng | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| `port is already allocated` | Cổng đã bị chiếm | Tắt app đang giữ cổng; danh sách cổng ở [README](../../README.md#chạy-nhanh) |
+| Container thoát với mã 137 | Hết bộ nhớ | Cấp thêm RAM cho Docker, hoặc tăng `mem_limit` của service |
+| `database "…" does not exist`, hoặc sai mật khẩu sau khi sửa `.env` | Script khởi tạo chỉ chạy khi volume PostgreSQL còn mới | [Làm mới stack](#làm-mới-stack) |
+| `401` khi service lấy token, sau khi đổi nhánh hoặc sửa realm | Keycloak chỉ nạp realm khi container được tạo | `docker compose up -d --force-recreate keycloak` |
+| `WRONGPASS` hoặc `NOPERM` từ Redis | `users.acl` đã đổi nhưng Redis chỉ đọc lúc khởi động, hoặc khoá sai tiền tố | `docker compose restart redis`; kiểm tra tiền tố khoá |
+| Flyway báo checksum không khớp | Một migration đã chạy bị sửa | Trả file về như cũ, viết migration mới |
+| `403` ở endpoint vừa thêm | Chưa khai báo trong `SecurityConfig` | Xem [Thêm endpoint](development.md#thêm-endpoint) |
+| `404` khi gọi `/internal/**` qua gateway | Đúng thiết kế | Để debug, gọi thẳng cổng của service bằng token có vai trò `service` |
+| `429` ở checkout, "Mua ngay" hay thanh toán | Rate limit, mặc định 5 request/giây mỗi người | Đợi theo `Retry-After`; khi đo tải, đặt `GATEWAY_RATE_LIMIT_ENABLED=false` và tạo lại gateway |
+| `503` dù service phía sau đã sống lại | Circuit breaker còn mở (10 s) | Đợi, hoặc xem [trạng thái breaker](#circuit-breaker) |
+| Nhận `200` nhưng giỏ chưa rỗng | Giỏ được xoá sau, qua Kafka | Bình thường trong chốc lát; nếu kéo dài, xem [đơn bị kẹt](#đơn-bị-kẹt) |
+| Không có email | Email đi sau event, hoặc message lỗi | Xem `http://localhost:8025`, rồi log `notification` |
+| Đổi email trên Keycloak nhưng thư vẫn tới địa chỉ cũ | Notification nhớ địa chỉ tới khi khởi động lại | `docker compose restart notification` |
+| Test báo không tìm thấy Docker | Testcontainers cần Docker | Bật Docker rồi chạy lại |
+| `cannot find symbol` với class của `common` | Bản `common` trong `~/.m2` đã cũ | Thêm `-am`, hoặc `./mvnw install -DskipTests` |
+
+## Đơn bị kẹt
+
+Trạng thái đơn cho biết đang chờ ai:
+
+| Đơn dừng ở | Đang chờ | Xem log |
+|---|---|---|
+| `PENDING` | Inventory trả lời `ReserveStock` | `order`, `inventory` |
+| `RESERVED` | Người mua thanh toán; quá hạn thì tự huỷ | không phải lỗi |
+| `PAYING` | Ví trả lời | `payment`, `wallet-provider` |
+| `PAID` | Người bán xác nhận | không phải lỗi |
+| `SELLER_CONFIRMED`, `SHIPPING` | Shipping; mặc định 30 s rồi 60 s | `shipping`, `order` |
+
+Rồi lần theo message, từ bên gửi tới bên nhận.
+
+**1. Message đã rời bên gửi chưa?** Trong Compose, tên user trùng tên database:
+
+```bash
+docker compose exec postgres psql -U orders -d orders -c \
+  "SELECT seq, aggregatetype, type, created_at FROM outbox WHERE sent_at IS NULL ORDER BY seq LIMIT 10"
+```
+
+Thường thì kết quả rỗng. Nếu có dòng nằm mãi ở đầu, Kafka đang chết hoặc từ chối dòng đó; mọi dòng phía sau phải chờ nó để giữ thứ tự. Lỗi nằm trong log của bên gửi (`Outbox row … was not acknowledged`).
+
+**2. Bên nhận có theo kịp không?** Nhìn cột `LAG`:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group inventory-service
+```
+
+`LAG` tăng mãi nghĩa là bên nhận đã chết hoặc đang thử lại một lỗi hạ tầng. Tên group là tên module, ví dụ `order-service`.
+
+**3. Message có vào dead-letter topic không?** Lệnh xem ở [README](../../README.md#kịch-bản-lỗi); exception nằm trong header của message. Chưa có công cụ gửi lại, phải xử lý tay.
+
+**4. Riêng `PAYING`:** xem lần thử thanh toán.
+
+```bash
+docker compose exec postgres psql -U payment -d payment -c \
+  "SELECT * FROM payment_attempts ORDER BY created_at DESC LIMIT 5"
+```
+
+`NEEDS_REVIEW` nghĩa là ví trả lời theo cách Payment không hiểu. Nó không tự thử lại, phải xử lý tay. Đừng huỷ đơn `PAYING` bằng cách sửa database: ví có thể đã trừ tiền.
+
+## Circuit breaker
+
+```bash
+curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway gọi order, inventory
+curl -s localhost:8084/actuator/circuitbreakers | jq   # order gọi monolith, cart, inventory
+```
+
+`OPEN` nghĩa là gần đây quá nhiều lời gọi lỗi hoặc chậm, nên lời gọi mới bị từ chối ngay. Sau 10 s nó cho vài lời gọi thử đi qua. Hãy tìm lý do service đích chậm thay vì nới ngưỡng.
+
+## Sau khi chạy script chaos
+
+Nếu script bị ngắt giữa chừng, gateway hay payment có thể vẫn gọi qua Toxiproxy và tiếp tục chậm hoặc lỗi. Đưa về bình thường:
+
+```bash
+docker compose up -d --force-recreate gateway payment
+```
+
+## Làm mới stack
+
+```bash
+docker compose down -v          # XOÁ mọi dữ liệu cục bộ: đơn, giỏ, số dư ví
+docker compose up -d --build
+bash scripts/seed-demo.sh
+```
+
+Cần làm khi đổi sang nhánh có database mới. Nếu chỉ muốn dừng và giữ dữ liệu thì bỏ `-v`.
+
+## Vẫn chưa ra
+
+Xem "Giới hạn đã biết" trong journal [giai đoạn 4](../journal/phase-4-event-driven-saga.md) và [giai đoạn 5](../journal/phase-5-concurrency-and-load.md): một số hành vi lạ đã được ghi lại, kể cả vài cái chưa rõ nguyên nhân.

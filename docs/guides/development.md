@@ -1,0 +1,112 @@
+# Phát triển
+
+Cần JDK 25 và Docker; script cần thêm `curl` và `jq`. Maven đã có sẵn qua `./mvnw`.
+
+## Vòng lặp hằng ngày
+
+Cách nhanh nhất là viết test rồi chạy riêng test đó. Test tự dựng PostgreSQL, Kafka và Redis bằng Testcontainers, không cần stack đang chạy:
+
+```bash
+./mvnw -pl order-service -am test -Dtest=CheckoutTests -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+- `-am` build luôn `common`. Thiếu nó, Maven lấy bản `common` cũ trong `~/.m2`.
+- `-Dsurefire.failIfNoSpecifiedTests=false` để Maven không báo lỗi vì `common` không có test tên đó.
+
+Muốn thử trên stack thật thì build lại đúng service vừa sửa:
+
+```bash
+docker compose up -d --build order
+bash scripts/smoke.sh
+```
+
+Trước khi mở PR, chạy `./mvnw verify`. CI chạy lại lệnh này rồi chạy `smoke.sh` trên một stack mới.
+
+### Debug một service trong IDE
+
+Lấy `order-service` làm ví dụ, phần còn lại vẫn chạy trong Compose:
+
+1. `docker compose stop order gateway web`. Phải dừng container `order`, nếu không hai bản cùng consumer group sẽ chia nhau message và breakpoint của bạn chỉ dừng ở một phần trong số đó. Gateway và web cũng phải chạy ngoài, vì gateway trong container gọi `http://order:8084`.
+2. Chạy `OrderApplication` trong IDE.
+3. `./mvnw install -DskipTests` một lần, rồi `./mvnw -pl gateway spring-boot:run` và `./mvnw -pl web spring-boot:run`, mỗi lệnh một terminal.
+
+App chạy ngoài Compose mặc định tìm các bên khác ở `localhost`, nên không cần đặt biến môi trường. Nếu bạn đã đổi mật khẩu trong `.env` thì phải `export` chúng, vì Maven không đọc `.env`.
+
+## Viết test
+
+| Cần kiểm tra | Cách làm | Mẫu |
+|---|---|---|
+| API và phân quyền | `@SpringBootTest`, `MockMvcTester`, token giả từ `TestUsers` | `OrderApiTests` |
+| Service gọi sang service khác | WireMock | `CheckoutTests`, `MonolithStubs` |
+| Nhận và gửi message | Kafka thật, gửi message rồi chờ bằng Awaitility | `ShippingTests` |
+| Job định kỳ | Đặt chu kỳ thành `1h`, rồi gọi thẳng method của job | `ShippingTests` |
+| Tranh chấp | Nhiều luồng chờ chung một `CountDownLatch` | `ConcurrentReserveTests` |
+| Trang web | `@MockApiServer`, API bị thay bằng `MockRestServiceServer` | `CartPageTests` |
+
+Dùng id ngẫu nhiên cho mỗi test: topic Kafka giữ lại message của các test trước. Chờ một điều kiện thay vì `sleep`. Muốn chứng minh một message **bị bỏ qua**, gửi thêm một message đánh dấu phía sau rồi chờ nó được xử lý (xem `otherOrderEvents_areIgnored`).
+
+## Checklist theo việc
+
+### Thêm endpoint
+
+1. Viết controller và DTO là `record`, đầu vào có `@Valid`.
+2. Khai báo path trong `SecurityConfig` của service. Quên bước này thì nhận `403`, vì rule cuối là `denyAll()`.
+3. Kiểm tra quyền sở hữu trong service bằng `CurrentUser.id()`. Đơn của người khác trả `404` thay vì `403`, để không dò được id.
+4. Báo lỗi bằng `NotFoundException`, `ConflictException` hay `UnprocessableException` của `common`; chúng tự thành ProblemDetail.
+5. Kiểm tra route trong `gateway/…/Routes.java`. Đường dẫn `/api/**` không khớp route nào khác sẽ rơi về monolith.
+6. Cập nhật bảng API trong README, và file trong `http/` nếu hợp.
+
+Endpoint cho service khác gọi thì đặt dưới `/internal/**`, yêu cầu vai trò `service`, và **không** thêm route ở gateway.
+
+### Thêm hoặc sửa một message
+
+1. Bên gửi: tạo `record` và gọi `Outbox.append(topic, key, type, payload)` trong transaction đang đổi dữ liệu. Key là id đơn, để các message của một đơn giữ thứ tự.
+2. Bên nhận: tự khai báo `record` chỉ gồm field cần đọc. Kiểm tra field bắt buộc, thiếu thì ném `InvalidMessageException` để message vào dead-letter topic ngay.
+3. Xử lý trong `IdempotentConsumer.process`. Gặp loại message không biết thì bỏ qua.
+4. Viết test cho message trùng, message hỏng và message đến sai thứ tự.
+5. Topic mới: thêm hằng vào `Topics`, khai báo ở `MessagingConfig` của cả bên gửi (`published`) và bên nhận (`consumed`). Kafka không tự tạo topic.
+
+Message đã có thì chỉ **thêm** field, và bên nhận phải chịu được khi field đó vắng mặt: `order-events` được giữ vĩnh viễn và K6 đọc lại từ đầu.
+
+Lỗi trong listener được xử lý theo loại: `InvalidMessageException` vào `<topic>-dlt` ngay; lỗi hạ tầng tạm thời (database chết, `TransientFailureException`) thử lại không giới hạn; lỗi khác thử lại 3 lần rồi vào `<topic>-dlt`.
+
+### Đổi schema
+
+Thêm file `V<n+1>__mo_ta.sql` trong `src/main/resources/db/migration/` của service, với tên mô tả bằng tiếng Anh như các file hiện có. Không sửa migration đã commit, kể cả comment: Flyway kiểm tra checksum và app sẽ không khởi động. Hibernate chạy ở chế độ `validate`, nên entity phải khớp schema.
+
+### Gọi sang service khác
+
+Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng message. Nếu có:
+
+1. Khai báo client và DTO trong service gọi, theo mẫu `order-service/…/order/remote/`.
+2. Đặt base URL và timeout trong `application.yml`.
+3. Với order-service, bọc lời gọi trong `ResilientCalls` và khai báo **cả ba** khối `circuitbreaker`, `bulkhead`, `retry` cho tên đích. Thiếu khối nào thì app vẫn chạy nhưng lặng lẽ dùng mặc định.
+4. Chỉ thử lại lời gọi idempotent.
+5. Gọi ở ngoài transaction, để bên kia chậm không giữ kết nối database.
+
+### Thêm service mới
+
+`shipping-service` là mẫu nhỏ nhất. Những chỗ phải sửa ngoài thư mục của service:
+
+- [ ] `pom.xml` gốc: thêm vào `<modules>`
+- [ ] `Dockerfile`: dòng `COPY <service>/pom.xml`, cổng ở `EXPOSE`, danh sách `MODULE` ở comment đầu. Thiếu dòng `COPY` thì **mọi** image đều build hỏng
+- [ ] `compose.yaml`: service, `mem_limit`, biến môi trường, mật khẩu database ở service `postgres`
+- [ ] `postgres/init/01-databases.sh`: database và user, nếu cần
+- [ ] `redis/users.acl`: user chỉ được dùng khoá có tiền tố của service, nếu cần
+- [ ] `keycloak/marketplace-realm.json`: client riêng, nếu service gọi `/internal/**`
+- [ ] `gateway/…/Routes.java`: route và tài liệu API, nếu có API công khai
+- [ ] `scripts/smoke.sh`: chờ service khoẻ. `scripts/k6-duplicate-replay.sh`: thêm consumer group, nếu nghe Kafka
+- [ ] README: bảng cổng, sơ đồ, ghi chú nâng cấp
+
+Class chính quét cả `com.marketplace.common` (xem `ShippingApplication`). Bảng `outbox` và `processed_messages` chép từ migration của `shipping-service`.
+
+Database, user Redis và client Keycloak mới không xuất hiện trên stack đang chạy: cần `docker compose down -v`, lệnh này **xoá toàn bộ dữ liệu cục bộ**.
+
+## Quy ước
+
+- Code, comment và commit viết bằng tiếng Anh; tài liệu và giao diện web viết bằng tiếng Việt.
+- Commit theo Conventional Commits, ví dụ `fix(order): …`.
+- Quyết định kiến trúc mới thì viết một ADR trong `docs/adr/`. Kết quả đo ghi vào `docs/journal/` kèm cấu hình máy, vì số đo ở hai máy khác nhau không so được.
+- CI bỏ qua thay đổi chỉ nằm ở tài liệu và script đo tải.
+
+Chạy một plan tự động trên GitHub Actions: xem [README](../../README.md#chạy-plan-trên-github-actions).
