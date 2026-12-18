@@ -21,9 +21,9 @@ spring:
       imperative:
         factory: jdk
       connect-timeout: 1s
-      # The global read timeout, for the monolith (catalog) and cart routes. Checkout lives in the order
+      # The global read timeout, for the catalog and cart routes. Checkout lives in the order
       # service, which has its own timeout below.
-      read-timeout: ${GATEWAY_MONOLITH_TIMEOUT:10s}
+      read-timeout: ${GATEWAY_DEFAULT_TIMEOUT:10s}
   cloud:
     circuitbreaker:
       resilience4j:
@@ -34,8 +34,8 @@ spring:
           enabled: false
 marketplace:
   gateway:
-    monolith:
-      url: ${MONOLITH_URL:http://localhost:8090}
+    catalog:
+      url: ${CATALOG_URL:http://localhost:8089}
     inventory:
       url: ${INVENTORY_URL:http://localhost:8082}
       read-timeout: ${GATEWAY_INVENTORY_TIMEOUT:2s}
@@ -51,7 +51,7 @@ marketplace:
       enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
       per-second: ${GATEWAY_RATE_LIMIT_PER_SECOND:5}
       burst: ${GATEWAY_RATE_LIMIT_BURST:10}
-# Same starting values as the monolith's breakers (phase 3 design, 6.6).
+# Starting values from the phase 3 design (6.6).
 resilience4j:
   circuitbreaker:
     configs:
@@ -82,8 +82,8 @@ management:
 springdoc:
   swagger-ui:
     urls:
-      - name: monolith
-        url: /v3/api-docs/monolith
+      - name: catalog
+        url: /v3/api-docs/catalog
       - name: inventory
         url: /v3/api-docs/inventory
       - name: order

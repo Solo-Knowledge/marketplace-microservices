@@ -21,7 +21,7 @@ import org.wiremock.spring.InjectWireMock;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
 @EnableWireMock({
-        @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
+        @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL"),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
         @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
 class GatewayWithoutBreakerTests {

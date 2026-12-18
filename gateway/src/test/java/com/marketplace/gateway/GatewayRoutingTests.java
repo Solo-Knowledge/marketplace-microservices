@@ -16,6 +16,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -34,6 +36,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
+import org.wiremock.spring.WireMockConfigurationCustomizer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms",
@@ -41,17 +44,20 @@ import org.wiremock.spring.InjectWireMock;
         "resilience4j.circuitbreaker.configs.default.minimum-number-of-calls=4",
         "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=10s"})
 @EnableWireMock({
-        @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
+        @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL",
+                configurationCustomizers = GatewayRoutingTests.Http1Only.class),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
         @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL"),
         @ConfigureWireMock(name = "cart", baseUrlProperties = "CART_URL")})
 class GatewayRoutingTests {
 
+    static final String ID = "7f3c1c1e-0000-4000-8000-000000000001";
+
     @LocalServerPort
     int port;
 
-    @InjectWireMock("monolith")
-    WireMockServer monolith;
+    @InjectWireMock("catalog")
+    WireMockServer catalog;
 
     @InjectWireMock("inventory")
     WireMockServer inventory;
@@ -65,12 +71,23 @@ class GatewayRoutingTests {
     @Autowired
     CircuitBreakerRegistry breakers;
 
+    // The catalog speaks plain HTTP/1.1. The default client would upgrade to WireMock's h2c, where a connection
+    // reset cannot be injected: WireMock answers 500 itself.
+    public static class Http1Only implements WireMockConfigurationCustomizer {
+
+        @Override
+        public void customize(WireMockConfiguration configuration, ConfigureWireMock options) {
+            configuration.http2PlainDisabled(true);
+        }
+    }
+
     final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     @BeforeEach
     void setUp() {
         breakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
-        monolith.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"monolith\"}")));
+        catalog.resetAll();
+        catalog.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"catalog\"}")));
         inventory.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"inventory\"}")));
         order.resetAll();
         order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
@@ -87,17 +104,46 @@ class GatewayRoutingTests {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("inventory");
         inventory.verify(getRequestedFor(urlEqualTo("/api/inventory/42")));
-        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
     }
 
     @Test
-    void otherApiPaths_goToMonolith() throws Exception {
-        var response = send("/api/products?page=0&size=20");
+    void catalogPaths_goToCatalog() throws Exception {
+        for (String path : List.of("/api/products?page=0&size=20", "/api/products/" + ID, "/api/shops",
+                "/api/shops/" + ID, "/api/seller/shops?page=0")) {
+            var response = send(path);
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("monolith");
-        monolith.verify(getRequestedFor(urlEqualTo("/api/products?page=0&size=20")));
-        assertThat(inventory.getAllServeEvents()).isEmpty();
+            assertThat(response.statusCode()).as(path).isEqualTo(200);
+            assertThat(response.body()).as(path).contains("catalog");
+            catalog.verify(getRequestedFor(urlEqualTo(path)));
+        }
+        assertThat(order.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void unknownApiPaths_return404_andReachNoBackend() throws Exception {
+        for (String path : List.of("/api/nope", "/api/productsx", "/api/seller/shops/" + ID,
+                "/api/flash-sales/" + ID)) {
+            var response = send(path);
+
+            assertThat(response.statusCode()).as(path).isEqualTo(404);
+            assertThat(response.headers().firstValue("Content-Type")).as(path).hasValueSatisfying(
+                    type -> assertThat(type).startsWith("application/problem+json"));
+        }
+        for (var backend : List.of(catalog, inventory, order, cart)) {
+            assertThat(received(backend)).isEmpty();
+        }
+    }
+
+    @Test
+    void catalogUnreachable_returns502Problem() throws Exception {
+        catalog.stubFor(get(anyUrl()).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        var response = send("/api/products");
+
+        assertThat(response.statusCode()).isEqualTo(502);
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
     }
 
     @Test
@@ -109,7 +155,7 @@ class GatewayRoutingTests {
             assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
                     type -> assertThat(type).startsWith("application/problem+json"));
         }
-        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
         assertThat(inventory.getAllServeEvents()).isEmpty();
     }
 
@@ -121,7 +167,7 @@ class GatewayRoutingTests {
 
             assertThat(response.statusCode()).as(path).isBetween(400, 499);
         }
-        assertThat(received(monolith)).noneMatch(url -> url.toLowerCase().contains("internal"));
+        assertThat(received(catalog)).noneMatch(url -> url.toLowerCase().contains("internal"));
         assertThat(received(inventory)).noneMatch(url -> url.toLowerCase().contains("internal"));
     }
 
@@ -130,7 +176,7 @@ class GatewayRoutingTests {
         send("/api/products", "Bearer abc");
         send("/api/inventory/1", "Bearer xyz");
 
-        monolith.verify(getRequestedFor(urlEqualTo("/api/products")).withHeader("Authorization", equalTo("Bearer abc")));
+        catalog.verify(getRequestedFor(urlEqualTo("/api/products")).withHeader("Authorization", equalTo("Bearer abc")));
         inventory.verify(getRequestedFor(urlEqualTo("/api/inventory/1"))
                 .withHeader("Authorization", equalTo("Bearer xyz")));
     }
@@ -157,21 +203,21 @@ class GatewayRoutingTests {
 
     @Test
     void apiDocs_ofBothServices_areServed() throws Exception {
-        monolith.stubFor(get("/v3/api-docs").willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"m\"}}")));
+        catalog.stubFor(get("/v3/api-docs").willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"m\"}}")));
         inventory.stubFor(get("/v3/api-docs").willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"i\"}}")));
 
-        var fromMonolith = send("/v3/api-docs/monolith");
+        var fromCatalog = send("/v3/api-docs/catalog");
         var fromInventory = send("/v3/api-docs/inventory");
 
-        assertThat(fromMonolith.statusCode()).isEqualTo(200);
-        assertThat(fromMonolith.body()).contains("\"m\"");
+        assertThat(fromCatalog.statusCode()).isEqualTo(200);
+        assertThat(fromCatalog.body()).contains("\"m\"");
         assertThat(fromInventory.statusCode()).isEqualTo(200);
         assertThat(fromInventory.body()).contains("\"i\"");
     }
 
     @Test
     void orderPaths_goToOrderService() throws Exception {
-        String id = "7f3c1c1e-0000-4000-8000-000000000001";
+        String id = ID;
         for (String path : List.of("/api/orders", "/api/orders/" + id, "/api/seller/shops/" + id + "/orders")) {
             var response = send(path);
 
@@ -185,24 +231,11 @@ class GatewayRoutingTests {
         order.verify(postRequestedFor(urlEqualTo("/api/checkout")));
         order.verify(postRequestedFor(urlEqualTo("/api/orders/" + id + "/pay")));
         order.verify(postRequestedFor(urlEqualTo("/api/flash-sales/" + id + "/orders")));
-        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
         assertThat(inventory.getAllServeEvents()).isEmpty();
     }
 
-    @Test
-    void otherSellerShopPaths_stillGoToMonolith() throws Exception {
-        String id = "7f3c1c1e-0000-4000-8000-000000000001";
-        for (String path : List.of("/api/seller/shops", "/api/seller/shops/" + id)) {
-            var response = send(path);
-
-            assertThat(response.statusCode()).as(path).isEqualTo(200);
-            assertThat(response.body()).as(path).contains("monolith");
-            monolith.verify(getRequestedFor(urlEqualTo(path)));
-        }
-        assertThat(order.getAllServeEvents()).isEmpty();
-    }
-
-    // The order service answers 503 when the monolith is down during checkout. That is not the order
+    // The order service answers 503 when the catalog is down during checkout. That is not the order
     // service being down: it must not stop pay, cancel or confirm.
     @Test
     void order503s_doNotOpenTheBreaker() throws Exception {
@@ -249,7 +282,7 @@ class GatewayRoutingTests {
 
     @Test
     void cartPaths_goToTheCartService() throws Exception {
-        String id = "7f3c1c1e-0000-4000-8000-000000000001";
+        String id = ID;
 
         var read = send("/api/cart");
         var write = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/cart/items/" + id))
@@ -262,7 +295,7 @@ class GatewayRoutingTests {
         assertThat(write.statusCode()).isEqualTo(200);
         cart.verify(getRequestedFor(urlEqualTo("/api/cart")));
         cart.verify(putRequestedFor(urlEqualTo("/api/cart/items/" + id)));
-        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
     }
 
     @Test
