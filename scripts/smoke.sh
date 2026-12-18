@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check against a running stack, through the gateway.
-# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [monolith_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url] [cart_url]
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [catalog_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url] [cart_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
@@ -8,7 +8,7 @@ KEYCLOAK_URL="${2:-http://localhost:8180}"
 WEB_URL="${3:-http://localhost:8081}"
 INVENTORY_URL="${4:-http://localhost:8082}"
 PAYMENT_URL="${5:-http://localhost:8083}"
-MONOLITH_URL="${6:-http://localhost:8090}"
+CATALOG_URL="${6:-http://localhost:8089}"
 ORDER_URL="${7:-http://localhost:8084}"
 WALLET_URL="${8:-http://localhost:8085}"
 SHIPPING_URL="${9:-http://localhost:8086}"
@@ -21,7 +21,7 @@ FAIL_PREFIX="SMOKE FAILED"
 source "$(dirname "$0")/lib.sh"
 
 wait_healthy "$BASE_URL" "$TIMEOUT_SECONDS"
-wait_healthy "$MONOLITH_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$CATALOG_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$CART_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
@@ -44,6 +44,11 @@ request 404 GET /internal/carts/x "$buyer"
 status=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $buyer" \
     "$CART_URL/internal/carts/x") || fail "GET $CART_URL/internal/carts/x: no response"
 [[ $status == 403 ]] || fail "GET $CART_URL/internal/carts/x as buyer: expected 403, got $status"
+request 404 GET /api/nope "$buyer"
+internal_products="/internal/products?ids=00000000-0000-4000-8000-000000000000"
+status=$(curl -sS --max-time 10 -o "$BODY" -w '%{http_code}' -H "Authorization: Bearer $buyer" \
+    "$CATALOG_URL$internal_products") || fail "GET $CATALOG_URL$internal_products: no response"
+[[ $status == 403 ]] || fail "GET $CATALOG_URL$internal_products as buyer: expected 403, got $status"
 
 echo "Seller creates two shops with one product each"
 run="smoke-$(date +%s)"

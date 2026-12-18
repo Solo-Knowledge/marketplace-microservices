@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Demo data for the web UI: two shops with three products each, 20 in stock.
 # Each buyer1 and buyer2 starts with 1000.00 in the wallet provider (topped up to it when below).
-# Usage: scripts/seed-demo.sh [base_url] [keycloak_url] [monolith_url] [wallet_url]
+# Usage: scripts/seed-demo.sh [base_url] [keycloak_url] [catalog_url] [wallet_url]
 # Safe to run again: a shop whose slug already exists is skipped with its products.
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
 KEYCLOAK_URL="${2:-http://localhost:8180}"
 # The gateway is up before the services behind it.
-MONOLITH_URL="${3:-http://localhost:8090}"
+CATALOG_URL="${3:-http://localhost:8089}"
 WALLET_URL="${4:-http://localhost:8085}"
 FAIL_PREFIX="SEED FAILED"
 STOCK=20
@@ -41,7 +41,7 @@ seed_shop() {
 }
 
 wait_healthy "$BASE_URL"
-wait_healthy "$MONOLITH_URL"
+wait_healthy "$CATALOG_URL"
 wait_healthy "$WALLET_URL"
 
 # fund_buyer USER: tops the wallet up to 1000.00, so running the script again changes nothing

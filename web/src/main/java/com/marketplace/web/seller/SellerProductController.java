@@ -108,7 +108,7 @@ class SellerProductController {
         return "seller/products";
     }
 
-    // Products come from the monolith, stock from the inventory service: if inventory is down the page
+    // Products come from the catalog service, stock from the inventory service: if inventory is down the page
     // still lists the products, with their stock marked unknown.
     private Row row(Product product) {
         try {

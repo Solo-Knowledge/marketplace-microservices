@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /**
  * The buyer's orders. The API only returns the caller's own orders (404 for anyone else's). Nothing here
- * calls the catalog: orders carry their shop name, so these pages keep working while the monolith is down.
+ * calls the catalog: orders carry their shop name, so these pages keep working while the catalog service is down.
  */
 @Controller
 class OrderPageController {

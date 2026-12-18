@@ -72,7 +72,7 @@ public final class ApiDtos {
     public record CheckoutResult(UUID checkoutId, List<CheckoutOrder> orders) {
     }
 
-    /** {@code shopName} comes with the order, so the list does not need the catalog (the monolith). */
+    /** {@code shopName} comes with the order, so the list does not need the catalog service. */
     public record OrderSummary(UUID id, UUID checkoutId, @Nullable UUID flashSaleId, UUID shopId, @Nullable String shopName, String status,
             @Nullable String cancelReason, BigDecimal total, Instant createdAt) {
     }
