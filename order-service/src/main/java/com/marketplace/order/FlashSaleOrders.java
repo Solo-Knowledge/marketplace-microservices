@@ -4,8 +4,8 @@ import com.marketplace.common.error.UnprocessableException;
 import com.marketplace.order.OrderDtos.OrderResponse;
 import com.marketplace.order.remote.Inventory;
 import com.marketplace.order.remote.InventoryDtos.Claim;
-import com.marketplace.order.remote.Monolith;
-import com.marketplace.order.remote.MonolithDtos.Product;
+import com.marketplace.order.remote.Catalog;
+import com.marketplace.order.remote.CatalogDtos.Product;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * "Buy now" (phase 5 design, 7.2): claims a slot from inventory, reads the product from the monolith, both
+ * "Buy now" (phase 5 design, 7.2): claims a slot from inventory, reads the product from the catalog service, both
  * outside any transaction, then writes the order, its ReserveStock and its OrderPlaced in one transaction. A
  * buyer has at most one order per sale (unique index): a second "Buy now", or one racing the first, gets that
  * order back. If no order comes of the claim (the catalog fails, the product is gone, inventory's answer is
@@ -29,16 +29,16 @@ class FlashSaleOrders {
     private static final Logger log = LoggerFactory.getLogger(FlashSaleOrders.class);
 
     private final Inventory inventory;
-    private final Monolith monolith;
+    private final Catalog catalog;
     private final OrderRepository orders;
     private final SagaCommands commands;
     private final OrderEvents events;
     private final TransactionTemplate transaction;
 
-    FlashSaleOrders(Inventory inventory, Monolith monolith, OrderRepository orders, SagaCommands commands,
+    FlashSaleOrders(Inventory inventory, Catalog catalog, OrderRepository orders, SagaCommands commands,
             OrderEvents events, PlatformTransactionManager transactionManager) {
         this.inventory = inventory;
-        this.monolith = monolith;
+        this.catalog = catalog;
         this.orders = orders;
         this.commands = commands;
         this.events = events;
@@ -79,7 +79,7 @@ class FlashSaleOrders {
 
     private OrderResponse place(Claim claim, String buyerId) {
         UUID saleId = claim.flashSaleId();
-        Product product = monolith.products(List.of(claim.productId())).get(claim.productId());
+        Product product = catalog.products(List.of(claim.productId())).get(claim.productId());
         if (product == null) {
             throw new UnprocessableException("The product of flash sale %s is no longer available".formatted(saleId));
         }

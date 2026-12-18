@@ -1,6 +1,6 @@
 package com.marketplace.order.remote;
 
-import com.marketplace.order.remote.MonolithDtos.Product;
+import com.marketplace.order.remote.CatalogDtos.Product;
 import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.Collection;
@@ -19,23 +19,23 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Reads the product details from the monolith. The read is safe to repeat, so it is
+ * Reads the product details from the catalog service. The read is safe to repeat, so it is
  * retried; whatever stops them from getting an answer (network, timeout, 5xx, open breaker) is reported
  * as 503.
  */
 @Component
-public class Monolith {
+public class Catalog {
 
-    static final String TARGET = "monolith";
-    // The monolith refuses more ids than this in one call.
+    static final String TARGET = "catalog";
+    // The catalog service refuses more ids than this in one call.
     private static final int MAX_IDS = 100;
 
-    private static final Logger log = LoggerFactory.getLogger(Monolith.class);
+    private static final Logger log = LoggerFactory.getLogger(Catalog.class);
 
-    private final MonolithClient client;
+    private final CatalogClient client;
     private final ResilientCalls calls;
 
-    Monolith(MonolithClient client, ResilientCalls calls) {
+    Catalog(CatalogClient client, ResilientCalls calls) {
         this.client = client;
         this.calls = calls;
     }
@@ -57,7 +57,7 @@ public class Monolith {
             throw ex;
         } catch (RestClientException | CallNotPermittedException
                  | BulkheadFullException | OAuth2AuthorizationException ex) {
-            log.warn("The monolith could not be reached: {}", ex.toString());
+            log.warn("The catalog could not be reached: {}", ex.toString());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The product details could not be read, try again");
         }
     }

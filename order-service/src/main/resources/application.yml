@@ -14,10 +14,10 @@ spring:
       imperative:
         # The same client everywhere, tests included (WireMock brings Apache HttpClient along).
         factory: jdk
-    # Checkout calls the monolith and the cart service directly, not through the gateway; "Buy now" calls inventory.
+    # Checkout calls the catalog service and the cart service directly, not through the gateway; "Buy now" calls inventory.
     serviceclient:
-      monolith:
-        base-url: ${MONOLITH_URL:http://localhost:8090}
+      catalog:
+        base-url: ${CATALOG_URL:http://localhost:8089}
         connect-timeout: 1s
         read-timeout: 2s
       cart:
@@ -57,7 +57,7 @@ spring:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
           jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
-      # The service's own identity, used when it calls the monolith.
+      # The service's own identity, used when it calls the catalog service.
       client:
         registration:
           marketplace-order:
@@ -102,7 +102,7 @@ resilience4j:
           - org.springframework.web.client.HttpClientErrorException
           - io.github.resilience4j.bulkhead.BulkheadFullException
     instances:
-      monolith:
+      catalog:
         base-config: default
       cart:
         base-config: default
@@ -115,7 +115,7 @@ resilience4j:
         max-wait-duration: 0
     instances:
       # K3 fires 15 buyers x 5 checkouts at once (75 in flight); with 20 permits a bulkhead rejected checkouts with 503.
-      monolith:
+      catalog:
         base-config: default
         max-concurrent-calls: 100
       cart:
@@ -141,7 +141,7 @@ resilience4j:
           - io.github.resilience4j.circuitbreaker.CallNotPermittedException
           - io.github.resilience4j.bulkhead.BulkheadFullException
     instances:
-      monolith:
+      catalog:
         base-config: default
       cart:
         base-config: default

@@ -16,7 +16,7 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import java.util.UUID;
 
 /**
- * Plays inventory's internal flash sale API on the same WireMock server as {@link MonolithStubs} (the paths do
+ * Plays inventory's internal flash sale API on the same WireMock server as {@link CatalogStubs} (the paths do
  * not overlap). Every stub answers the way the real inventory service would.
  */
 record InventoryStubs(WireMockServer server) {

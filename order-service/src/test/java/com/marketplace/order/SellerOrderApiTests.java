@@ -20,8 +20,8 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-@SpringBootTest(properties = MonolithStubs.TOKEN_URI)
-@EnableWireMock(@ConfigureWireMock(name = "monolith", baseUrlProperties = {MonolithStubs.MONOLITH_URL, MonolithStubs.CART_URL}))
+@SpringBootTest(properties = CatalogStubs.TOKEN_URI)
+@EnableWireMock(@ConfigureWireMock(name = "catalog", baseUrlProperties = {CatalogStubs.CATALOG_URL, CatalogStubs.CART_URL}))
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class SellerOrderApiTests {
@@ -32,7 +32,7 @@ class SellerOrderApiTests {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
-    @InjectWireMock("monolith")
+    @InjectWireMock("catalog")
     WireMockServer server;
 
     Orders orders;
