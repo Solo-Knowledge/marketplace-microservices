@@ -4,8 +4,13 @@ on:
   push:
     branches: [main]
     paths-ignore: &non-code
+      # Documentation and repo metadata. Not '**/*.md': .github/plan-runner/*.md is runner input, checked by plan-run tests
       - 'docs/**'
       - '*.md'
+      - '*/*.md'
+      - '.superpowers/**'
+      - '**/.gitignore'
+      - '.env.example'
       - 'http/**'
       - '.claude/**'
       # Load tests and demos, run by hand against a local stack; CI runs only smoke.sh, lib.sh and plan-run.
