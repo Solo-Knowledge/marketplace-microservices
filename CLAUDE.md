@@ -42,7 +42,3 @@ Giữ `-am`: thiếu nó, Maven dùng bản `common` đã cài trong `~/.m2`, c�
 - Tên test: `hànhĐộng_kếtQuả`, ví dụ `payTwice_startsOneAttempt`.
 - Đổi hành vi thì cập nhật README trong cùng thay đổi. ADR và journal là lịch sử: ghi thêm đính chính thay vì viết lại.
 - Chỉ ghi vào tài liệu số liệu đã đo, kèm điều kiện đo; điều chưa kiểm chứng thì ghi rõ là chưa.
-
-## Đang thay đổi
-
-Mốc 5c sẽ thay `monolith` (hiện chỉ còn Catalog, cổng 8090) bằng `catalog-service`. Plan: [docs/superpowers/plans/2026-12-18-giai-doan-5c-tach-catalog.md](docs/superpowers/plans/2026-12-18-giai-doan-5c-tach-catalog.md). Khi 5c xong, xoá mục này và sửa các chỗ nhắc `monolith` trong `docs/guides/`.

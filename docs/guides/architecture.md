@@ -16,7 +16,7 @@ Nhờ đó Inventory hay Payment chết thì đơn chỉ chậm lại, không m�
 
 | Service | Giữ | Lưu ở |
 |---|---|---|
-| monolith | shop, sản phẩm, giá, chủ shop | PostgreSQL `marketplace` |
+| catalog-service | shop, sản phẩm, giá, chủ shop | PostgreSQL `catalog` |
 | cart-service | giỏ và số phiên bản giỏ | Redis `cart:*` |
 | order-service | đơn, trạng thái, hạn thanh toán, các lần checkout | PostgreSQL `orders` |
 | inventory-service | tồn kho, hàng đang giữ, đợt flash sale và các suất | PostgreSQL `inventory`; Redis `inventory:*` làm cổng chặn |
@@ -90,7 +90,7 @@ Nếu giành được suất mà không tạo được đơn, Order trả suất
 
 | Chết | Ảnh hưởng | Vẫn chạy |
 |---|---|---|
-| monolith | Không xem được sản phẩm, không checkout | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
+| catalog-service | Không xem được sản phẩm, không checkout | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
 | cart-service | Không xem giỏ, không checkout | Xem sản phẩm, đơn đã có |
 | order-service | Không checkout, không xem đơn | Xem sản phẩm, sửa giỏ |
 | inventory-service | Đơn mới dừng ở `PENDING`; "Mua ngay" trả `503` | Checkout vẫn nhận đơn |
