@@ -26,7 +26,7 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * Routes are tried in the order declared here. Nothing matches {@code /internal/**}: those
+ * Each route lists the paths its service owns, so any other path is a 404. Nothing matches {@code /internal/**}: those
  * endpoints are for service-to-service calls only, so from outside they do not exist (404).
  */
 @Configuration(proxyBeanMethods = false)
@@ -71,8 +71,7 @@ class Routes {
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
-    // Declared before the monolith route, which also matches /api/**. Only the order paths are listed:
-    // the other /api/seller/shops and /api/flash-sales paths stay on the monolith.
+    // Only the order paths are listed: the catalog owns the other /api/seller/shops path.
     @Bean
     RouterFunction<ServerResponse> orderRoute(RouteProxy orderProxy, ObjectProvider<RateLimitFilter> rateLimit,
             @Value("${marketplace.gateway.order.url}") String orderUrl,
@@ -84,7 +83,7 @@ class Routes {
         // Added first, so it runs outside the breaker: a request turned away never counts as a call.
         rateLimit.ifAvailable(builder::filter);
         if (breakerEnabled) {
-            // 503 is left out on purpose: the order service answers it when the monolith is down during
+            // 503 is left out on purpose: the order service answers it when the catalog is down during
             // checkout, and that must not block pay, cancel or confirm. Connection errors and timeouts
             // arrive as exceptions and always count.
             builder.filter(circuitBreaker(config -> config.setId(ORDER_BREAKER)
@@ -94,7 +93,7 @@ class Routes {
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
-    // Declared before the monolith route, which also matches /api/**. No breaker, like the monolith route.
+    // No breaker, like the catalog route.
     @Bean
     RouterFunction<ServerResponse> cartRoute(@Value("${marketplace.gateway.cart.url}") String cartUrl) {
         return route("cart")
@@ -105,22 +104,23 @@ class Routes {
     }
 
     @Bean
-    RouterFunction<ServerResponse> monolithRoute(@Value("${marketplace.gateway.monolith.url}") String monolithUrl) {
-        return route("monolith")
-                .route(path("/api/**"), http())
-                .before(uri(monolithUrl))
+    RouterFunction<ServerResponse> catalogRoute(@Value("${marketplace.gateway.catalog.url}") String catalogUrl) {
+        return route("catalog")
+                .route(path("/api/products", "/api/products/**", "/api/shops", "/api/shops/**", "/api/seller/shops"),
+                        http())
+                .before(uri(catalogUrl))
                 .onError(ResourceAccessException.class, Routes::upstreamFailed)
                 .build();
     }
 
     @Bean
-    RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.monolith.url}") String monolithUrl,
+    RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.catalog.url}") String catalogUrl,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
             @Value("${marketplace.gateway.order.url}") String orderUrl,
             @Value("${marketplace.gateway.cart.url}") String cartUrl) {
-        return route("monolith-api-docs")
-                .route(path("/v3/api-docs/monolith"), http())
-                .before(uri(monolithUrl))
+        return route("catalog-api-docs")
+                .route(path("/v3/api-docs/catalog"), http())
+                .before(uri(catalogUrl))
                 .before(setPath("/v3/api-docs"))
                 .build()
                 .and(route("inventory-api-docs")

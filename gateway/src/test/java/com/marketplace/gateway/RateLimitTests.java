@@ -32,7 +32,7 @@ import org.wiremock.spring.InjectWireMock;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD})
 @EnableWireMock({
-        @ConfigureWireMock(name = "monolith", baseUrlProperties = "MONOLITH_URL"),
+        @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL"),
         @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
 @Import(TestcontainersConfiguration.class)
 class RateLimitTests {
@@ -45,8 +45,8 @@ class RateLimitTests {
     @InjectWireMock("order")
     WireMockServer order;
 
-    @InjectWireMock("monolith")
-    WireMockServer monolith;
+    @InjectWireMock("catalog")
+    WireMockServer catalog;
 
     @Autowired
     @Qualifier("redis")
@@ -57,10 +57,10 @@ class RateLimitTests {
     @BeforeEach
     void setUp() throws Exception {
         order.resetAll();
-        monolith.resetAll();
+        catalog.resetAll();
         order.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
         order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
-        monolith.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"monolith\"}")));
+        catalog.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"catalog\"}")));
         // Warms up the route, the proxy and the Redis connection, so the timed bursts below run fast.
         for (int i = 0; i < 3; i++) {
             postAs("/api/checkout", newSub());
@@ -175,7 +175,7 @@ class RateLimitTests {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("order");
         order.verify(postRequestedFor(urlEqualTo("/api/flash-sales/" + ID + "/orders")));
-        assertThat(monolith.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
     }
 
     // Spends the whole burst; the caller checks the next request is turned away.
