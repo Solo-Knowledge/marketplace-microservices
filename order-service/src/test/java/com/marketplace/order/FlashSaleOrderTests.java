@@ -12,7 +12,7 @@ import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.jayway.jsonpath.JsonPath;
-import com.marketplace.order.MonolithStubs.Product;
+import com.marketplace.order.CatalogStubs.Product;
 import java.io.UnsupportedEncodingException;
 import java.util.List;
 import java.util.UUID;
@@ -36,10 +36,10 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-/** "Buy now": inventory, the monolith and Keycloak's token endpoint are one WireMock server. */
-@SpringBootTest(properties = MonolithStubs.TOKEN_URI)
-@EnableWireMock(@ConfigureWireMock(name = "monolith", baseUrlProperties = {
-        MonolithStubs.MONOLITH_URL, MonolithStubs.CART_URL, InventoryStubs.INVENTORY_URL}))
+/** "Buy now": inventory, the catalog service and Keycloak's token endpoint are one WireMock server. */
+@SpringBootTest(properties = CatalogStubs.TOKEN_URI)
+@EnableWireMock(@ConfigureWireMock(name = "catalog", baseUrlProperties = {
+        CatalogStubs.CATALOG_URL, CatalogStubs.CART_URL, InventoryStubs.INVENTORY_URL}))
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class FlashSaleOrderTests {
@@ -50,11 +50,11 @@ class FlashSaleOrderTests {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
-    @InjectWireMock("monolith")
+    @InjectWireMock("catalog")
     WireMockServer server;
 
     Orders orders;
-    MonolithStubs monolith;
+    CatalogStubs catalog;
     InventoryStubs inventory;
     UUID saleId = UUID.randomUUID();
     UUID shopId = UUID.randomUUID();
@@ -65,14 +65,14 @@ class FlashSaleOrderTests {
         orders = new Orders(jdbcTemplate);
         orders.clean();
         server.resetAll();
-        monolith = new MonolithStubs(server).withToken();
+        catalog = new CatalogStubs(server).withToken();
         inventory = new InventoryStubs(server).releases(saleId);
     }
 
     @Test
     void buyNow_claimed_createsAPendingOrderAtTheSalePrice() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
 
         var result = buyNow("b1");
 
@@ -86,7 +86,7 @@ class FlashSaleOrderTests {
         assertThat(result).bodyJson().extractingPath("$.lines[0].unitPrice").isEqualTo(29.00);
         assertThat(result).bodyJson().extractingPath("$.total").isEqualTo(29.00);
         server.verify(1, postRequestedFor(urlPathEqualTo("/internal/flash-sales/" + saleId + "/claims"))
-                .withHeader("Authorization", equalTo("Bearer " + MonolithStubs.TOKEN))
+                .withHeader("Authorization", equalTo("Bearer " + CatalogStubs.TOKEN))
                 .withRequestBody(matchingJsonPath("$.buyerId", equalTo("b1"))));
 
         String orderId = id(result);
@@ -112,7 +112,7 @@ class FlashSaleOrderTests {
     @ValueSource(strings = {"SOLD_OUT", "SALE_NOT_OPEN", "ALREADY_USED"})
     void buyNow_refused_is409WithTheSameCode_andNoOrder(String code) {
         inventory.refused(saleId, code);
-        monolith.products(product);
+        catalog.products(product);
 
         var result = buyNow("b1");
 
@@ -127,7 +127,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_again_returnsTheSameOrder() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
 
         var first = buyNow("b1");
         var second = buyNow("b1");
@@ -143,7 +143,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_twiceAtOnce_createsOneOrder() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
 
         var start = new CountDownLatch(1);
         List<MvcTestResult> results;
@@ -169,7 +169,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_inventoryFailsOnce_isRetried() {
         inventory.failsOnceThenClaimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
 
         var result = buyNow("b1");
 
@@ -182,7 +182,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_inventoryDown_is503_andNoOrder() {
         inventory.down(saleId);
-        monolith.products(product);
+        catalog.products(product);
 
         var result = buyNow("b1");
 
@@ -198,7 +198,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_inventoryAnswers500_is503_andNoOrder() {
         inventory.fails(saleId);
-        monolith.products(product);
+        catalog.products(product);
 
         var result = buyNow("b1");
 
@@ -211,7 +211,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_catalogDown_is503_andNoOrder() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.productsFail(Fault.CONNECTION_RESET_BY_PEER);
+        catalog.productsFail(Fault.CONNECTION_RESET_BY_PEER);
 
         var result = buyNow("b1");
 
@@ -226,7 +226,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_catalogDown_releaseFails_isStill503() {
         inventory.claimed(saleId, product.id(), "29.00").releaseFails(saleId);
-        monolith.productsFail(Fault.CONNECTION_RESET_BY_PEER);
+        catalog.productsFail(Fault.CONNECTION_RESET_BY_PEER);
 
         var result = buyNow("b1");
 
@@ -239,9 +239,9 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_catalogDown_withAnOrderAlready_keepsTheClaim() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
         assertThat(buyNow("b1")).hasStatusOk();
-        monolith.productsFail(Fault.CONNECTION_RESET_BY_PEER);
+        catalog.productsFail(Fault.CONNECTION_RESET_BY_PEER);
 
         var again = buyNow("b1");
 
@@ -253,7 +253,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_productGoneFromCatalog_is422_andNoOrder() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products();
+        catalog.products();
 
         var result = buyNow("b1");
 
@@ -277,7 +277,7 @@ class FlashSaleOrderTests {
     @Test
     void buyNow_asSeller_is403() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
 
         var result = mvc.post().uri("/api/flash-sales/{id}/orders", saleId).with(seller("s1")).exchange();
 
@@ -289,7 +289,7 @@ class FlashSaleOrderTests {
     @Test
     void flashSaleOrder_showsItsSaleInTheBuyersList() {
         inventory.claimed(saleId, product.id(), "29.00");
-        monolith.products(product);
+        catalog.products(product);
         assertThat(buyNow("b1")).hasStatusOk();
 
         var list = mvc.get().uri("/api/orders").with(buyer("b1")).exchange();

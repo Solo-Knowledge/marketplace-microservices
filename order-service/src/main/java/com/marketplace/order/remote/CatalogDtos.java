@@ -4,10 +4,10 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-/** Only the fields checkout reads; anything else the monolith sends is ignored. */
-public final class MonolithDtos {
+/** Only the fields checkout reads; anything else the catalog service sends is ignored. */
+public final class CatalogDtos {
 
-    private MonolithDtos() {
+    private CatalogDtos() {
     }
 
     record ProductsView(List<Product> products) {

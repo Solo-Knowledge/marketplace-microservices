@@ -9,8 +9,9 @@ import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON;
 
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.jayway.jsonpath.JsonPath;
-import com.marketplace.order.MonolithStubs.CartItem;
-import com.marketplace.order.MonolithStubs.Product;
+import com.marketplace.order.CatalogStubs.CartItem;
+import com.marketplace.order.CatalogStubs.Product;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -33,8 +34,8 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-@SpringBootTest(properties = MonolithStubs.TOKEN_URI)
-@EnableWireMock(@ConfigureWireMock(name = "monolith", baseUrlProperties = {MonolithStubs.MONOLITH_URL, MonolithStubs.CART_URL}))
+@SpringBootTest(properties = CatalogStubs.TOKEN_URI)
+@EnableWireMock(@ConfigureWireMock(name = "catalog", baseUrlProperties = {CatalogStubs.CATALOG_URL, CatalogStubs.CART_URL}))
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class CheckoutTests {
@@ -45,11 +46,14 @@ class CheckoutTests {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
-    @InjectWireMock("monolith")
+    @Autowired
+    BulkheadRegistry bulkheads;
+
+    @InjectWireMock("catalog")
     WireMockServer server;
 
     Orders orders;
-    MonolithStubs monolith;
+    CatalogStubs catalog;
     UUID shopA = UUID.randomUUID();
     UUID shopB = UUID.randomUUID();
 
@@ -58,7 +62,7 @@ class CheckoutTests {
         orders = new Orders(jdbcTemplate);
         orders.clean();
         server.resetAll();
-        monolith = new MonolithStubs(server).withToken();
+        catalog = new CatalogStubs(server).withToken();
     }
 
     @Test
@@ -66,7 +70,7 @@ class CheckoutTests {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
         var p2 = product("Pen", "5.50", shopA, "Shop A", "seller-a");
         var p3 = product("Book", "7.25", shopB, "Shop B", "seller-b");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 2), new CartItem(p3.id(), 1), new CartItem(p2.id(), 1))
+        catalog.cart("b1", 1, new CartItem(p1.id(), 2), new CartItem(p3.id(), 1), new CartItem(p2.id(), 1))
                 .products(p1, p2, p3);
 
         var result = checkout("b1");
@@ -98,7 +102,7 @@ class CheckoutTests {
     void checkout_writesReserveStockAndOrderPlacedPerOrder() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
         var p3 = product("Book", "7.25", shopB, "Shop B", "seller-b");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 2), new CartItem(p3.id(), 1)).products(p1, p3);
+        catalog.cart("b1", 1, new CartItem(p1.id(), 2), new CartItem(p3.id(), 1)).products(p1, p3);
 
         var result = checkout("b1");
 
@@ -131,9 +135,15 @@ class CheckoutTests {
         assertThat(placedOfA.<Integer>read("$.lines[0].quantity")).isEqualTo(2);
     }
 
+    // An instance missing from application.yml silently gets the default of 20, too few for K3.
+    @Test
+    void catalogCalls_keepTheirOwnBulkhead() {
+        assertThat(bulkheads.bulkhead("catalog").getBulkheadConfig().getMaxConcurrentCalls()).isEqualTo(100);
+    }
+
     @Test
     void checkout_emptyCart_returns422() {
-        monolith.cart("b1", 1);
+        catalog.cart("b1", 1);
 
         var result = checkout("b1");
 
@@ -146,7 +156,7 @@ class CheckoutTests {
     void checkout_productMissingFromCatalog_returns422AndCreatesNothing() {
         var there = product("Mug", "10.00", shopA, "Shop A", "seller-a");
         var gone = product("Gone", "1.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 1, new CartItem(there.id(), 1), new CartItem(gone.id(), 1)).products(there);
+        catalog.cart("b1", 1, new CartItem(there.id(), 1), new CartItem(gone.id(), 1)).products(there);
 
         var result = checkout("b1");
 
@@ -158,7 +168,7 @@ class CheckoutTests {
 
     @Test
     void checkout_cartServiceDown_returns503AndCreatesNothing() {
-        monolith.cartFails(Fault.CONNECTION_RESET_BY_PEER);
+        catalog.cartFails(Fault.CONNECTION_RESET_BY_PEER);
 
         var result = checkout("b1");
 
@@ -170,7 +180,7 @@ class CheckoutTests {
 
     @Test
     void checkout_cartBodyCutShort_returns503AndCreatesNothing() {
-        monolith.cartFails(Fault.MALFORMED_RESPONSE_CHUNK);
+        catalog.cartFails(Fault.MALFORMED_RESPONSE_CHUNK);
 
         var result = checkout("b1");
 
@@ -183,7 +193,7 @@ class CheckoutTests {
     @Test
     void checkout_productDetailsFail_returns503AndCreatesNothing() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 1)).productsFail(Fault.MALFORMED_RESPONSE_CHUNK);
+        catalog.cart("b1", 1, new CartItem(p1.id(), 1)).productsFail(Fault.MALFORMED_RESPONSE_CHUNK);
 
         var result = checkout("b1");
 
@@ -195,7 +205,7 @@ class CheckoutTests {
 
     @Test
     void checkout_cartServiceSlow_returns503InUnder6Seconds() {
-        monolith.cartIsSlow(3000);
+        catalog.cartIsSlow(3000);
 
         long start = System.nanoTime();
         var result = checkout("b1");
@@ -206,13 +216,13 @@ class CheckoutTests {
     }
 
     @Test
-    void checkout_sendsServiceTokenToMonolith() {
+    void checkout_sendsServiceTokenToCatalog() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 1, new CartItem(p1.id(), 1)).products(p1);
 
         assertThat(checkout("b1")).hasStatusOk();
 
-        var bearer = equalTo("Bearer " + MonolithStubs.TOKEN);
+        var bearer = equalTo("Bearer " + CatalogStubs.TOKEN);
         server.verify(1, getRequestedFor(urlPathEqualTo("/internal/carts/b1")).withHeader("Authorization", bearer));
         server.verify(1, getRequestedFor(urlPathEqualTo("/internal/products")).withHeader("Authorization", bearer));
     }
@@ -221,7 +231,7 @@ class CheckoutTests {
     void checkout_cartWith101Products_looksUpInChunks() {
         List<Product> all = IntStream.range(0, 101)
                 .mapToObj(i -> product("P" + i, "1.00", shopA, "Shop A", "seller-a")).toList();
-        monolith.cart("b1", 1, all.stream().map(p -> new CartItem(p.id(), 1)).toArray(CartItem[]::new))
+        catalog.cart("b1", 1, all.stream().map(p -> new CartItem(p.id(), 1)).toArray(CartItem[]::new))
                 .productsWhenAsked(all.get(0).id(), all.subList(0, 100))
                 .productsWhenAsked(all.get(100).id(), all.subList(100, 101));
 
@@ -238,7 +248,7 @@ class CheckoutTests {
     void checkout_secondOrderFailsToSave_createsNoOrderAndNoOutboxRow() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
         var free = product("Free", "0.00", shopB, "Shop B", "seller-b");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 1), new CartItem(free.id(), 1)).products(p1, free);
+        catalog.cart("b1", 1, new CartItem(p1.id(), 1), new CartItem(free.id(), 1)).products(p1, free);
 
         var result = checkout("b1");
 
@@ -250,7 +260,7 @@ class CheckoutTests {
     @Test
     void checkoutTwiceAtOnce_createsOrdersOnce() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 1, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 1, new CartItem(p1.id(), 1)).products(p1);
 
         var start = new CountDownLatch(1);
         List<MvcTestResult> results;
@@ -275,7 +285,7 @@ class CheckoutTests {
     @Test
     void checkout_sameCartVersionAgain_replaysTheSameOrders() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
 
         var first = checkout("b1");
         var second = checkout("b1");
@@ -292,9 +302,9 @@ class CheckoutTests {
     @Test
     void checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
         var first = checkoutWithKey("b1", "k1");
-        monolith.cart("b1", 8);
+        catalog.cart("b1", 8);
 
         var second = checkoutWithKey("b1", "k1");
 
@@ -308,7 +318,7 @@ class CheckoutTests {
     @Test
     void checkout_differentKeysSameCartAtOnce_createsOrdersOnce() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
 
         var start = new CountDownLatch(1);
         List<MvcTestResult> results;
@@ -333,9 +343,9 @@ class CheckoutTests {
     @Test
     void checkout_noKey_afterCartCleared_is422() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
         assertThat(checkout("b1")).hasStatusOk();
-        monolith.cart("b1", 8);
+        catalog.cart("b1", 8);
 
         var result = checkout("b1");
 
@@ -347,7 +357,7 @@ class CheckoutTests {
     @Test
     void replay_showsTheOrdersCurrentStatus() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
         assertThat(checkout("b1")).hasStatusOk();
         jdbcTemplate.update("UPDATE orders SET status = 'RESERVED', payment_deadline = now() + interval '15 minutes'");
 
@@ -360,7 +370,7 @@ class CheckoutTests {
     @Test
     void checkout_writesCartVersionIntoTheOrderAndItsEvents() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 42, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 42, new CartItem(p1.id(), 1)).products(p1);
 
         assertThat(checkout("b1")).hasStatusOk();
 
@@ -372,7 +382,7 @@ class CheckoutTests {
     @Test
     void checkout_badIdempotencyKey_is400() {
         var p1 = product("Mug", "10.00", shopA, "Shop A", "seller-a");
-        monolith.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
+        catalog.cart("b1", 7, new CartItem(p1.id(), 1)).products(p1);
 
         assertProblem(checkoutWithKey("b1", "k".repeat(101)), HttpStatus.BAD_REQUEST);
         assertProblem(checkoutWithKey("b1", "has space"), HttpStatus.BAD_REQUEST);

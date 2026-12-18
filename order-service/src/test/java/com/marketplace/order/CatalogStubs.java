@@ -16,18 +16,18 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * One WireMock server plays the monolith's and the cart service's internal APIs and Keycloak's token endpoint; their paths do
- * not overlap. Every stub answers the way the real monolith would.
+ * One WireMock server plays the catalog service's and the cart service's internal APIs and Keycloak's token endpoint; their paths do
+ * not overlap. Every stub answers the way the real catalog would.
  */
-record MonolithStubs(WireMockServer server) {
+record CatalogStubs(WireMockServer server) {
 
     static final String TOKEN = "service-token";
 
-    // Test properties: the monolith group and the token endpoint point at the WireMock server.
-    static final String MONOLITH_URL = "spring.http.serviceclient.monolith.base-url";
+    // Test properties: the catalog service group and the token endpoint point at the WireMock server.
+    static final String CATALOG_URL = "spring.http.serviceclient.catalog.base-url";
     static final String CART_URL = "spring.http.serviceclient.cart.base-url";
     static final String TOKEN_URI = "spring.security.oauth2.client.provider.keycloak.token-uri="
-            + "${spring.http.serviceclient.monolith.base-url}/realms/marketplace/protocol/openid-connect/token";
+            + "${spring.http.serviceclient.catalog.base-url}/realms/marketplace/protocol/openid-connect/token";
 
     record CartItem(UUID productId, int quantity) {
     }
@@ -36,13 +36,13 @@ record MonolithStubs(WireMockServer server) {
     }
 
     /** The token endpoint answers; the cart and the catalog are stubbed per test. */
-    MonolithStubs withToken() {
+    CatalogStubs withToken() {
         server.stubFor(post("/realms/marketplace/protocol/openid-connect/token").willReturn(okJson(
                 "{\"access_token\":\"%s\",\"token_type\":\"Bearer\",\"expires_in\":300}".formatted(TOKEN))));
         return this;
     }
 
-    MonolithStubs cart(String buyerId, long version, CartItem... items) {
+    CatalogStubs cart(String buyerId, long version, CartItem... items) {
         String lines = Arrays.stream(items)
                 .map(item -> "{\"productId\":\"%s\",\"quantity\":%d}".formatted(item.productId(), item.quantity()))
                 .collect(Collectors.joining(","));
@@ -51,13 +51,13 @@ record MonolithStubs(WireMockServer server) {
     }
 
     /** Answers every lookup with these products, whatever ids were asked for. */
-    MonolithStubs products(Product... products) {
+    CatalogStubs products(Product... products) {
         server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(5).willReturn(productsBody(products)));
         return this;
     }
 
     /** Answers the lookups whose ids include {@code id}; the rest get the answer of {@link #products}. */
-    MonolithStubs productsWhenAsked(UUID id, List<Product> products) {
+    CatalogStubs productsWhenAsked(UUID id, List<Product> products) {
         server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(1)
                 .withQueryParam("ids", containing(id.toString()))
                 .willReturn(productsBody(products.toArray(Product[]::new))));

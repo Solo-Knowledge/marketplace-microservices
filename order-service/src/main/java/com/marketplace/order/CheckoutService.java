@@ -3,11 +3,11 @@ package com.marketplace.order;
 import com.marketplace.common.error.UnprocessableException;
 import com.marketplace.order.OrderDtos.CheckoutOrder;
 import com.marketplace.order.OrderDtos.CheckoutResponse;
-import com.marketplace.order.remote.Monolith;
+import com.marketplace.order.remote.Catalog;
 import com.marketplace.order.remote.CartDtos.CartLine;
 import com.marketplace.order.remote.CartDtos.CartView;
 import com.marketplace.order.remote.Carts;
-import com.marketplace.order.remote.MonolithDtos.Product;
+import com.marketplace.order.remote.CatalogDtos.Product;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,17 +29,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 class CheckoutService {
 
     private final Carts carts;
-    private final Monolith monolith;
+    private final Catalog catalog;
     private final Checkouts checkouts;
     private final OrderRepository orders;
     private final SagaCommands commands;
     private final OrderEvents events;
     private final TransactionTemplate transaction;
 
-    CheckoutService(Carts carts, Monolith monolith, Checkouts checkouts, OrderRepository orders, SagaCommands commands, OrderEvents events,
+    CheckoutService(Carts carts, Catalog catalog, Checkouts checkouts, OrderRepository orders, SagaCommands commands, OrderEvents events,
             PlatformTransactionManager transactionManager) {
         this.carts = carts;
-        this.monolith = monolith;
+        this.catalog = catalog;
         this.checkouts = checkouts;
         this.orders = orders;
         this.commands = commands;
@@ -66,7 +66,7 @@ class CheckoutService {
             throw new UnprocessableException("Cart is empty");
         }
         List<CartLine> cartLines = cart.lines();
-        Map<UUID, Product> products = monolith.products(cartLines.stream().map(CartLine::productId).toList());
+        Map<UUID, Product> products = catalog.products(cartLines.stream().map(CartLine::productId).toList());
         requireAllExist(cartLines, products);
 
         Map<UUID, List<CartLine>> linesByShop = cartLines.stream().collect(Collectors.groupingBy(
