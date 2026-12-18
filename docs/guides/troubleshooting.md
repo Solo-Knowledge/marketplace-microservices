@@ -90,12 +90,12 @@ docker compose up -d --force-recreate gateway payment
 ## Làm mới stack
 
 ```bash
-docker compose down -v          # XOÁ mọi dữ liệu cục bộ: đơn, giỏ, số dư ví
+docker compose down -v --remove-orphans   # XOÁ mọi dữ liệu cục bộ: đơn, giỏ, số dư ví
 docker compose up -d --build
 bash scripts/seed-demo.sh
 ```
 
-Cần làm khi đổi sang nhánh có database mới. Nếu chỉ muốn dừng và giữ dữ liệu thì bỏ `-v`.
+Cần làm khi đổi sang nhánh có database mới. `--remove-orphans` dọn cả container của service không còn trong `compose.yaml` (ví dụ `monolith` sau mốc 5c); thiếu nó, container cũ vẫn chạy và giữ cổng. Nếu chỉ muốn dừng và giữ dữ liệu thì bỏ `-v`.
 
 ## Vẫn chưa ra
 
