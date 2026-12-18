@@ -40,7 +40,7 @@ class OrderPageTests {
 
     @Test
     void ordersPage_listsOrdersWithLabels_andShopNameFromTheOrder() {
-        // No /api/shops expectation: the list must not need the monolith, a lookup would fail the request.
+        // No /api/shops expectation: the list must not need the catalog service, a lookup would fail the request.
         api.expect(requestTo(startsWith(API + "/api/orders")))
                 .andRespond(withSuccess(pageJson(orderSummaryJson(ORDER, SHOP_A, "PAID", null, "19.99")),
                         APPLICATION_JSON));

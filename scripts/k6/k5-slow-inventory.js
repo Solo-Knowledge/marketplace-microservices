@@ -9,7 +9,7 @@ import { Rate } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
-const MONOLITH_URL = __ENV.MONOLITH_URL || 'http://localhost:8090';
+const CATALOG_URL = __ENV.CATALOG_URL || 'http://localhost:8089';
 const ORDER_URL = __ENV.ORDER_URL || 'http://localhost:8084';
 const TOXIPROXY_URL = __ENV.TOXIPROXY_URL || 'http://localhost:8474';
 const RATE = Number(__ENV.RATE || 50);
@@ -20,7 +20,7 @@ const RESULT = __ENV.RESULT || '/results/k5-level-3-phase-4.json';
 const PHASE_SECONDS = 60;
 const BUYERS = 20;
 const PRODUCTS = 20;
-const KINDS = ['view_products', 'checkout', 'view_stock', 'probe_monolith'];
+const KINDS = ['view_products', 'checkout', 'view_stock', 'probe_catalog'];
 const PHASES = ['1', '2', '3'];
 const TIMEOUT = '30s';
 
@@ -49,7 +49,7 @@ export const options = {
             preAllocatedVUs: PRE_VUS,
             maxVUs: MAX_VUS,
         },
-        // Straight to the monolith, past the gateway: tells which of the two ran out of threads.
+        // Straight to the catalog, past the gateway: tells which of the two ran out of threads.
         probe: {
             executor: 'constant-arrival-rate',
             rate: 1,
@@ -57,7 +57,7 @@ export const options = {
             duration: `${3 * PHASE_SECONDS}s`,
             preAllocatedVUs: 5,
             maxVUs: 50,
-            exec: 'probeMonolith',
+            exec: 'probeCatalog',
         },
         breakers: {
             executor: 'constant-arrival-rate',
@@ -168,8 +168,8 @@ export default function ({ buyers, products }) {
     }
 }
 
-export function probeMonolith() {
-    http.get(`${MONOLITH_URL}/api/products?page=0&size=20`, { tags: tags('probe_monolith'), timeout: TIMEOUT });
+export function probeCatalog() {
+    http.get(`${CATALOG_URL}/api/products?page=0&size=20`, { tags: tags('probe_catalog'), timeout: TIMEOUT });
 }
 
 // Breaker states come from the gateway and the order service. Deviation from the plan: the inventory

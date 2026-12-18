@@ -2,7 +2,7 @@
 # Phase 4a outage demo, four parts one after the other against a running stack (docker compose up -d):
 #   1. Kafka down: checkout still answers 200 and the order stays PENDING; when Kafka is back it reaches RESERVED.
 #   2. The order service is killed right after a checkout: after the restart the order reaches RESERVED.
-#   3. The monolith is down: a RESERVED order is still paid and confirmed; checkout answers 503.
+#   3. The catalog is down: a RESERVED order is still paid and confirmed; checkout answers 503.
 #   4. The order service is down: browsing the catalog and editing the cart still work.
 # Run it from anywhere; it uses the Compose project of the repository root. Whatever it stops it starts again.
 # Usage: scripts/demo-outage-recovery.sh
@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
-MONOLITH_URL="${MONOLITH_URL:-http://localhost:8090}"
+CATALOG_URL="${CATALOG_URL:-http://localhost:8089}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 FAIL_PREFIX="DEMO FAILED"
 source scripts/lib.sh
@@ -19,7 +19,7 @@ source scripts/lib.sh
 # Whatever the demo stops is started again, also when a check fails half way.
 restore() {
     rm -f "$BODY"
-    docker compose start kafka monolith order >/dev/null 2>&1 || true
+    docker compose start kafka catalog order >/dev/null 2>&1 || true
 }
 trap restore EXIT
 
@@ -73,7 +73,7 @@ summary=()
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
 wait_healthy "$BASE_URL"
-wait_healthy "$MONOLITH_URL"
+wait_healthy "$CATALOG_URL"
 wait_healthy "$ORDER_URL"
 wait_kafka
 clear_cart
@@ -116,17 +116,20 @@ echo "Part 2 OK: order RESERVED ${t2}s after the order service start"
 summary+=("2 order service killed: RESERVED ${t2}s after start")
 wait_cart_empty_of "$product" "$buyer" 30
 
-echo "== Part 3: the monolith is down =="
+echo "== Part 3: the catalog is down =="
 seller=$(token seller1)
 buyer=$(token buyer1)
 checkout_one "$product"
 paid_order=$ORDER_ID
 wait_status "$paid_order" RESERVED "$buyer"
 wait_cart_empty_of "$product" "$buyer" 30
-# The cart that checkout will fail on is filled while the monolith still runs.
+# The cart that checkout will fail on is filled while the catalog still runs.
 request 200 PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}'
-docker compose stop monolith >/dev/null
-echo "Monolith stopped"
+docker compose stop catalog >/dev/null
+echo "Catalog stopped"
+request 200 GET /api/cart "$buyer"
+expect '.detailsUnavailable == true and (.items | length) == 1'
+echo "The cart still opens, without the product details"
 top_up "$(sub_of "$buyer")" 10.00 >/dev/null
 request 202 POST "/api/orders/$paid_order/pay" "$buyer"
 wait_status "$paid_order" PAID "$buyer"
@@ -135,14 +138,14 @@ request 200 POST "/api/orders/$paid_order/confirm" "$seller"
 expect '.status == "SELLER_CONFIRMED"'
 echo "Seller confirmed it: SELLER_CONFIRMED"
 status=$(call POST /api/checkout "$buyer")
-[[ $status == 503 ]] || fail "checkout with the monolith down: expected 503, got $status: $(cat "$BODY")"
+[[ $status == 503 ]] || fail "checkout with the catalog down: expected 503, got $status: $(cat "$BODY")"
 echo "Checkout answered 503"
 started=$SECONDS
-docker compose start monolith >/dev/null
-wait_healthy "$MONOLITH_URL" 120
+docker compose start catalog >/dev/null
+wait_healthy "$CATALOG_URL" 120
 t3=$(elapsed_since "$started")
-echo "Part 3 OK: monolith healthy ${t3}s after its start"
-summary+=("3 monolith down: paid and confirmed, checkout 503, monolith healthy ${t3}s after start")
+echo "Part 3 OK: catalog healthy ${t3}s after its start"
+summary+=("3 catalog down: paid and confirmed, checkout 503, catalog healthy ${t3}s after start")
 
 echo "== Part 4: the order service is down =="
 buyer=$(token buyer1)
@@ -150,7 +153,7 @@ docker compose stop order >/dev/null
 echo "Order service stopped"
 request 200 GET "/api/products?page=0&size=5"
 echo "GET /api/products answered 200"
-# The first requests after the monolith's restart in part 3 may still fail (the monolith route has no
+# The first requests after the catalog's restart in part 3 may still fail (the catalog route has no
 # breaker; the cause is not known), so retry for up to 60 s.
 deadline=$((SECONDS + 60))
 until [[ $(call PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}') == 200 ]]; do

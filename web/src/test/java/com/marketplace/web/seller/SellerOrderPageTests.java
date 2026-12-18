@@ -110,7 +110,7 @@ class SellerOrderPageTests {
                 "Đang thanh toán");
     }
 
-    // The catalog lives in the monolith; orders do not. Its outage must not take the seller's orders away.
+    // The catalog lives in its own service; orders do not. Its outage must not take the seller's orders away.
     @Test
     void ordersPage_whenCatalogIsDown_stillListsOrders_withShopNameFromTheOrders() {
         api.expect(requestTo(startsWith(API + "/api/seller/shops?")))

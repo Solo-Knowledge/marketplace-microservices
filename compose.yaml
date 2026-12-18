@@ -3,9 +3,10 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_DB: marketplace
-      POSTGRES_USER: marketplace
+      # The administrator, used only by postgres/init; each service has its own user below.
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
@@ -19,7 +20,7 @@ services:
       - pgdata:/var/lib/postgresql
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -119,7 +120,7 @@ services:
       args:
         MODULE: gateway
     depends_on:
-      monolith:
+      catalog:
         condition: service_started
       inventory:
         condition: service_started
@@ -130,14 +131,14 @@ services:
       redis:
         condition: service_healthy
     environment:
-      MONOLITH_URL: http://monolith:8090
+      CATALOG_URL: http://catalog:8089
       CART_URL: http://cart:8088
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_GATEWAY_PASSWORD:-gateway-dev-secret}
       GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
       GATEWAY_RATE_LIMIT_PER_SECOND: ${GATEWAY_RATE_LIMIT_PER_SECOND:-5}
       GATEWAY_RATE_LIMIT_BURST: ${GATEWAY_RATE_LIMIT_BURST:-10}
-      GATEWAY_MONOLITH_TIMEOUT: ${GATEWAY_MONOLITH_TIMEOUT:-10s}
+      GATEWAY_DEFAULT_TIMEOUT: ${GATEWAY_DEFAULT_TIMEOUT:-10s}
       ORDER_URL: http://order:8084
       GATEWAY_ORDER_TIMEOUT: ${GATEWAY_ORDER_TIMEOUT:-10s}
       # Chaos mode points this at Toxiproxy (see README).
@@ -149,26 +150,25 @@ services:
     ports:
       - "8080:8080"
 
-  # Catalog only: answers the product calls of the cart, order and inventory services.
-  monolith:
+  # Shops and products: answers the public catalog API and the product calls of cart, order and inventory.
+  catalog:
     build:
       context: .
       args:
-        MODULE: monolith
+        MODULE: catalog-service
     depends_on:
       postgres:
         condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/marketplace
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-marketplace}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
-      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
       SPRING_THREADS_VIRTUAL_ENABLED: ${VIRTUAL_THREADS:-false}
-    mem_limit: 512m
+    mem_limit: 384m
     ports:
-      - "8090:8090" # for debugging; everything else goes through the gateway
+      - "8089:8089" # for debugging; everything else goes through the gateway
 
   # Shopping cart in Redis. OrderPlaced (order-events) removes the checked-out lines; product details
   # come from the catalog and are optional.
@@ -187,7 +187,7 @@ services:
     environment:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_CART_PASSWORD:-cart-dev-secret}
-      CATALOG_URL: http://monolith:8090
+      CATALOG_URL: http://catalog:8089
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
@@ -214,7 +214,7 @@ services:
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
-      CATALOG_URL: http://monolith:8090
+      CATALOG_URL: http://catalog:8089
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INVENTORY_RESERVATION_TTL: ${INVENTORY_RESERVATION_TTL:-24h}
       REDIS_HOST: redis
@@ -287,7 +287,7 @@ services:
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
-      MONOLITH_URL: http://monolith:8090
+      CATALOG_URL: http://catalog:8089
       CART_URL: http://cart:8088
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ORDER_PAYMENT_DEADLINE: ${ORDER_PAYMENT_DEADLINE:-15m}

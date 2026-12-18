@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 LEVEL="${1:-3}"
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
-MONOLITH_URL="${MONOLITH_URL:-http://localhost:8090}"
+CATALOG_URL="${CATALOG_URL:-http://localhost:8089}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 FAIL_PREFIX="K5 FAILED"
 source scripts/lib.sh
@@ -30,9 +30,9 @@ chaos_up
 # Recreated with the chaos settings; restarted so no earlier run's threads or breakers linger.
 docker compose restart gateway
 wait_healthy "$BASE_URL" 180
-wait_healthy "$MONOLITH_URL" 180
+wait_healthy "$CATALOG_URL" 180
 wait_healthy "$ORDER_URL" 180
-bash scripts/seed-demo.sh "$BASE_URL" "$KEYCLOAK_URL" "$MONOLITH_URL" >/dev/null
+bash scripts/seed-demo.sh "$BASE_URL" "$KEYCLOAK_URL" "$CATALOG_URL" >/dev/null
 
 RATE="${RATE:-50}"
 name="k5-level-3-phase-4"
@@ -42,7 +42,7 @@ result="$results/$name.json"
 log="$results/$name.log"
 mkdir -p "$results"
 docker run --rm --network host --user "$(id -u):$(id -g)" \
-    -e BASE_URL="$BASE_URL" -e KEYCLOAK_URL="$KEYCLOAK_URL" -e MONOLITH_URL="$MONOLITH_URL" \
+    -e BASE_URL="$BASE_URL" -e KEYCLOAK_URL="$KEYCLOAK_URL" -e CATALOG_URL="$CATALOG_URL" \
     -e ORDER_URL="$ORDER_URL" -e TOXIPROXY_URL="$TOXIPROXY_URL" -e LEVEL=3 \
     -e RESULT="/results/$name.json" \
     -e RATE="$RATE" -e PRE_VUS="${PRE_VUS:-100}" -e MAX_VUS="${MAX_VUS:-1000}" \

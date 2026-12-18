@@ -59,7 +59,7 @@ class SellerProductPageTests {
         api.verify();
     }
 
-    // Products come from the monolith; an inventory outage must cost the stock column, not the page.
+    // Products come from the catalog service; an inventory outage must cost the stock column, not the page.
     @Test
     void inventoryUnavailable_stillShowsProductsWithStockUnknown() {
         expectMyShops();

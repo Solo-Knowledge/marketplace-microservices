@@ -38,7 +38,7 @@ class SellerOrderController {
     }
 
     /**
-     * The shop comes from the catalog (the monolith), the orders from order-service. If the catalog is down
+     * The shop comes from the catalog service, the orders from order-service. If the catalog is down
      * the page still lists the orders: order-service only returns the caller's own, so nothing leaks, and
      * the heading falls back to the shop name on the orders, or the shop id.
      */
