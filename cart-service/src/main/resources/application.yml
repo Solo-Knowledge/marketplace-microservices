@@ -39,6 +39,6 @@ spring:
             token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
 marketplace:
   catalog:
-    url: ${CATALOG_URL:http://localhost:8090}
+    url: ${CATALOG_URL:http://localhost:8089}
     connect-timeout: 1s
     read-timeout: 2s

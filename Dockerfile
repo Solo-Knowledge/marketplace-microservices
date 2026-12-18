@@ -1,6 +1,6 @@
 # One Dockerfile for every app in the repo: MODULE picks which one
-# (monolith | inventory-service | cart-service | payment-service | shipping-service | notification-service | order-service | gateway | web | wallet-provider).
-ARG MODULE=monolith
+# (catalog-service | inventory-service | cart-service | payment-service | shipping-service | notification-service | order-service | gateway | web | wallet-provider).
+ARG MODULE=catalog-service
 
 FROM eclipse-temurin:25-jdk AS build
 ARG MODULE
@@ -13,7 +13,7 @@ COPY mvnw ./
 COPY .mvn .mvn
 COPY pom.xml ./
 COPY common/pom.xml common/
-COPY monolith/pom.xml monolith/
+COPY catalog-service/pom.xml catalog-service/
 COPY payment-service/pom.xml payment-service/
 COPY shipping-service/pom.xml shipping-service/
 COPY notification-service/pom.xml notification-service/
@@ -41,5 +41,5 @@ RUN printf 'networkaddress.cache.ttl=5\nnetworkaddress.cache.negative.ttl=1\n' \
 COPY --from=build /workspace/app.jar app.jar
 USER app
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
-EXPOSE 8080 8081 8082 8083 8084 8085 8086 8087 8088 8090
+EXPOSE 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

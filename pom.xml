@@ -18,7 +18,6 @@
 
     <properties>
         <java.version>25</java.version>
-        <spring-modulith.version>2.1.3</spring-modulith.version>
         <spring-cloud.version>2025.1.5</spring-cloud.version>
         <springdoc.version>3.2.1</springdoc.version>
         <resilience4j.version>2.4.0</resilience4j.version>
@@ -27,13 +26,6 @@
 
     <dependencyManagement>
         <dependencies>
-            <dependency>
-                <groupId>org.springframework.modulith</groupId>
-                <artifactId>spring-modulith-bom</artifactId>
-                <version>${spring-modulith.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
             <!-- Before Spring Cloud's BOM, which pins an older Resilience4j: every r4j jar at one version. -->
             <dependency>
                 <groupId>io.github.resilience4j</groupId>
@@ -79,7 +71,7 @@
 
     <modules>
         <module>common</module>
-        <module>monolith</module>
+        <module>catalog-service</module>
         <module>payment-service</module>
         <module>shipping-service</module>
         <module>notification-service</module>

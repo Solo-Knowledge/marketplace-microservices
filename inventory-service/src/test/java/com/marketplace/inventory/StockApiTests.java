@@ -29,7 +29,7 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-/** The catalog (the monolith) and Keycloak's token endpoint are both played by one WireMock server. */
+/** The catalog service and Keycloak's token endpoint are both played by one WireMock server. */
 @SpringBootTest(properties = {
         TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD,
         "marketplace.catalog.read-timeout=1s",
