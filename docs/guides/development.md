@@ -37,7 +37,7 @@ App chạy ngoài Compose mặc định tìm các bên khác ở `localhost`, n�
 | Cần kiểm tra | Cách làm | Mẫu |
 |---|---|---|
 | API và phân quyền | `@SpringBootTest`, `MockMvcTester`, token giả từ `TestUsers` | `OrderApiTests` |
-| Service gọi sang service khác | WireMock | `CheckoutTests`, `MonolithStubs` |
+| Service gọi sang service khác | WireMock | `CheckoutTests`, `CatalogStubs` |
 | Nhận và gửi message | Kafka thật, gửi message rồi chờ bằng Awaitility | `ShippingTests` |
 | Job định kỳ | Đặt chu kỳ thành `1h`, rồi gọi thẳng method của job | `ShippingTests` |
 | Tranh chấp | Nhiều luồng chờ chung một `CountDownLatch` | `ConcurrentReserveTests` |
@@ -53,7 +53,7 @@ Dùng id ngẫu nhiên cho mỗi test: topic Kafka giữ lại message của cá
 2. Khai báo path trong `SecurityConfig` của service. Quên bước này thì nhận `403`, vì rule cuối là `denyAll()`.
 3. Kiểm tra quyền sở hữu trong service bằng `CurrentUser.id()`. Đơn của người khác trả `404` thay vì `403`, để không dò được id.
 4. Báo lỗi bằng `NotFoundException`, `ConflictException` hay `UnprocessableException` của `common`; chúng tự thành ProblemDetail.
-5. Kiểm tra route trong `gateway/…/Routes.java`. Đường dẫn `/api/**` không khớp route nào khác sẽ rơi về monolith.
+5. Kiểm tra route trong `gateway/…/Routes.java`. Đường dẫn `/api/**` không khớp route nào thì gateway trả `404`, nên path mới phải được thêm vào route của service.
 6. Cập nhật bảng API trong README, và file trong `http/` nếu hợp.
 
 Endpoint cho service khác gọi thì đặt dưới `/internal/**`, yêu cầu vai trò `service`, và **không** thêm route ở gateway.

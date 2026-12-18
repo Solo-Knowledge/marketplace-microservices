@@ -1,0 +1,185 @@
+{
+  "root_group": {
+    "name": "",
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": {},
+    "checks": {
+      "order RESERVED within 10 s": {
+        "fails": 0,
+        "name": "order RESERVED within 10 s",
+        "path": "::order RESERVED within 10 s",
+        "id": "200a65f92062c2f9ee82d062146a6adc",
+        "passes": 10
+      },
+      "pay accepted": {
+        "fails": 0,
+        "name": "pay accepted",
+        "path": "::pay accepted",
+        "id": "55b548001b00169da8f062db2d181d6e",
+        "passes": 10
+      }
+    }
+  },
+  "metrics": {
+    "vus": {
+      "value": 1,
+      "min": 0,
+      "max": 1001
+    },
+    "http_req_duration{name:buy_now}": {
+      "max": 1752.381446,
+      "avg": 224.70818814679444,
+      "med": 9.05475,
+      "p(95)": 1418.2679627,
+      "p(99)": 1514.47788526,
+      "thresholds": {
+        "max>=0": false
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "avg": 61.82464176399261,
+      "med": 46.2212865,
+      "p(95)": 64.8475174,
+      "p(99)": 719.170179669999,
+      "max": 1457.761076
+    },
+    "http_req_duration": {
+      "med": 9.885473,
+      "p(95)": 1392.9350172,
+      "p(99)": 1500.6081089000004,
+      "max": 1752.381446,
+      "avg": 195.9701810660952
+    },
+    "http_req_blocked": {
+      "avg": 0.34158069655513285,
+      "med": 0.006337,
+      "p(95)": 1.1431992999999998,
+      "p(99)": 7.763337660000026,
+      "max": 36.53046
+    },
+    "http_req_receiving": {
+      "med": 0.099043,
+      "p(95)": 0.4438162999999996,
+      "p(99)": 3.060677060000003,
+      "max": 72.216106,
+      "avg": 0.24493508521509763
+    },
+    "winners_paid": {
+      "count": 10,
+      "rate": 0.0907265097508038
+    },
+    "http_reqs": {
+      "rate": 55.04377346581266,
+      "count": 6067
+    },
+    "data_sent": {
+      "rate": 73951.85854670331,
+      "count": 8151075
+    },
+    "http_req_tls_handshaking": {
+      "avg": 0,
+      "med": 0,
+      "p(95)": 0,
+      "p(99)": 0,
+      "max": 0
+    },
+    "remaining_before_end": {
+      "value": 0,
+      "min": 0,
+      "max": 0,
+      "thresholds": {
+        "value==0": false
+      }
+    },
+    "http_req_waiting": {
+      "max": 1752.25613,
+      "avg": 195.6946086822144,
+      "med": 9.730954,
+      "p(95)": 1392.1205625,
+      "p(99)": 1500.4685922000003
+    },
+    "buy_now_loser": {
+      "avg": 224.75977428568564,
+      "med": 9.047539,
+      "p(95)": 1418.3072399,
+      "p(99)": 1514.50311796,
+      "max": 1752.381446,
+      "thresholds": {
+        "p(95)<50": true
+      }
+    },
+    "data_received": {
+      "rate": 44666.5932249784,
+      "count": 4923213
+    },
+    "buy_now_first_2s": {
+      "count": 669,
+      "rate": 6.069603502328774
+    },
+    "buy_now_winner": {
+      "p(99)": 282.40262502,
+      "max": 283.3931,
+      "avg": 203.23545783333338,
+      "med": 224.2774225,
+      "p(95)": 278.4407251,
+      "thresholds": {
+        "p(95)<100": true
+      }
+    },
+    "http_req_failed": {
+      "passes": 4995,
+      "fails": 1072,
+      "value": 0.8233064117356189
+    },
+    "checks": {
+      "fails": 0,
+      "passes": 20,
+      "value": 1
+    },
+    "buy_now_429": {
+      "count": 0,
+      "rate": 0,
+      "thresholds": {
+        "count==0": false
+      }
+    },
+    "http_req_sending": {
+      "avg": 0.030637298664908646,
+      "med": 0.022682,
+      "p(95)": 0.07400579999999995,
+      "p(99)": 0.14102786000000006,
+      "max": 1.570427
+    },
+    "http_reqs{name:buy_now}": {
+      "count": 5007,
+      "rate": 45.42676343222746,
+      "thresholds": {
+        "count>=0": false
+      }
+    },
+    "http_req_connecting": {
+      "med": 0,
+      "p(95)": 0.9910886999999995,
+      "p(99)": 7.735418120000023,
+      "max": 36.470857,
+      "avg": 0.31576293373990455
+    },
+    "vus_max": {
+      "value": 1001,
+      "min": 1001,
+      "max": 1001
+    },
+    "iteration_duration": {
+      "max": 101627.358165,
+      "avg": 24496.855127441548,
+      "med": 16564.408199,
+      "p(95)": 98943.573727,
+      "p(99)": 99545.278897
+    },
+    "iterations": {
+      "count": 1001,
+      "rate": 9.08172362605546
+    }
+  }
+}

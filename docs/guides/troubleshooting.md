@@ -74,7 +74,7 @@ docker compose exec postgres psql -U payment -d payment -c \
 
 ```bash
 curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway gọi order, inventory
-curl -s localhost:8084/actuator/circuitbreakers | jq   # order gọi monolith, cart, inventory
+curl -s localhost:8084/actuator/circuitbreakers | jq   # order gọi catalog, cart, inventory
 ```
 
 `OPEN` nghĩa là gần đây quá nhiều lời gọi lỗi hoặc chậm, nên lời gọi mới bị từ chối ngay. Sau 10 s nó cho vài lời gọi thử đi qua. Hãy tìm lý do service đích chậm thay vì nới ngưỡng.

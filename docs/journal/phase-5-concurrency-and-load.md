@@ -1,6 +1,6 @@
 # Giai đoạn 5 — Đồng thời và tải cao
 
-Giai đoạn 5 chia ba mốc (5a, 5b, 5c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 5](../superpowers/specs/2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md). Lý do các quyết định: [ADR-007](../adr/0007-what-counts-as-a-duplicate-checkout.md) (thế nào là checkout trùng) và [ADR-006](../adr/0006-redis-as-the-flash-sale-gate.md) (Redis làm cổng chặn flash sale, bảng so sánh bốn chiến lược). Mốc 5c chưa làm.
+Giai đoạn 5 chia ba mốc (5a, 5b, 5c), mỗi mốc một phần trong journal này. Thiết kế: [spec giai đoạn 5](../superpowers/specs/2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md). Lý do các quyết định: [ADR-007](../adr/0007-what-counts-as-a-duplicate-checkout.md) (thế nào là checkout trùng) và [ADR-006](../adr/0006-redis-as-the-flash-sale-gate.md) (Redis làm cổng chặn flash sale, bảng so sánh bốn chiến lược).
 
 ## 5a — Redis, Cart và chống checkout trùng
 
@@ -150,7 +150,7 @@ Dòng cuối là lần chạy lại (`k2-flash-sale-redis-virtual-rerun.json`), 
 - **Hạn 5 phút rút còn 20 s và mở lại suất chạy đúng:** có 1 đến 4 đơn huỷ `PAYMENT_EXPIRED` mỗi lần, suất của chúng được người bấm lại giành và thanh toán (10 `PAID` mà vẫn có đơn huỷ).
 - **Lần virtual threads đầu chỉ có 5 đơn `PAID`:** có 7 đơn cho 10 suất (5 `PAID`, 2 huỷ quá hạn). Nghi 3 suất đã giành mà đơn không tạo được (có 1.086 `5xx`), nằm ở `CLAIMED` tới hết đợt (lease 2 phút dài hơn thời gian còn lại), nên bộ đếm bằng 0 và người bấm lại không giành được. Tôi **không** kiểm tra trạng thái các lần giành trong database sau lần chạy đó, nên đây là giải thích hợp lý, chưa kiểm chứng. Đây là "suất bị rơi" của ADR-006 gặp ngoài đời. Lần chạy lại cùng cấu hình bán đủ 10, nên không kết luận được virtual threads làm hỏng việc.
   - **Kiểm chứng sau (13/12):** output của lần đó còn trong log của plan run: bộ đếm bằng 0 ba giây trước khi đợt kết thúc, nhưng database còn `remaining = 5` (95 = 90 hàng thường + 5 đơn vị trả về lúc kết thúc), tức **5** suất kẹt ở `CLAIMED`, không phải 3. Số đơn (7) bằng đúng số câu trả lời `200`, nên không có đơn nào được tạo mà người mua không biết: các suất kẹt là các lần giành mà "Mua ngay" trả `5xx` sau đó. Không phải do virtual threads: lần `redis` chạy thử 5 và 6 (không bật) cũng chỉ có 5 và 6 `PAID`. Tái hiện trên stack local bằng cách tạm dừng monolith rồi bấm "Mua ngay": `503`, bộ đếm giảm một, không có đơn, người sau nhận `SOLD_OUT`; bấm lại thì giành lại được suất của mình. Log của Order lần đó không được giữ, nên không biết bước nào sau khi giành đã hỏng (Inventory trả lời chậm hơn 2 s rồi breaker mở, monolith, hay ghi đơn); cả ba đều kẹt suất như nhau.
-  - **Đã sửa:** "Mua ngay" thất bại sau khi giành (hay không biết Inventory đã giành chưa) thì Order trả suất ngay, nếu người mua chưa có đơn của đợt; thời hạn giữ suất rút từ 2 phút còn 30 s, job chạy mỗi 5 s. Chưa chạy lại K2 sau khi sửa.
+  - **Đã sửa:** "Mua ngay" thất bại sau khi giành (hay không biết Inventory đã giành chưa) thì Order trả suất ngay, nếu người mua chưa có đơn của đợt; thời hạn giữ suất rút từ 2 phút còn 30 s, job chạy mỗi 5 s. Chưa chạy lại K2 sau khi sửa. *(Đính chính 2026-12-18: đã chạy lại với `redis` ở 5c, đủ 10 đơn `PAID`; xem [số liệu 5c](#số-liệu-2).)*
 
 Điều số liệu **không nói được**:
 
@@ -209,3 +209,64 @@ Mọi vòng `200 PENDING`, mọi giỏ rỗng trong 5 s, 0 request lỗi, không
 - **Độ trễ K2 chưa đạt mục tiêu "nhanh"** (spec 9.3) và chưa có số trên máy lớn hơn. Cần chạy lại trên máy local nhiều nhân, mỗi dòng nhiều lần.
 - **Mỗi dòng của bảng so sánh chỉ chạy một lần** (riêng virtual threads hai lần). Không có khoảng tin cậy.
 - **Chưa kiểm chứng:** giao diện web của 5b (khung sale, đồng hồ đếm ngược, form người bán) chưa được xem bằng mắt trên trình duyệt; nhật ký task 5 liệt kê những gì cần kiểm tra.
+
+## 5c — Tách Catalog, monolith biến mất
+
+### Đã xây
+
+- **`catalog-service`** (cổng 8089, database và user `catalog`, `mem_limit` 384 MB) nhận nguyên code Catalog của monolith; hợp đồng HTTP của `/api/**` và `/internal/products…` không đổi.
+- **Module `monolith`, container `monolith` và database `marketplace` bị xoá.** Spring Modulith, bảng `event_publication` và `ModularityTests` đi theo.
+- **Gateway** liệt kê đúng các đường dẫn Catalog; route `/api/**` mặc định bị xoá. `GATEWAY_DEFAULT_TIMEOUT` thay `GATEWAY_MONOLITH_TIMEOUT`.
+- **Cart, Order, Inventory** đổi địa chỉ sang `CATALOG_URL`; client `Monolith` của Order thành `Catalog`.
+- **Script**: `demo-outage-recovery.sh` tắt `catalog` và kiểm tra thêm giỏ vẫn mở được khi đó; `smoke.sh` kiểm tra đường dẫn lạ `404` và token người dùng gọi thẳng `/internal/products` nhận `403`.
+
+### Quyết định trong lúc làm
+
+- **Migration viết gọn thành một file `V1__create_catalog.sql`**, không chép V1–V13 của monolith. Giữ nguyên tên ràng buộc `fk_products_shop` vì `ProductService` dựa vào nó để trả `404`.
+- **Bỏ `ProductCreated`**: không còn ai nghe (inventory tạo dòng tồn kho khi người bán đặt lần đầu).
+- **Đường dẫn `/api/**` lạ trả `404`** thay vì rơi vào Catalog.
+- **User quản trị PostgreSQL đổi thành `postgres`** (trước là `marketplace`, cùng tên với database bị xoá). `POSTGRES_PASSWORD` giờ chỉ là mật khẩu quản trị.
+- **Test `502` của gateway cần WireMock chỉ nói HTTP/1.1.** Client mặc định nâng cấp lên h2c, ở đó WireMock không cắt được kết nối và tự trả `500`. Tomcat của Catalog nói HTTP/1.1 nên đó là đúng cái production gặp.
+
+### Số liệu
+
+Đo ngày 2026-12-18 trên máy local: WSL2, 16 nhân, 15 GB RAM, mọi container và k6 trên cùng máy, volume trống lúc dựng stack (`docker compose down -v --remove-orphans` rồi `up -d --build`). `smoke.sh`, `seed-demo.sh`, `demo-outage-recovery.sh` và `k6-duplicate-replay.sh` đều xanh trước khi đo. Không so được với số 5b (runner 2 vCPU).
+
+| Số liệu | Giá trị |
+|---|---|
+| RAM của catalog (`docker stats`, sau các script trên) | 260 MiB / 384 MiB |
+| Kafka tắt: đơn sang `RESERVED` sau khi bật lại | 3 s |
+| Order bị `kill`: đơn sang `RESERVED` sau khi bật lại | 89 s |
+| Catalog tắt: healthy sau khi bật lại | 7 s |
+| Order tắt: healthy sau khi bật lại | 9 s |
+
+Lần đo giai đoạn 4 cho 43 s khi Order bị `kill`; lần này 89 s. Chưa phân tích: thay đổi của Order ở 5c chỉ là đổi tên client, và chỉ chạy một lần.
+
+**K3** (`k3-duplicate-checkout-phase-5c.json`):
+
+```
+K3 OK: rounds=300 checkouts_created=300 checkouts_replayed=1195 checkouts_empty_cart=5 checkout p50=183.0 ms p95=360.5 ms p99=419.4 ms
+```
+
+**K2 với `redis`**, không virtual threads (`k2-flash-sale-redis-phase-5c.json`), một lần chạy, load trung bình 1 phút ngay trước k6 là 2,84:
+
+| Số liệu | Giá trị |
+|---|---|
+| Đơn của đợt | 12: 10 `PAID`, 2 `PAYMENT_EXPIRED`, 0 `OUT_OF_STOCK` |
+| Kho | `available + reserved` = 90, đã bán 10, `remaining` 0, bộ đếm trước khi hết đợt 0 |
+| Request "Mua ngay" | 5.007; 0 `5xx`, 0 `429` |
+| Người thắng p50 / p95 / p99 | 224 / 278 / 282 ms (mục tiêu p95 < 100 ms: **không đạt**) |
+| Người thua p50 / p95 / p99 | 9 ms / 1.418 ms / 1.515 ms (mục tiêu p95 < 50 ms: **không đạt**) |
+
+Script in `K2 FAILED` chỉ vì hai ngưỡng độ trễ; mọi kiểm tra về đơn và kho đều đạt. Máy 16 nhân nhanh hơn runner nhiều (người thắng p95 2,9 s ở 5b) nhưng vẫn chưa tới mục tiêu. Chưa tách được phần nào do k6 và stack chung máy.
+
+### Nợ đã trả
+
+- **Monolith** không còn: mỗi service một module, một database.
+- **Gateway chuyển mọi `/api/**` không khớp vào một backend**: giờ đường dẫn lạ trả `404`.
+
+### Giới hạn đã biết của 5c
+
+- **Route Catalog ở gateway chưa có circuit breaker** (route Cart cũng vậy).
+- **Chưa kiểm chứng:** giao diện web (trang sản phẩm, shop của người bán, giỏ, khung flash sale) chưa được xem bằng mắt trên trình duyệt.
+
