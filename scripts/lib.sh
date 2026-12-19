@@ -198,3 +198,32 @@ toxic_proxy_enabled() {
         -H 'Content-Type: application/json' -d "{\"enabled\": $2}" ||
         fail "could not set proxy $1 enabled=$2"
 }
+
+# Observability (--profile observability): Grafana, Tempo and Prometheus, all in the lgtm container.
+GRAFANA_URL="${GRAFANA_URL:-http://localhost:3000}"
+TEMPO_URL="${TEMPO_URL:-http://localhost:3200}"
+PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
+
+# observability_up [SERVICE...]: the stack with telemetry on, then waits until Grafana and Tempo answer.
+# Other variables in the caller's environment are passed on to Compose, as with chaos_up.
+observability_up() {
+    TELEMETRY_ENABLED=true docker compose --profile observability up -d "$@" ||
+        fail "docker compose --profile observability up failed"
+    local deadline=$((SECONDS + 180))
+    echo "Waiting for Grafana and Tempo"
+    until curl -fsS --max-time 5 "$GRAFANA_URL/api/health" >/dev/null 2>&1 &&
+        curl -fsS --max-time 5 "$TEMPO_URL/ready" >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || fail "Grafana ($GRAFANA_URL) or Tempo ($TEMPO_URL) not ready after 180s"
+        sleep 2
+    done
+}
+
+# trace_id_of ORDER_ID: prints the 32-character id of the trace the order was placed in
+trace_id_of() {
+    local context trace_id
+    context=$(docker compose exec -T postgres psql -U orders -d orders -tA \
+        -c "SELECT trace_context FROM orders WHERE id = '$1'") || fail "could not read order $1"
+    trace_id=$(jq -r '.traceparent // empty' <<<"${context:-null}" 2>/dev/null | cut -d- -f2)
+    [[ $trace_id =~ ^[0-9a-f]{32}$ ]] || fail "order $1 has no trace context (stored: '${context}')"
+    echo "$trace_id"
+}
