@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -59,6 +60,7 @@ class ConsumerTests {
     @Autowired MessagingTestApplication.TestEventsListener listener;
     @Autowired KafkaTemplate<String, String> kafkaTemplate;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MeterRegistry meters;
 
     @Test
     void sameMessageIdTwice_isProcessedOnce() {
@@ -100,6 +102,22 @@ class ConsumerTests {
         assertThat(dlt.get(0).value()).isEqualTo("{");
         assertThat(listener.deliveries(id)).isEqualTo(1);
         assertThat(processedRows(id)).isZero();
+    }
+
+    @Test
+    void malformedPayload_incrementsTheDeadLetterCounter() {
+        UUID id = UUID.randomUUID();
+        listener.behave(id, listener.reading(Map.class));
+        double before = deadLetterCount();
+        send(id, "{");
+
+        assertThat(deadLettered(id, Duration.ofSeconds(30))).hasSize(1);
+        assertThat(deadLetterCount()).isEqualTo(before + 1);
+    }
+
+    private double deadLetterCount() {
+        var counter = meters.find("marketplace.dead.letters").tag("topic", "test-events").counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test
