@@ -325,3 +325,9 @@ for i in 1 2 3; do RESULT=k2-flash-sale-redis-phase-6-d2-local-$i bash scripts/k
 ```
 
 Cụ thể: D3 (`marketplace_outbox_unsent` có vượt 100 khi p99 tăng không), D1 (có request `/api/cart` dài hơn 2 s không, và Full GC của cart), D4 (có lần nào ra 89 s không), D2 (Full GC và swap trên máy local; nếu không có, khoảng hở trước span server có còn khi CPU không bão hoà không). Số liệu runner ở trên không dùng để đổi mặc định nào.
+
+## Đính chính và trạng thái (Task 9, 2026-12-19)
+
+- **Đính chính "máy local (16 lõi)"** ở hai mục "Cần đo lại trên máy local" trên: số lõi của máy local là giả định lấy từ journal 5c, chưa kiểm chứng cho lần đo này. Khi đo, ghi `nproc`, `free -g` của máy thật và dùng số đó; không coi máy local là 16 lõi.
+- **Giai đoạn 6 đã xây xong, chờ đo trên máy local.** Mọi số đo trong journal này là của runner GitHub Actions (4 lõi, 15 GiB). Việc còn phải đo gom ở hai mục "Cần đo lại trên máy local" (Task 7: chi phí telemetry, K1–K6; Task 8: D1–D4, bộ nhớ và swap của container). README giữ trạng thái 5/8 cho tới khi có số đo đó.
+- Lần kiểm tra cuối của Task 9, cũng trên runner đó (4 lõi, 15 GiB): `docker compose --profile observability down -v`, `./mvnw -B verify` (BUILD SUCCESS, 562 test, 11 phút 25 giây), rồi `TELEMETRY_ENABLED=true SHIPPING_DISPATCH_DELAY=2s SHIPPING_DELIVERY_DELAY=2s docker compose --profile observability up -d --build --wait`. Lần đầu `seed-demo.sh` trượt ngay sau khi stack báo healthy: `SEED FAILED: PUT /api/inventory/…: expected 200, got 503` (`/fallback/inventory`; breaker `inventory` của gateway ghi 1 lời gọi lỗi, vẫn đóng). Nguyên nhân chưa xác định; Tempo không có trace nào dài hơn 1 s trong khoảng đó, có thể vì `lgtm` chưa sẵn sàng nhận. Chạy lại cả chuỗi khoảng hai phút sau, không làm gì khác: `SEED OK`, `SMOKE OK`, `TRACE OK` (49 span, đủ tám service, chờ outbox lâu nhất 197 ms), `DASHBOARDS OK: 31 queries`.

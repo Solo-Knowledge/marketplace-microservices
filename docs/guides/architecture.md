@@ -46,7 +46,7 @@ Nhờ đó Inventory hay Payment chết thì đơn chỉ chậm lại, không m�
 
 `*-commands` là ra lệnh cho một bên cụ thể (orchestration). `order-events` là thông báo việc đã xảy ra, ai quan tâm thì nghe (choreography). Cách chọn: [ADR-005](../adr/0005-orchestration-and-choreography.md).
 
-## Ba cơ chế phải hiểu
+## Ba cơ chế phải hiểu (và trace)
 
 ### Outbox: không mất message
 
@@ -63,6 +63,10 @@ Message còn có thể đến **muộn hoặc sai thứ tự**. `OrderService` v
 ### Khoá lạc quan: hai thay đổi cùng lúc
 
 Người mua bấm "Thanh toán" đúng lúc job hạn chót huỷ đơn: chỉ một bên thắng, nhờ cột phiên bản trên đơn. Bên thua nhận `OptimisticLockingFailureException` rồi đọc lại đơn. Xem `OrderService.pay` và `PaymentDeadlineJob`.
+
+### Trace: một đơn, một trace
+
+Đơn hàng dừng trong database nhiều lần (outbox, lần thử thanh toán, vận đơn, chờ người mua), mà ngữ cảnh trace bình thường chỉ đi theo lời gọi HTTP hay message đang chạy. Vì vậy chỗ chờ nào cũng lưu ngữ cảnh trace (`{"traceparent":"00-…"}`) cùng dòng, trong cùng transaction, và job đọc dòng đó ra thì tiếp tục đúng trace ấy (`TraceContexts` trong [common/tracing](../../common/src/main/java/com/marketplace/common/tracing/)). Đơn nhớ trace của checkout (`orders.trace_context`), nên cả hành trình tới `DELIVERED` là một trace; span outbox bắt đầu lúc dòng được ghi, nên thấy được message chờ bao lâu. Thiếu ngữ cảnh thì việc vẫn chạy, chỉ không có trace. Lý do ở [ADR-008](../adr/0008-traces-across-database-waits.md).
 
 ## Đi theo một đơn hàng trong code
 
@@ -90,8 +94,8 @@ Nếu giành được suất mà không tạo được đơn, Order trả suất
 
 | Chết | Ảnh hưởng | Vẫn chạy |
 |---|---|---|
-| catalog-service | Không xem được sản phẩm, không checkout | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
-| cart-service | Không xem giỏ, không checkout | Xem sản phẩm, đơn đã có |
+| catalog-service | Không xem được sản phẩm, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
+| cart-service | Không xem giỏ, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Xem sản phẩm, đơn đã có |
 | order-service | Không checkout, không xem đơn | Xem sản phẩm, sửa giỏ |
 | inventory-service | Đơn mới dừng ở `PENDING`; "Mua ngay" trả `503` | Checkout vẫn nhận đơn |
 | payment-service hoặc ví | Đơn dừng ở `PAYING`, đi tiếp khi service sống lại | Mọi việc khác |

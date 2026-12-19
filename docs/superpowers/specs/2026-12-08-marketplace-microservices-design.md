@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-18. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong.
+Cập nhật ngày 2026-12-19. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong. Giai đoạn 6 đã xây xong, chờ đo trên máy local: mọi số đo của nó mới có trên runner GitHub Actions (4 lõi, 15 GiB).
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -292,7 +292,7 @@ Cập nhật ngày 2026-12-18. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 | 3. Tách service đầu tiên & giao tiếp đồng bộ | ✅ Hoàn thành | [Thiết kế](2026-12-08-giai-doan-3-tach-service-design.md), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [journal](../../journal/phase-3-service-split.md) |
 | 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
 | 5. Đồng thời & tải cao | ✅ Hoàn thành | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b: flash sale (đợt sale có ngăn hàng riêng, "Mua ngay" giành suất trước khi tạo đơn, bốn chiến lược giành suất), rate limit ở gateway, bảng so sánh K2 năm dòng; mục tiêu độ trễ của `redis` chưa đạt trên runner 2 vCPU. 5c: Catalog thành `catalog-service`, monolith bị xoá. Kiểm tra trên trình duyệt chờ người kiểm tra |
-| 6. Observability & chịu lỗi | ⬜ Chưa bắt đầu | |
+| 6. Observability & chịu lỗi | 🟨 Đã xây xong, chờ đo trên máy local | [Thiết kế](2026-12-19-giai-doan-6-observability-chiu-loi-design.md), [ADR-008](../../adr/0008-traces-across-database-waits.md), [journal](../../journal/phase-6-observability-and-resilience.md). Một trace cho cả hành trình của đơn (ngữ cảnh trace lưu cùng dòng đang chờ trong database), Grafana LGTM trong profile `observability` sau công tắc `TELEMETRY_ENABLED`, hai dashboard có SLO, breaker cho route Catalog và Cart, timeout cho lời gọi lấy token service. Số đo (chi phí telemetry, K1–K6, D1–D4) chỉ có trên runner 4 lõi đã quá tải, K2 và một lần K3 trượt; cần đo lại trên máy local. Kiểm tra dashboard, trace và giao diện web trên trình duyệt chờ người kiểm tra |
 | 7. CQRS & read model | ⬜ Chưa bắt đầu | |
 | 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
 
@@ -363,9 +363,24 @@ Cập nhật ngày 2026-12-18. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 
 | Tiêu chí (spec giai đoạn 5, mục 8) | Kết quả |
 |---|---|
-| 1. Compose không còn monolith; `smoke.sh`, `demo-outage-recovery.sh`, `k6-duplicate-replay.sh` xanh | Đạt trên stack thật dựng từ volume trống (2026-12-18). CI trên nhánh **chờ kiểm tra** |
+| 1. Compose không còn monolith; `smoke.sh`, `demo-outage-recovery.sh`, `k6-duplicate-replay.sh` xanh | Đạt trên stack thật dựng từ volume trống (2026-12-18). CI xanh trên `main` tại `4c8603a` (chạy tay ngày 2026-12-19) |
 | 2. README có sơ đồ kiến trúc mới, cổng mới, ghi chú `down -v`, cách chạy K2, K3 | Đạt |
 | 3. Journal giai đoạn 5 hoàn chỉnh; bảng K1–K6 ghi K2, K3 **Đạt** | Đạt: [journal](../../journal/phase-5-concurrency-and-load.md) |
+
+### Tiêu chí hoàn thành giai đoạn 6
+
+Mọi kết quả dưới đây đo trên runner GitHub Actions (`nproc` 4, RAM 15 GiB, swap 2 GiB), ngày 2026-12-19; chưa đo trên máy local ([journal](../../journal/phase-6-observability-and-resilience.md)).
+
+| Tiêu chí (spec giai đoạn 6, mục 5) | Kết quả |
+|---|---|
+| **6a.** 1. `trace-order.sh`: một đơn tới `DELIVERED` là một trace qua đủ tám service | Đạt trên runner: `TRACE OK`, 49–56 span qua đủ tám service, chờ outbox lâu nhất 197–585 ms giữa các lần chạy |
+| **6a.** 2. `smoke.sh` xanh khi telemetry tắt, bật, và bật mà collector không chạy | Đạt trên runner: `SMOKE OK` cả ba trường hợp; collector tắt thì log không còn stack trace của exporter (sau khi hạ mức log) |
+| **6b.** 3. `check-dashboards.sh`: mọi truy vấn của hai dashboard có dữ liệu | Đạt trên runner: `DASHBOARDS OK: 31 queries`, khi có traffic trong phút trước đó (không có traffic thì trượt ở "Checkout mỗi giây", đúng thiết kế) |
+| **6b.** 4. Catalog treo thì `/api/products` trả `503` nhanh sau khi breaker mở; breaker của Cart đóng khi Cart trả `503` | Đạt: test `GatewayRoutingTests`; trên runner `docker compose pause catalog`: 19 lời gọi `503` sau 2 s, từ lời gọi thứ 20 `503` trong khoảng 4 ms, `/api/cart` vẫn `200`, hồi lại 9,3 s sau `unpause` |
+| **6c.** 5. Chi phí telemetry trong journal | Đo trên runner (máy bão hoà CPU, ba lần mỗi bên): checkout p95 +8%, p50 +56%, throughput −24%; độ phân tán lớn, **cần đo lại trên máy local** |
+| **6c.** 6. K1–K6 chạy lại khi telemetry bật; ảnh K4, K5, một trace trong README | Một phần: K1 (sau khi làm mới volume), K4, K6 `OK`; K5 chạy xong (không có điều kiện đạt/trượt); **K2 trượt** (ngưỡng độ trễ và 4/14 lần trả tiền nhận `503` khi breaker của order mở; độ đúng giữ được); **K3 trượt** lần đầu (request treo 10 s, không có đơn trùng), chạy lại một mình thì `K3 OK`. Ba ảnh có trong README |
+| **6c.** 7. D1–D4 có kết luận và bằng chứng | Đạt về hình thức, trên runner: D1 lỗi lời gọi lấy token tái hiện bằng test và đã sửa, triệu chứng gốc không xuất hiện; D2 chưa kết luận; D3 không được ủng hộ (outbox chưa bao giờ quá 49 dòng); D4 đúng (5 lần, 42,2–43,2 s, chờ session timeout). Thêm: JVM dừng 9–16 s trong Full GC khi container sát `mem_limit` và đã dùng swap |
+| **6c.** 8. ADR-008, README, hướng dẫn, mục 9 cập nhật | Đạt: [ADR-008](../../adr/0008-traces-across-database-waits.md), README mục "Quan sát hệ thống", `architecture.md`, `development.md`, `troubleshooting.md` |
 
 ### Kịch bản lỗi K1–K6
 
@@ -375,13 +390,28 @@ Cập nhật ngày 2026-12-18. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 | K2 | **Đạt** | Flash sale 1.000 người mua, 10 suất (`k2-flash-sale.sh`, k6): đúng 10 đơn `PAID`, không bán vượt, kho khớp, mỗi người tối đa một đơn, không ai nhận `429`, ở cả bốn chiến lược giành suất (5 trong 6 lần chạy có đúng 10 `PAID`; lần virtual threads đầu chỉ có 5, nghi suất bị rơi; không lần nào bán vượt). Bảng so sánh năm dòng ở [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md) và [journal](../../journal/phase-5-concurrency-and-load.md). Test `inventory-service` từng chiến lược; K2 của giai đoạn 4 (10 người, 3 đơn vị) vẫn là test. Chạy lại với `redis` ở 5c trên máy 16 nhân: 10 `PAID`, 2 đơn quá hạn, 0 `5xx` | Mục tiêu độ trễ của `redis` chưa đạt: trên máy 16 nhân người thua p95 1,4 s (mục tiêu 50 ms), người thắng p95 278 ms (mục tiêu 100 ms); chưa biết chiến lược nào nhanh hơn | 5 |
 | K3 | **Đạt** | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử (`payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce`). Checkout trùng không tạo đơn trùng: gửi lại cùng `Idempotency-Key` (kể cả sau khi giỏ đã xoá), checkout lại cùng phiên bản giỏ, hai request đồng thời (`checkoutTwiceAtOnce_createsOrdersOnce`, `checkout_differentKeysSameCartAtOnce_createsOrdersOnce`, `checkout_sameKeyAfterCartCleared_replaysWithoutReadingTheCart`); trên stack thật `scripts/k3-duplicate-checkout.sh`: `K3 OK`, 300 vòng, mỗi vòng đúng một bộ đơn (chạy lại ở 5c: 1.195 lần trả lại kết quả cũ, p95 360,5 ms trên máy 16 nhân) | Giới hạn đã biết: sửa giỏ trong khoảng trễ của outbox rồi checkout lại thì dòng cũ bị đặt lần nữa; request thua cuộc đua phiên bản giỏ với khoá mới thì không ghi khoá đó ([ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md)) | 5a |
 | K4 | **Đạt** | Kafka chết thì checkout vẫn nhận đơn; Kafka hoặc Order chết thì đơn chờ rồi đi tiếp (`demo-outage-recovery.sh`); dừng payment hoặc cắt ví giữa lúc thanh toán thì đơn `PAID` khi chúng sống lại, số dư giảm một lần (`k4-payment-outage.sh`: 17 s và 3 s sau khi ví về) | | 4 |
-| K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms) | Dashboard theo thời gian thực | 3 (6 cho dashboard) |
+| K5 | **Đạt** | Toxiproxy làm chậm inventory 5 s; thang đo 4 mức (+2 mức thêm) bằng `scripts/k5-slow-inventory.sh`; breaker và bulkhead giữ trang xem sản phẩm ở p95 7 ms. 4a chạy lại mức 3: checkout không còn gọi inventory, p95 11 ms trong pha chậm (giai đoạn 3: 2.117 ms). Giai đoạn 6: dashboard "Service" cho thấy breaker `gateway / inventory` mở và lời gọi bị từ chối, trễ tới một phút (ảnh trong README, đo trên runner) | Dashboard không cho thấy inventory chậm (độ trễ nằm ở Toxiproxy, gateway không có số liệu độ trễ theo route) | 3 (6 cho dashboard) |
 | K6 | **Đạt** | Outbox, consumer idempotent theo `message-id` cộng kiểm tra trạng thái, dead-letter topic; test nhận trùng cho từng consumer và test kết quả cũ bị bỏ qua; `k6-duplicate-replay.sh` đọc lại mọi topic từ đầu, trạng thái y hệt; 4c thêm shipping và notification vào script: không vận đơn mới, không email thêm; `ShipmentDelivered` đến trước `ShipmentDispatched` vẫn cho `DELIVERED` kèm `trackingCode` | | 4 |
 
 ### Còn nợ so với thiết kế
 
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container và sơ đồ Saga dạng mermaid.
-- Route Catalog và route Cart ở gateway chưa có circuit breaker.
+- **Nợ mới của giai đoạn 6** (chi tiết ở [journal](../../journal/phase-6-observability-and-resilience.md)):
+  - Mọi số đo của giai đoạn 6 chỉ có trên runner 4 lõi; K2 trượt (độ trễ và `pay accepted`), K3 trượt một lần, `carts_emptied_within_5s` của baseline trượt 3/7 lần. Cần đo lại trên máy local.
+  - JVM của order, gateway, inventory dừng 9–16 s trong Full GC khi container sát `mem_limit` và đã dùng swap (trên runner); tắt swap thì order và inventory bị OOM kill dưới K2. Đề xuất (chưa làm): đổi `mem_limit`, `MaxRAMPercentage` hay `memswap_limit` sau khi đo trên máy local.
+  - Order bị `kill` thì đơn đứng khoảng 30 s chờ session timeout của consumer cũ (D4); đề xuất static membership, chưa làm.
+  - `PaymentDeadlineJob` huỷ khoảng 16 đơn/s (trên runner): sau một lần đo tải, đơn mới phải chờ sau hàng chục nghìn đơn quá hạn.
+  - Độ trễ K2 chưa có nguyên nhân (D2).
+  - Dashboard: độ phân giải một phút, trạng thái hiện trễ tới một bước; không có độ trễ theo route ở gateway; chưa có panel Full GC riêng.
+  - Log của exporter OTLP bị hạ mức: exporter hỏng chỉ thấy qua việc Grafana thiếu dữ liệu.
+  - `TELEMETRY_ENABLED=false` vẫn tạo span (chỉ tắt export); chi phí tạo span chưa đo riêng.
+  - Trace dài bằng cả hành trình của đơn, và đổi khi K6 đọc lại message (ADR-008).
+  - Dashboard, trace trong Grafana và giao diện web chưa được người xem trên trình duyệt.
+- **Đã trả ở giai đoạn 6:**
+  - Route Catalog và route Cart ở gateway có circuit breaker và timeout riêng; không phản hồi thì `503`.
+  - Dashboard theo thời gian thực cho K4, K5 (K5 chỉ thấy breaker, không thấy độ trễ).
+  - Lời gọi lấy token client-credentials có timeout (D1, tái hiện bằng test).
+  - p99 `PENDING` → `RESERVED` dao động (nợ của 4a): trên runner, hàng đợi outbox không phải nguyên nhân (D3); lần vọt lên 10 s là Full GC. Chưa kết luận cho máy local.
 - **Nợ mới của mốc 4a** (chi tiết ở [journal giai đoạn 4](../../journal/phase-4-event-driven-saga.md)):
   - ~~Đơn trùng khi checkout lại trong khoảng trễ của outbox (dạng K3)~~ và ~~dòng thêm lại trước khi `OrderPlaced` tới bị xoá~~: đã trả ở mốc 5a (xem dưới).
   - `processed_messages` không được dọn.

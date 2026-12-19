@@ -1,7 +1,7 @@
 # Thiết kế: Giai đoạn 6 — Observability và chịu lỗi
 
 - Ngày: 2026-12-19
-- Trạng thái: chờ duyệt
+- Trạng thái: đã triển khai; đã xây xong, chờ đo trên máy local (2026-12-19). Mọi số đo tới nay chỉ có trên runner GitHub Actions (4 lõi, 15 GiB); xem mục 9 của [thiết kế tổng](2026-12-08-marketplace-microservices-design.md) và [journal giai đoạn 6](../../journal/phase-6-observability-and-resilience.md)
 - Liên quan: [thiết kế tổng](2026-12-08-marketplace-microservices-design.md) (6.5, 7 "Giai đoạn 6", 9), [ADR-003](../../adr/0003-transactional-outbox.md) (cột `tracingspancontext`), [journal giai đoạn 5](../../journal/phase-5-concurrency-and-load.md) (giới hạn đã biết)
 - Mốc xuất phát: `main` tại `4c8603a`, cộng phần làm dở chưa commit trên nhánh `phase-6` (mục 4)
 
