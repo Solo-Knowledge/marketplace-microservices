@@ -163,3 +163,165 @@ Cụ thể: chi phí telemetry (p50, p95, p99, checkout/s, RAM); K2 (ngưỡng �
 
 - Ba ảnh trong `docs/images/phase-6-*.png` đã được xem bằng công cụ đọc ảnh, chưa được người xem: màu của "Trạng thái circuit breaker" (xanh / vàng / đỏ cho đóng / nửa mở / mở) và chú thích "<1, 1+, 2+" có dễ hiểu với người trực không.
 - Dashboard đã sửa (`max_over_time(…[$__interval])`) chỉ được xem ở khoảng nhìn vài phút; ở khoảng một giờ hay một ngày, bước vẽ lớn hơn và trạng thái sẽ trễ nhiều hơn. Chưa xem.
+
+## Bốn số liệu bỏ ngỏ (Task 8)
+
+Mọi số liệu trong mục này **đo trên runner** GitHub Actions: `nproc` = 4, RAM 15 GiB, swap 2 GiB (`free -g`), toàn bộ stack và k6 trên cùng máy, ngày 2026-12-19, giờ UTC. Stack dựng lại từ volume trống lúc 05:28 (`docker compose --profile observability --profile chaos down -v`, rồi `TELEMETRY_ENABLED=true docker compose --profile observability up -d --build`, `seed-demo.sh` 05:31:53–05:31:56), `TRACING_SAMPLING` mặc định `1.0`. Chỉ so các lần chạy trong phiên này với nhau; không so với 5c hay với Task 7. Không đổi mặc định nào. Trace đọc qua API của Tempo (`localhost:3200/api/search`, `/api/traces/<id>`), metrics qua API của Prometheus (`localhost:9090`); app gửi metrics mỗi 10 s nên gauge có độ phân giải 10 s.
+
+Chuỗi chạy: K3 (05:32:00–05:32:42) rồi baseline ngay sau (05:32:42–05:35:45), năm lần phần 2 của demo sự cố (05:37:50–05:41:47), rồi K2 (05:42:06 trở đi, xem D2).
+
+| Lần chạy (đo trên runner, 4 lõi, 15 GiB) | Kết quả |
+|---|---|
+| K3, 2 phút sau khi stack sẵn sàng (`k3-duplicate-checkout-phase-6-d1.json`) | `K3 OK: rounds=300 checkouts_created=300 checkouts_replayed=1197 checkouts_empty_cart=3 checkout p50=969.4 ms p95=2939.5 ms p99=4180.4 ms` |
+| baseline ngay sau K3 (`checkout-baseline-phase-6-d1-d3-before.json`) | **trượt** (k6 thoát mã 99): checkout p50 86,97 ms, p95 218,64 ms, p99 342,81 ms, max 11,52 s; `checkout answered 200` 6.899 / 6.903 (4 trượt); `cart empty within 5 s` 6.895 / 6.903; ngưỡng `orders_pending` và `carts_emptied_within_5s` vượt |
+
+### Phát hiện chung: JVM dừng gần 10 s vì Full GC khi container đã dùng swap
+
+Phát hiện này giải thích lần baseline trượt ở trên và là bằng chứng chính cho D2, nên ghi trước.
+
+**Hiện tượng.** Baseline ngay sau K3: lúc 05:33:13–05:33:20 có hơn 25 checkout dài 10,5–11,8 s (Tempo, `{resource.service.name="gateway" && duration > 5s}`); 4 checkout không được trả `200`, k6 thấy max 11,52 s.
+
+**Bằng chứng.**
+
+- Trace `72e241a15270f57fb596ae44fcc56cef`: span client của gateway gọi `http://order:8084/api/checkout` bắt đầu ở 3 ms, span server của order bắt đầu ở **9.749 ms** và chỉ dài 205 ms. Chín giây rưỡi nằm trong khoảng hở trước span server của order.
+- Ở mọi trace bị treo, span server của order bắt đầu cùng một lúc, **05:33:24,28** (bốn trace bắt đầu ở gateway lúc 05:33:14,5, 05:33:15,3, 05:33:19,5 và lời gọi `/fallback/order`). Trace `eff812e2…` được order trả lời trước lúc treo (180 ms) nhưng span outbox `OrderPlaced` của nó chờ **10.086 ms**: outbox của order cũng đứng. Trong 05:33:15–05:33:24 Tempo chỉ có 9 trace có order tham gia, còn gateway, cart, catalog vẫn chạy (đọc giỏ, thêm vào giỏ).
+- Prometheus: `jvm_gc_pause_max_seconds{service_name="order-service", gc="MarkSweepCompact"}` = **9,864 s**, xuất hiện ở mẫu 05:33:30 (lần Full GC đầu tiên của order trong phiên). Các service khác trong cùng khoảng: Full GC lâu nhất 0,26 s (cart). `tomcat_threads_busy` của order chỉ 8 (tối đa 200), `hikaricp_connections_pending` của order 0: không thiếu thread hay kết nối.
+- JVM của order dùng **Serial GC** (`-XX:+PrintFlagsFinal`: `UseSerialGC = true {ergonomic}`, JVM tự chọn khi bộ nhớ của container nhỏ), heap tối đa 288 MiB (`MaxRAMPercentage=75` của `mem_limit` 384 MiB).
+- cgroup của container ngay sau baseline (05:37): order `memory.current` 371 MiB / `memory.max` 384 MiB, **`memory.swap.current` 194 MiB**; cart 312/320 MiB, swap 123 MiB; gateway 303/320 MiB, swap 120 MiB; inventory 380/384 MiB, swap 23 MiB. `memory.swap.max` bằng đúng `mem_limit` (Docker mặc định cho phép swap bằng `mem_limit` khi không đặt `memswap_limit`).
+- Lần dừng rơi đúng vào lần Full GC đầu tiên của order; Full GC duyệt toàn bộ old gen, tức phải đọc lại những trang heap đã bị đẩy ra swap.
+
+**Kết luận.** Trên runner, request treo khoảng 10 s là do **order dừng 9,86 s trong một lần Full GC (Serial GC) khi một phần heap đã nằm trong swap**: container chạm `mem_limit`, kernel đẩy bộ nhớ của nó ra swap, và lần Full GC phải kéo lại. Thời gian chờ hiện ra là khoảng hở trước span server, đúng như cảnh báo của plan về chờ trước span server; nhưng ở đây không phải chờ thread Tomcat (chỉ 8 thread bận) mà là cả JVM đứng. Việc container có dùng swap hay không phụ thuộc máy (runner có 2 GiB swap); máy local chưa đo. Rất có thể đây cũng là lần K3 treo tới 10 s của Task 7 (cùng triệu chứng: không log `WARN`, dừng ở timeout của gateway), nhưng dữ liệu của lần đó đã mất cùng container `lgtm`, nên **chưa kiểm chứng**.
+
+**Việc đã làm.** Không sửa code, không đổi `mem_limit` hay `JAVA_TOOL_OPTIONS`: cách sửa (tắt swap cho container, đổi heap, đổi GC hay đổi `mem_limit`) là đổi cấu hình mặc định dựa trên số đo của runner; ghi thành đề xuất ở cuối mục. Một thí nghiệm tắt swap tạm thời cho K2 ở D2.
+
+### D3: p99 `PENDING` → `RESERVED`
+
+**Hiện tượng.** Journal 5a: p99 `PENDING` → `RESERVED` dao động 526–1.930 ms giữa các lần baseline. Nghi vấn: outbox gửi tối đa 100 dòng mỗi 200 ms rồi nghỉ, kể cả khi còn việc.
+
+**Bằng chứng** (baseline 05:32:42–05:35:45, đo trên runner, 4 lõi, 15 GiB):
+
+- `marketplace_outbox_unsent` (mẫu 10 s): lớn nhất **49** ở order (05:35:05), **13** ở inventory, 0 ở các service khác. Không lần nào vượt 100.
+- `scripts/pending-to-reserved.sh --shop 'Load test' 20`: n = 6.903, p50 415,4 ms, p95 754,5 ms, **p99 1.149,1 ms**, max 10.501,9 ms.
+- p99 theo từng 10 s (SQL trên `outbox` của order, theo `createdAt`): phần lớn 560–940 ms; ba khoảng cao hơn là 05:33:10 (10.465 ms), 05:34:00 (1.439 ms), 05:34:20 (1.330 ms). Lúc đó `unsent` của order là 11–21, 23–24 và 13–15. Khoảng 05:33:10 trùng lần Full GC 9,86 s của order (xem trên). Khoảng `unsent` cao nhất (47–49, 05:34:35 và 05:35:05) có p99 767–812 ms và 712 ms.
+
+**Kết luận.** Trên runner, nghi vấn **không được ủng hộ**: hàng đợi outbox không bao giờ quá 49 dòng (nửa lô), nên publisher không bao giờ "còn việc mà vẫn nghỉ", và các lần p99 tăng không trùng lúc `unsent` cao. Lần p99 vọt lên 10 s là do order dừng trong Full GC. Hai lần p99 1,3–1,4 s chưa giải thích được. Máy local chạy nhanh hơn (5c: 62 vòng/s) nên có thể sinh hàng đợi dài hơn; **chưa kết luận cho máy local, cần đo trên máy local**. Gauge 10 s có thể bỏ sót đỉnh ngắn hơn 10 s.
+
+**Việc đã làm.** Không sửa `OutboxPublisher` và không viết `publishBatch_moreThanOneBatch_sendsThemAllInOrder`: plan chỉ cho sửa khi `unsent` vượt 100 cùng lúc p99 tăng, và điều đó không xảy ra.
+
+### D1: `GET /api/cart` treo
+
+**Hiện tượng.** Journal 5a: thỉnh thoảng `GET /api/cart` treo tới timeout 10 s của gateway khi stack vừa khởi động mà đã chịu tải nặng (ngay sau K3 đầu tiên); không log nào. Nghi vấn: lời gọi lấy token client-credentials tới Keycloak không có timeout.
+
+**Bằng chứng.**
+
+- Task 2 (test, không phụ thuộc máy): với client token mặc định của Spring Security, endpoint token bị treo 8 s làm lời gọi Catalog của cart chờ cả 8 s (test `cartStillOpensWithoutDetails` dài 10,2 s, `addingAProductAnswers503` 8,5 s, cả hai đỏ), vượt read timeout 2 s của chính lời gọi đó. Với client có timeout (code hiện tại) cả hai test xanh. Nghi vấn về lời gọi lấy token là đúng, và đã sửa.
+- Lần chạy này làm đúng điều kiện của triệu chứng gốc: K3 2 phút sau khi stack sẵn sàng, rồi baseline ngay sau. Tempo, 05:31:50–05:36:30: `{name =~ ".*/api/cart.*" && duration > 2s}` → **0 trace**; `> 1s` → 1 trace (1.008 ms); không điều kiện thời gian → tìm thấy 1.000 trace (giới hạn của lần tìm), dài nhất 228 ms.
+- Baseline có 8 giỏ không rỗng trong 5 s. Đó là các đơn rơi vào lần order dừng 9,86 s (outbox của order đứng nên `OrderReserved` tới cart trễ), không phải `GET /api/cart` treo.
+- Cart cũng chạm `mem_limit` và đã dùng 123 MiB swap (05:37), nhưng Full GC lâu nhất của cart trong phiên là 0,26 s.
+
+**Kết luận.** Lỗi ở lời gọi lấy token đã được tái hiện bằng test (Task 2) và đã sửa; **triệu chứng gốc không xuất hiện trong lần chạy này** (0 request `/api/cart` dài hơn 2 s). Không ghi "đã giải quyết": chưa thấy triệu chứng xảy ra rồi biến mất trên cùng máy. Có một cơ chế thứ hai cũng cho đúng triệu chứng đó (JVM của cart dừng trong Full GC khi đã dùng swap, như order ở trên), chưa thấy xảy ra ở cart; **chưa kết luận, cần đo trên máy local**.
+
+**Việc đã làm.** Không sửa thêm. Ghi lệnh đo lại ở "Cần đo lại trên máy local".
+
+### D4: Order bị `kill`
+
+**Hiện tượng.** Order bị `kill` ngay sau checkout: đơn sang `RESERVED` sau 43 s ở giai đoạn 4, 89 s ở 5c (mỗi lần một lần chạy). Nghi vấn: group Kafka chờ hết session timeout (45 s) của consumer đã chết.
+
+**Bằng chứng.** Phần 2 của `demo-outage-recovery.sh` chạy năm lần liên tiếp bằng một bản sao tách thời gian (cùng các bước: tạo sản phẩm, checkout, `docker compose kill order`, chờ container dừng, `docker compose start order`, chờ `actuator/health`, chờ `RESERVED` qua gateway), đo trên runner (4 lõi, 15 GiB), không tải khác. Consumer của order (log lúc khởi động): `group.protocol = classic`, `session.timeout.ms = 45000`, `heartbeat.interval.ms = 3000`, `group.instance.id = null`.
+
+| Lần (đo trên runner) | `kill` | start → healthy | start → group coordinator nhận member mới ("Preparing to rebalance") | → "Stabilized group" | `kill` → "Stabilized" | start → `RESERVED` |
+|---|---|---|---|---|---|---|
+| 1 | 05:37:51,9 | 13,0 s | 11,2 s | +31,6 s | 42,9 s | **43,2 s** |
+| 2 | 05:38:40,9 | 13,7 s | 12,2 s | +29,6 s | 42,0 s | **42,2 s** |
+| 3 | 05:39:28,8 | 13,1 s | 11,4 s | +30,5 s | 42,0 s | **42,2 s** |
+| 4 | 05:40:16,8 | 13,2 s | 11,3 s | +30,7 s | 42,0 s | **42,3 s** |
+| 5 | 05:41:05,0 | 13,1 s | 11,3 s | +30,5 s | 41,9 s | **42,3 s** |
+
+Log của Kafka ở lần 1: 05:38:03,18 ba consumer mới vào group, "Preparing to rebalance group order-service"; 05:38:33,41, 05:38:33,41 và 05:38:34,81 "Member consumer-order-service-{1,3,2}-… has failed, removing it from the group" (ba consumer của process đã chết); ngay sau đó 05:38:34,81 "Stabilized group order-service generation 2 with 3 members". Log của order: "Started OrderApplication in 9.862 seconds" lúc 05:38:03,19; "Successfully joined group" 05:38:34,81; "partitions assigned" (gồm `inventory-events`) 05:38:34,85; đơn `RESERVED` 05:38:35,23.
+
+**Kết luận.** Nghi vấn **đúng** trên runner, cả năm lần: đơn đi tiếp khi group rebalance xong, và group chỉ rebalance xong khi Kafka loại ba consumer cũ, tức hết `session.timeout.ms` 45 s kể từ heartbeat cuối (heartbeat mỗi 3 s, nên 42–43 s sau `kill`). Trong 42–43 s từ lúc start: khoảng 11–12 s là order khởi động (tới lúc consumer mới vào group; healthy sau 13 s), khoảng 30–31 s là chờ session timeout của consumer cũ, dưới 0,5 s là xử lý. Phần chờ session timeout không phụ thuộc máy; phần khởi động thì có. Con số 89 s của 5c không tái hiện được (năm lần đều 42–43 s); nguyên nhân của nó **chưa kết luận, cần đo trên máy local**.
+
+**Việc đã làm.** Không đổi cấu hình. Đề xuất (chưa làm, ở cuối mục): static membership hoặc session timeout ngắn hơn cho order.
+
+### D2: độ trễ K2
+
+**Hiện tượng.** K2 (`redis`): người thua p95 vượt xa 50 ms, người thắng vượt 100 ms (5c: 1.418 ms và 278 ms trên máy local). Nghi vấn: chờ thread Tomcat hoặc kết nối HikariCP.
+
+**Bằng chứng.** Bốn lần K2 `redis` liên tiếp, đo trên runner (4 lõi, 15 GiB), telemetry bật, sau D4 và không làm mới volume. Metrics là giá trị lớn nhất của mẫu 10 s trong khoảng k6 chạy; "span gateway" là thời lượng trace có gốc `http post /api/flash-sales/*/orders` ở gateway (Tempo).
+
+| Lần (đo trên runner) | Cấu hình | Người thua p50 / p95 / p99 / max | Người thắng p50 / p95 | `buy_now_5xx` | Full GC lâu nhất (Serial) | Thread Tomcat bận lớn nhất (tối đa 200) | HikariCP chờ | Kết quả script |
+|---|---|---|---|---|---|---|---|---|
+| 1 (05:42:06–05:47:06, `k2-flash-sale-redis-phase-6-d2.json`) | mặc định | 12 ms / 4.760 ms / 23.770 ms / 24.165 ms | 527 / 1.333 ms | 1.751 | gateway **15,76 s**, inventory **9,27 s** | gateway 200, inventory 56, order 2 | 0 / 0 | `K2 FAILED: k6 exited with 99 …; the counts above are right`; thêm `order RESERVED within 10 s` 10/11 |
+| 2 (05:49:14–05:53:30, `…-d2-before-2.json`) | mặc định | 16 ms / 3.633 ms / 4.062 ms / 4.601 ms | 242 / 260 ms | 0 | không có | gateway **200**, order **194**, inventory 7 | 0 / 0 | `K2 FAILED: the sale or its orders did not settle in 60 s` (8 `PAID`, 2 `RESERVED` không ai trả) |
+| 3 (05:53:31–05:55:58, `…-d2-after-1.json`) | tắt swap cho gateway, order, inventory | — | — | — | — | — | — | `K2 FAILED: no flash sale for product …`: order và inventory bị **OOM kill** |
+| 4 (05:57:43–06:01:41, `…-d2-before-3.json`) | mặc định | 17 ms / 3.888 ms / 4.909 ms / 5.096 ms | 592 / 986 ms | 1.513 | order **13,08 s** (mẫu 06:01:40, sau đợt dồn) | gateway **200**, order 189, inventory 0 | 0 / 0 | `K2 FAILED: k6 exited with 99 …; the counts above are right` |
+
+Ở lần 1, 2 và 4, độ đúng giữ được: `Stock: available+reserved 90, sold 10, remaining 0, counter before the end 0` ở lần 1 và 4; lần 2 không in dòng đếm vì script dừng ở bước chờ đợt bán kết thúc. Hai đơn `RESERVED` của lần 2 vẫn chưa hết hạn khi kiểm tra ngay sau lần chạy: lúc đó còn **888 đơn `RESERVED` quá hạn** do baseline 05:32 để lại (hạn 15 phút), xếp hàng trước chúng ở `PaymentDeadlineJob`. Đây là giới hạn đã biết của Task 7, không phải lỗi mới.
+
+Ba trace chậm nhất của người thua, lần 1 (`c60ccc44…` 21,2 s, `1c0255d3…` 18,8 s, `a3f1aa49…` 18,8 s, cùng bắt đầu 05:45:36): order trả `503` trong 1–36 ms (breaker `inventory` của order đang mở: 951 dòng `The inventory service could not be reached: … CallNotPermittedException` từ 05:45:35), nhưng span client của gateway dài thêm khoảng 17 s sau đó: gateway đang dừng trong lần Full GC 15,76 s. Gốc trả `500`.
+
+Ba trace chậm nhất của người thua, lần 4 (`6d8e4453…` 4,6 s, `b699a5b8…` 4,3 s, `909219b5…` 4,2 s, 06:00:07–08): khoảng hở giữa span client của gateway và span server của order 0,6–1,2 s; trong order, lời gọi `inventory` chờ 1,2–1,6 s trước khi span server của inventory bắt đầu, inventory xử lý 11–14 ms, nhưng lời gọi của order đã hết read timeout 2 s (`status=CLIENT_ERROR`, 2.005–2.011 ms), nên breaker `inventory` của order mở (1.220 dòng `could not be reached`), ra 1.513 lần `5xx`.
+
+Lần 2 (không có Full GC): span gateway của "Mua ngay" p50 15 ms, p95 1.248 ms, p99 1.585 ms (n = 4.865); k6 đo cùng các request đó p50 16,9 ms, **p95 3.633 ms**, `http_req_waiting` p95 3.521 ms, `http_req_connecting` p95 0,6 ms. Ở p95, khoảng 2,4 s nằm ngoài span server của gateway, tức trước khi một thread Tomcat của gateway nhận request (gateway bận 200/200 thread). Đây là so sánh hai phân bố, không ghép được từng request của k6 với trace của nó.
+
+Thay đổi cấu hình duy nhất đã thử: tắt swap cho gateway, order, inventory (file Compose tạm `memswap_limit` = `mem_limit`, không commit), nhắm vào lần Full GC kéo dài khi heap đã nằm trong swap. Kết quả: order bị OOM kill lúc 05:54:26 (50 s sau khi khởi động), inventory lúc 05:54:43 (`docker inspect`: `OOMKilled=true`, exit 137; `dmesg`: `Memory cgroup out of memory: Killed process … (java) … anon-rss:389272kB`). Không chạy được lần nào ở phía "sau"; lần 4 bật lại cấu hình mặc định.
+
+**Kết luận.** **Chưa kết luận, cần đo trên máy local.** Những gì runner cho thấy:
+
+- **HikariCP không phải chỗ nghẽn**: `hikaricp_connections_pending` của order và inventory là 0 ở cả bốn lần (độ phân giải 10 s).
+- **Thread Tomcat của gateway hết** (200/200) ở cả ba lần chạy được, order gần hết (189–194). Thời gian chờ trước span server (khoảng hở gateway → order 0,4–1,2 s, order → inventory 0,3–1,6 s, và ~2,4 s ở p95 trước span của gateway) khớp với chờ thread, nhưng trên máy 4 lõi load trên 10 cũng có thể chỉ là chờ CPU; chưa tách được.
+- **Đuôi dài nhất (18–24 s) và phần lớn `5xx` là do Full GC dừng JVM**: gateway 15,76 s và inventory 9,27 s ở lần 1; ở lần 4 lời gọi order → inventory hết timeout 2 s rồi breaker mở. Cả ba service đều đã dùng swap (đọc sau từng lần chạy: order 197–273 MiB, gateway 164–212 MiB, inventory 59–202 MiB).
+- **Ba service cần nhiều bộ nhớ hơn `mem_limit`**: khi không có swap, order và inventory bị OOM kill trong vòng một phút (anon-rss khoảng 380 MiB, chạm `mem_limit` 384 MiB). Trên runner, swap đã che chuyện này. Điều này độc lập với tốc độ CPU nhưng phụ thuộc số lõi (số thread của JVM), nên trên máy 16 lõi có thể còn tệ hơn; chưa đo.
+
+**Việc đã làm.** Không đổi cấu hình mặc định nào (thí nghiệm tắt swap không commit). Chỉ thử một thay đổi; nó làm service chết nên không có số "sau" để so. Đề xuất ở dưới.
+
+### Đề xuất (chưa làm)
+
+- **Bộ nhớ của container Java** (từ D2 và phát hiện chung). Đo `memory.current` và `memory.swap.current` của từng container trên máy local dưới K2 và baseline. Nếu ở đó cũng dùng swap: hoặc tăng `mem_limit` của gateway, order, inventory, cart, hoặc giảm `MaxRAMPercentage` (hiện 75) để phần ngoài heap (order có tới 320 thread lúc tải, metaspace, code cache) có chỗ, rồi đặt `memswap_limit` = `mem_limit` để thiếu bộ nhớ hiện ra thành OOM kill có log thay vì JVM đứng 10–16 s không log. Đây là đổi cấu hình mặc định và đổi giả định về RAM của cả stack (README ghi mức RAM cần), nên cần đo trên máy local trước.
+- **Order bị `kill` chờ 30 s** (D4). Hai cách: static membership (`group.instance.id` cố định cho mỗi consumer của order; consumer khởi động lại với cùng id thay ngay chỗ của consumer cũ, không chờ session timeout, nhưng hai bản order cùng chạy sẽ tranh id), hoặc giảm `session.timeout.ms` (ví dụ 10 s; giá phải trả: một lần dừng GC hay mạng chậm dài hơn mức đó làm consumer bị đuổi và group rebalance, mà runner vừa cho thấy dừng GC 10–16 s là có thật). Chỉ là đề xuất; với lần dừng GC ở trên, giảm session timeout là rủi ro.
+
+### Giới hạn đã biết (Task 8)
+
+- **JVM của service Java có thể dừng 9–16 s trong Full GC** khi container chạm `mem_limit` và đã dùng swap (thấy ở order, gateway, inventory trên runner). Không log nào ghi lại; chỉ thấy qua `jvm_gc_pause_max_seconds{gc="MarkSweepCompact"}` và khoảng hở trong trace. Dashboard "Service" chưa có panel GC.
+- **Tắt swap thì order và inventory bị OOM kill dưới K2** trên runner: `mem_limit` 384 MiB không đủ cho cấu hình hiện tại dưới tải.
+- **Order bị `kill` thì đơn đứng khoảng 30 s chờ session timeout** của consumer cũ, ngoài thời gian khởi động (D4).
+- **Baseline để lại hàng nghìn đơn chưa thanh toán**, nên K2 chạy trong vòng 15–25 phút sau baseline có thể trượt ở bước chờ đợt bán kết thúc (lần 2 của D2), cùng nguyên nhân với K1 của Task 7.
+- Các số của D2 và D3 dùng gauge 10 s; đỉnh ngắn hơn có thể bị bỏ sót.
+
+### Cần đo lại trên máy local (Task 8)
+
+Trên máy local (16 lõi), ghi `nproc`, `free -g` và `memory.swap.current` của container:
+
+```bash
+docker compose --profile observability --profile chaos down -v --remove-orphans
+TELEMETRY_ENABLED=true docker compose --profile observability up -d --build
+bash scripts/seed-demo.sh
+export TELEMETRY_ENABLED=true
+# D1 và D3: K3 rồi baseline ngay sau khi dựng stack
+RESULT=k3-duplicate-checkout-phase-6-d1 bash scripts/k3-duplicate-checkout.sh
+RESULT=checkout-baseline-phase-6-d1-d3-before bash scripts/k6/run-baseline.sh
+bash scripts/pending-to-reserved.sh --shop 'Load test' 20
+# Tempo: request /api/cart dài hơn 2 s, và mọi request dài hơn 5 s
+curl -sG localhost:3200/api/search --data-urlencode 'q={name =~ ".*/api/cart.*" && duration > 2s}' \
+  --data-urlencode start=$(date -d '-10 min' +%s) --data-urlencode end=$(date +%s) --data-urlencode limit=1000
+curl -sG localhost:3200/api/search --data-urlencode 'q={resource.service.name="gateway" && duration > 5s}' \
+  --data-urlencode start=$(date -d '-10 min' +%s) --data-urlencode end=$(date +%s) --data-urlencode limit=1000
+# Prometheus: hàng đợi outbox, Full GC, thread, kết nối (đỉnh trong 10 phút)
+for q in 'max by (service_name)(max_over_time(marketplace_outbox_unsent[10m]))' \
+         'max by (service_name)(max_over_time(jvm_gc_pause_max_seconds{gc="MarkSweepCompact"}[10m]))' \
+         'max by (service_name)(max_over_time(tomcat_threads_busy[10m]))' \
+         'max by (service_name)(max_over_time(hikaricp_connections_pending[10m]))'; do
+  curl -sG localhost:9090/api/v1/query --data-urlencode "query=$q" | jq -c '.data.result[] | [.metric.service_name, .value[1]]'
+done
+for c in gateway order inventory cart; do
+  id=$(docker ps -qf name=marketplace-microservices-$c-1 --no-trunc)
+  echo "$c $(cat /sys/fs/cgroup/system.slice/docker-$id.scope/memory.current) $(cat /sys/fs/cgroup/system.slice/docker-$id.scope/memory.swap.current)"
+done
+# D4: phần 2 của demo năm lần (hoặc cả demo năm lần), kèm log của group coordinator
+for i in 1 2 3 4 5; do bash scripts/demo-outage-recovery.sh; done
+docker compose logs kafka | grep 'group order-service' | grep -E 'Preparing to rebalance|has failed|Stabilized'
+# D2: K2 trên volume sạch hoặc sau khi hàng đợi hết hạn đã rút, ba lần, rồi đọc lại các truy vấn ở trên
+for i in 1 2 3; do RESULT=k2-flash-sale-redis-phase-6-d2-local-$i bash scripts/k2-flash-sale.sh redis; done
+```
+
+Cụ thể: D3 (`marketplace_outbox_unsent` có vượt 100 khi p99 tăng không), D1 (có request `/api/cart` dài hơn 2 s không, và Full GC của cart), D4 (có lần nào ra 89 s không), D2 (Full GC và swap trên máy local; nếu không có, khoảng hở trước span server có còn khi CPU không bão hoà không). Số liệu runner ở trên không dùng để đổi mặc định nào.
