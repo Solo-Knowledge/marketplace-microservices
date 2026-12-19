@@ -15,11 +15,12 @@
 
 ## Global Constraints
 
-- **Điểm xuất phát là phần làm dở chưa commit trên nhánh `phase-6`.** Không `git checkout`, `stash` hay `clean` làm mất nó. Mỗi task chỉ `git add` đúng file của mình.
+- **Phần làm dở đã được commit trên nhánh `phase-6`** (2026-12-19), cùng hai sửa lỗi ở Task 1 Step 1 và Step 3. Cả 11 module xanh. Những file ghi "Keep as drafted" nằm trong các commit đó; các task còn phải thêm test cho chúng. Mỗi task chỉ `git add` đúng file của mình.
 - Telemetry không bao giờ làm hỏng nghiệp vụ: thiếu ngữ cảnh, ngữ cảnh hỏng hay collector chết đều không được gây lỗi.
 - `TELEMETRY_ENABLED` mặc định `false`. `docker compose up` không có profile phải chạy như cũ.
 - `spring.kafka.template.observation-enabled` giữ `false`: outbox tự đặt header `traceparent`.
-- Migration đã commit là bất biến. Ba migration mới của giai đoạn 6 chưa commit nên còn sửa được, cho tới khi commit.
+- Migration đã commit là bất biến, kể cả ba migration mới của giai đoạn 6 (order `V7`, payment `V3`, shipping `V2`). Cần đổi thì thêm file mới.
+- Cho tới khi Task 4 thêm cấu hình, starter dùng mặc định của Boot: metrics được gửi tới `localhost:4318` và log có thể có cảnh báo gửi thất bại. Không phát hành nhánh trước Task 4.
 - Message chỉ được thêm field. Trace đi trong header Kafka, không vào payload.
 - Đơn `PAYING` không bao giờ bị huỷ. Gọi HTTP ở ngoài transaction.
 - Code, comment, tên test và commit viết bằng tiếng Anh. Tài liệu và chữ trên dashboard viết bằng tiếng Việt.
@@ -79,17 +80,17 @@ docs/images/phase-6-*.png
   - `@Nullable String traceparent(Span span)`, `void tagCurrent(String key, String value)`
 - Produces: `Outbox.append(topic, key, type, payload)` dùng trace hiện tại; bản năm tham số nhận thêm `@Nullable String traceContext`.
 
-- [ ] **Step 1: Sửa lỗi biên dịch.** `Span.Kind` chỉ có `SERVER`, `CLIENT`, `PRODUCER`, `CONSUMER`. Đổi tham số `kind` của `startSpan` thành `Span.@Nullable Kind` (`null` nghĩa là span nội bộ, không gọi `builder.kind`), và `continueIn` truyền `null`.
+- [x] **Step 1: Sửa lỗi biên dịch.** `Span.Kind` chỉ có `SERVER`, `CLIENT`, `PRODUCER`, `CONSUMER`. Đổi tham số `kind` của `startSpan` thành `Span.@Nullable Kind` (`null` nghĩa là span nội bộ, không gọi `builder.kind`), và `continueIn` truyền `null`.
 
   Run: `./mvnw -B -q test-compile`
   Expected: thoát 0.
 
-- [ ] **Step 2: Thấy test hiện có đang đỏ.**
+- [x] **Step 2: Thấy test hiện có đang đỏ.**
 
   Run: `./mvnw -B -pl common test`
   Expected: FAIL, 13 lỗi `No qualifying bean of type '…TraceContexts'` ở `OutboxTests` và `ConsumerTests`.
 
-- [ ] **Step 3: Thêm `@Import(TracingConfiguration.class)` vào `OutboxConfiguration`.** Ai bật outbox thì có đủ thứ nó cần, không phụ thuộc vào việc app quét package nào. Sửa luôn comment "Tests run without tracing beans" ở `TracingConfiguration`: `@SpringBootTest` chỉ tắt việc xuất trace, `Tracer` vẫn có.
+- [x] **Step 3: Thêm `@Import(TracingConfiguration.class)` vào `OutboxConfiguration`.** Ai bật outbox thì có đủ thứ nó cần, không phụ thuộc vào việc app quét package nào. Còn lại, làm cùng Step 4: sửa comment "Tests run without tracing beans" ở `TracingConfiguration`: `@SpringBootTest` chỉ tắt việc xuất trace, `Tracer` vẫn có.
 
   Run: `./mvnw -B -pl common test`
   Expected: PASS.
