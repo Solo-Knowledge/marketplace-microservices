@@ -1,3 +1,9 @@
+# Traces and metrics go to the lgtm service (--profile observability) when TELEMETRY_ENABLED is true.
+x-telemetry: &telemetry
+  TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-false}
+  TRACING_SAMPLING: ${TRACING_SAMPLING:-1.0}
+  OTLP_URL: http://lgtm:4318
+
 services:
   # One container, one database and user per service (created by postgres/init on a new volume).
   postgres:
@@ -131,6 +137,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *telemetry
       CATALOG_URL: http://catalog:8089
       CART_URL: http://cart:8088
       REDIS_HOST: redis
@@ -162,6 +169,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
@@ -185,6 +193,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      <<: *telemetry
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_CART_PASSWORD:-cart-dev-secret}
       CATALOG_URL: http://catalog:8089
@@ -210,6 +219,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
@@ -240,6 +250,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -261,6 +272,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet
       WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:-wallet}
       WALLET_API_KEY: ${WALLET_API_KEY:-wallet-dev-key}
@@ -283,6 +295,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
@@ -312,6 +325,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shipping
       SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:-shipping}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -338,6 +352,7 @@ services:
       mailpit:
         condition: service_started
     environment:
+      <<: *telemetry
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -369,6 +384,22 @@ services:
     ports:
       - "${TOXIPROXY_API_PORT:-8474}:8474" # control API, used by the chaos scripts
 
+  # Observability only (--profile observability): Grafana with Tempo, Prometheus and Loki in one
+  # container, fed over OTLP. No volume: traces and metrics are gone when it is recreated. No app
+  # depends on it, so the stack runs the same without it.
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
+    profiles: ["observability"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    mem_limit: 2g
+    ports:
+      - "3000:3000" # Grafana
+      - "3200:3200" # Tempo API, used by scripts/trace-order.sh
+      - "9090:9090" # Prometheus
+      - "4318:4318" # OTLP over HTTP, for running the apps from the IDE
+
   # Buyer and seller UI. It signs users in with Keycloak and calls the API with their token.
   web:
     build:
@@ -381,6 +412,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      <<: *telemetry
       MARKETPLACE_API_URL: http://gateway:8080
       # The browser is sent to localhost:8180; this container fetches tokens over the Compose network.
       MARKETPLACE_KEYCLOAK_INTERNAL_URL: http://keycloak:8080
