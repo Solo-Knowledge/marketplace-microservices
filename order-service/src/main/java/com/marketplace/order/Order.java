@@ -61,6 +61,8 @@ class Order {
 
     private @Nullable UUID flashSaleId;
 
+    private @Nullable String traceContext;
+
     @Version
     private long version;
 
@@ -100,6 +102,12 @@ class Order {
         Order order = new Order(UUID.randomUUID(), buyerId, shopId, shopName, sellerId, List.of(line), null);
         order.flashSaleId = flashSaleId;
         return order;
+    }
+
+    /** Remembers the trace of the request that placed the order; what happens to the order later joins it. */
+    Order tracedBy(@Nullable String traceContext) {
+        this.traceContext = traceContext;
+        return this;
     }
 
     boolean isFlashSale() {
@@ -235,6 +243,10 @@ class Order {
 
     @Nullable UUID getFlashSaleId() {
         return flashSaleId;
+    }
+
+    @Nullable String getTraceContext() {
+        return traceContext;
     }
 
     long getVersion() {
