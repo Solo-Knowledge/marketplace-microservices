@@ -429,7 +429,16 @@ docs/images/phase-6-*.png
 
 ## Mốc 6c — Dùng nó
 
-Chạy Task 7 và 8 trên máy local 16 nhân, không chạy trên runner của GitHub Actions: số đo phải so được với 5c. Tạo `docs/journal/phase-6-observability-and-resilience.md` ngay từ Task 7 và ghi số liệu tới đâu đo tới đó.
+Số đo chính thức của Task 7 và 8 lấy trên máy local 16 nhân, để so được với 5c.
+
+**Khi chạy bằng workflow `Execute plan`**, runner vẫn làm hai task này, theo các quy tắc sau:
+- Ghi `nproc`, RAM và chữ "đo trên runner" cạnh mọi số liệu. Không so với 5c hay với baseline "before". Chỉ so các lần đo trên cùng runner, trong cùng một vòng chạy.
+- Không đổi giá trị mặc định nào (`TRACING_SAMPLING`, pool, timeout) chỉ dựa vào số đo của runner. Code chỉ được sửa khi bằng chứng không phụ thuộc cấu hình máy, ví dụ outbox còn việc mà vẫn nghỉ (D3), và phải có test.
+- Yêu cầu về tính đúng đắn của K1 đến K6 giữ nguyên. Kịch bản trượt chỉ vì máy yếu (`5xx` do quá tải, ngưỡng độ trễ) thì ghi đúng output, không sửa ngưỡng, không ghi là đạt.
+- Mục nào của D1 đến D4 chưa đủ bằng chứng thì ghi "chưa kết luận, cần đo trên máy local".
+- Những phép đo phải làm lại trên máy local được liệt kê, kèm lệnh, dưới "Cần người kiểm tra" trong ledger và trong journal. Hai task vẫn được coi là `complete` khi các quy tắc này đã được thực hiện.
+
+Tạo `docs/journal/phase-6-observability-and-resilience.md` ngay từ Task 7 và ghi số liệu tới đâu đo tới đó.
 
 ### Task 7: Chi phí telemetry, và K1–K6 có quan sát
 
@@ -512,7 +521,7 @@ Quy trình cho mỗi mục, theo superpowers:systematic-debugging: tái hiện, 
   - `development.md`: checklist service mới có khối `management` và neo `x-telemetry`; checklist thêm job có việc chờ trong database thì lưu `trace_context`.
   - `CLAUDE.md`, mục Bất biến, thêm: "**Việc chờ trong database mang theo trace của nó** (`TraceContexts`). Thiếu trace không bao giờ làm hỏng việc."
 
-- [ ] **Step 4: Thiết kế tổng, mục 9.** Giai đoạn 6 ✅ kèm link; bảng tiêu chí 6a, 6b, 6c; K5 bỏ "Dashboard theo thời gian thực" khỏi cột còn thiếu; nợ đã trả và nợ mới. Sửa dòng CI của 5c: xanh trên `main` tại `4c8603a` (chạy tay ngày 2026-12-19). Spec giai đoạn 6 đổi trạng thái.
+- [ ] **Step 4: Thiết kế tổng, mục 9.** Giai đoạn 6 ✅ kèm link (nếu Task 7 và 8 mới chỉ đo trên runner thì ghi "đã xây xong, chờ đo trên máy local", README giữ 5/8, và commit ở Step 6 không ghi "phase 6 complete"); bảng tiêu chí 6a, 6b, 6c; K5 bỏ "Dashboard theo thời gian thực" khỏi cột còn thiếu; nợ đã trả và nợ mới. Sửa dòng CI của 5c: xanh trên `main` tại `4c8603a` (chạy tay ngày 2026-12-19). Spec giai đoạn 6 đổi trạng thái.
 
 - [ ] **Step 5: Kiểm tra lần cuối từ volume trống**, đúng theo lệnh vừa viết trong README.
 
