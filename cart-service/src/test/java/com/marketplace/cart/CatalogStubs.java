@@ -34,6 +34,14 @@ record CatalogStubs(WireMockServer server) {
         return this;
     }
 
+    /** Keycloak accepts the connection and then answers after 8 s, far past the token client's read timeout. */
+    CatalogStubs tokenEndpointHangs() {
+        server.stubFor(post("/realms/marketplace/protocol/openid-connect/token").atPriority(1)
+                .willReturn(okJson("{\"access_token\":\"%s\",\"token_type\":\"Bearer\",\"expires_in\":300}"
+                        .formatted(TOKEN)).withFixedDelay(8_000)));
+        return this;
+    }
+
     CatalogStubs products(Product... products) {
         server.stubFor(get(urlPathEqualTo("/internal/products")).atPriority(5).willReturn(okJson(body(products))));
         return this;
