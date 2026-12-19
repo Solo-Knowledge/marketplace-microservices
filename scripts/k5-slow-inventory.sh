@@ -9,7 +9,7 @@
 # Breaker states: gateway and order service (inventory has no breaker, so it exposes none).
 # Result: scripts/k6/results/k5-level-3-phase-4.json at the default 50 req/s, k5-level-3-phase-4-rate-<RATE>.json
 # at any other rate (so a run at 80 req/s does not overwrite the 50 req/s reference), with the breaker states
-# sampled every 5 s.
+# sampled every 5 s. RESULT overrides the file name (without .json), e.g. RESULT=k5-level-3-phase-6.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -35,8 +35,12 @@ wait_healthy "$ORDER_URL" 180
 bash scripts/seed-demo.sh "$BASE_URL" "$KEYCLOAK_URL" "$CATALOG_URL" >/dev/null
 
 RATE="${RATE:-50}"
-name="k5-level-3-phase-4"
-[[ $RATE == 50 ]] || name="$name-rate-$RATE"
+if [[ -n ${RESULT:-} ]]; then
+    name="$RESULT"
+else
+    name="k5-level-3-phase-4"
+    [[ $RATE == 50 ]] || name="$name-rate-$RATE"
+fi
 results="$PWD/scripts/k6/results"
 result="$results/$name.json"
 log="$results/$name.log"

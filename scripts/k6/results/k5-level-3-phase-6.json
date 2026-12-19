@@ -1,0 +1,640 @@
+{
+  "level": "3",
+  "rate": 50,
+  "preAllocatedVUs": 100,
+  "maxVUs": 1000,
+  "droppedIterations": 0,
+  "maxVUsUsed": 109,
+  "rows": [
+    {
+      "kind": "view_products",
+      "phase": 1,
+      "requests": 2080,
+      "medianMs": 5.488264,
+      "p95Ms": 29.643369299999993,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_products",
+      "phase": 2,
+      "requests": 2117,
+      "medianMs": 3.287043,
+      "p95Ms": 9.810127399999995,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_products",
+      "phase": 3,
+      "requests": 2088,
+      "medianMs": 2.6661645,
+      "p95Ms": 6.526421449999998,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 1,
+      "requests": 622,
+      "medianMs": 26.8168075,
+      "p95Ms": 193.67997079999967,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 2,
+      "requests": 582,
+      "medianMs": 20.709161,
+      "p95Ms": 1990.3250593499984,
+      "errorRate": 0
+    },
+    {
+      "kind": "checkout",
+      "phase": 3,
+      "requests": 617,
+      "medianMs": 12.200794,
+      "p95Ms": 98.46163239999989,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_stock",
+      "phase": 1,
+      "requests": 298,
+      "medianMs": 6.2846385,
+      "p95Ms": 26.546335649999996,
+      "errorRate": 0
+    },
+    {
+      "kind": "view_stock",
+      "phase": 2,
+      "requests": 301,
+      "medianMs": 2.082596,
+      "p95Ms": 2006.918338,
+      "errorRate": 0.9867109634551495
+    },
+    {
+      "kind": "view_stock",
+      "phase": 3,
+      "requests": 295,
+      "medianMs": 2.80724,
+      "p95Ms": 6.367790800000001,
+      "errorRate": 0.17288135593220338
+    },
+    {
+      "kind": "probe_catalog",
+      "phase": 1,
+      "requests": 60,
+      "medianMs": 4.165533,
+      "p95Ms": 19.931873399999994,
+      "errorRate": 0
+    },
+    {
+      "kind": "probe_catalog",
+      "phase": 2,
+      "requests": 60,
+      "medianMs": 2.1244034999999997,
+      "p95Ms": 7.5278987,
+      "errorRate": 0
+    },
+    {
+      "kind": "probe_catalog",
+      "phase": 3,
+      "requests": 61,
+      "medianMs": 1.832773,
+      "p95Ms": 5.460704,
+      "errorRate": 0
+    }
+  ],
+  "checkoutPending": [
+    {
+      "phase": 1,
+      "rate": 1
+    },
+    {
+      "phase": 2,
+      "rate": 1
+    },
+    {
+      "phase": 3,
+      "rate": 1
+    }
+  ],
+  "breakers": [
+    {
+      "second": 0,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 5,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 10,
+      "order": {
+        "inventory": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 15,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 20,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 25,
+      "order": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "cart": "CLOSED"
+      },
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED"
+      }
+    },
+    {
+      "second": 30,
+      "order": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "cart": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 35,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED"
+      }
+    },
+    {
+      "second": 40,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 45,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 50,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 55,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED"
+      }
+    },
+    {
+      "second": 60,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED"
+      }
+    },
+    {
+      "second": 65,
+      "order": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "cart": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 70,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN"
+      }
+    },
+    {
+      "second": 75,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 80,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 85,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 90,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 95,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 100,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 105,
+      "order": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "cart": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "HALF_OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 110,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 115,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 120,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "HALF_OPEN"
+      }
+    },
+    {
+      "second": 125,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "OPEN",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 130,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "inventory": "OPEN",
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED"
+      }
+    },
+    {
+      "second": 135,
+      "order": {
+        "inventory": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 140,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 145,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      }
+    },
+    {
+      "second": 150,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 155,
+      "order": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "cart": "CLOSED"
+      },
+      "gateway": {
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED",
+        "catalog": "CLOSED"
+      }
+    },
+    {
+      "second": 160,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED",
+        "cart": "CLOSED"
+      }
+    },
+    {
+      "second": 165,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 170,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 175,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    },
+    {
+      "second": 180,
+      "order": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED"
+      },
+      "gateway": {
+        "cart": "CLOSED",
+        "catalog": "CLOSED",
+        "inventory": "CLOSED",
+        "order": "CLOSED"
+      }
+    }
+  ]
+}
