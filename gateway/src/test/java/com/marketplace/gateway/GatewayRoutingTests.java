@@ -39,7 +39,8 @@ import org.wiremock.spring.InjectWireMock;
 import org.wiremock.spring.WireMockConfigurationCustomizer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms",
+        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_CATALOG_TIMEOUT=300ms",
+        "GATEWAY_CART_TIMEOUT=300ms",
         "resilience4j.circuitbreaker.configs.default.sliding-window-size=4",
         "resilience4j.circuitbreaker.configs.default.minimum-number-of-calls=4",
         "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=10s"})
@@ -136,14 +137,112 @@ class GatewayRoutingTests {
     }
 
     @Test
-    void catalogUnreachable_returns502Problem() throws Exception {
+    void catalogUnreachable_returns503Problem() throws Exception {
         catalog.stubFor(get(anyUrl()).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
 
         var response = send("/api/products");
 
-        assertThat(response.statusCode()).isEqualTo(502);
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("The catalog is not responding, try again later");
         assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
                 type -> assertThat(type).startsWith("application/problem+json"));
+    }
+
+    @Test
+    void catalogTimeouts_openTheBreaker_thenFallback503IsFast() throws Exception {
+        catalog.stubFor(get(urlMatching("/api/products.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            assertThat(send("/api/products").statusCode()).isEqualTo(503);
+        }
+
+        long started = System.nanoTime();
+        var response = send("/api/products");
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("The catalog is not responding, try again later");
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(elapsedMillis).isLessThan(100);
+        assertThat(catalog.findAll(anyRequestedFor(anyUrl()))).hasSize(4);
+    }
+
+    @Test
+    void cartTimeouts_openTheBreaker_thenFallback503IsFast() throws Exception {
+        cart.stubFor(get(urlMatching("/api/cart.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            assertThat(send("/api/cart").statusCode()).isEqualTo(503);
+        }
+
+        long started = System.nanoTime();
+        var response = send("/api/cart");
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("The cart is not responding, try again later");
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(elapsedMillis).isLessThan(100);
+        assertThat(cart.findAll(anyRequestedFor(anyUrl()))).hasSize(4);
+    }
+
+    // The cart service answers 503 itself when the catalog is down. That is not the cart being down.
+    @Test
+    void cart503s_doNotOpenTheBreaker() throws Exception {
+        cart.stubFor(put(anyUrl()).willReturn(aResponse().withStatus(503).withBody("{}")));
+        for (int i = 0; i < 10; i++) {
+            assertThat(putCartItem().statusCode()).isEqualTo(503);
+        }
+
+        var response = send("/api/cart");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("cart");
+        assertThat(breakers.circuitBreaker("cart").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test
+    void catalogBreakerOpen_cartStillAnswers() throws Exception {
+        catalog.stubFor(get(urlMatching("/api/products.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            send("/api/products");
+        }
+        assertThat(breakers.circuitBreaker("catalog").getState()).isEqualTo(CircuitBreaker.State.OPEN);
+
+        var response = send("/api/cart");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("cart");
+        assertThat(breakers.circuitBreaker("cart").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test
+    void cartBreakerOpen_catalogStillAnswers() throws Exception {
+        cart.stubFor(get(urlMatching("/api/cart.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            send("/api/cart");
+        }
+        assertThat(breakers.circuitBreaker("cart").getState()).isEqualTo(CircuitBreaker.State.OPEN);
+
+        var response = send("/api/products");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("catalog");
+        assertThat(breakers.circuitBreaker("catalog").getState())
+                .isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    // A product that does not exist is an answer, not a failure.
+    @Test
+    void catalog404s_doNotOpenTheBreaker() throws Exception {
+        catalog.stubFor(get(urlMatching("/api/products/.*")).willReturn(aResponse().withStatus(404)));
+        for (int i = 0; i < 10; i++) {
+            assertThat(send("/api/products/" + ID).statusCode()).isEqualTo(404);
+        }
+
+        assertThat(send("/api/products").statusCode()).isEqualTo(200);
+        assertThat(breakers.circuitBreaker("catalog").getState())
+                .isEqualTo(CircuitBreaker.State.CLOSED);
     }
 
     @Test
@@ -307,6 +406,13 @@ class GatewayRoutingTests {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("\"c\"");
         cart.verify(getRequestedFor(urlEqualTo("/v3/api-docs")));
+    }
+
+    private HttpResponse<String> putCartItem() throws IOException, InterruptedException {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/cart/items/" + ID))
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"quantity\":1}"))
+                .header("Content-Type", "application/json").timeout(Duration.ofSeconds(5)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> postTo(String path) throws IOException, InterruptedException {

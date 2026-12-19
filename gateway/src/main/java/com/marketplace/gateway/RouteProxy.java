@@ -17,8 +17,8 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * Proxies one route with its own HTTP client and read timeout (inventory and order each get one).
- * Gateway Server Web MVC only has one global client timeout, which stays as the catalog and cart routes'.
+ * Proxies one route with its own HTTP client and read timeout (catalog, cart, inventory and order each get one).
+ * Gateway Server Web MVC only has one global client timeout, which is left to the API docs routes.
  * Deliberately not a {@link ProxyExchangeHandlerFunction} bean: the gateway looks that type up by
  * class for every other route. Created as a bean per route in {@link Routes}.
  */

@@ -1,11 +1,14 @@
 package com.marketplace.gateway;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,17 +20,21 @@ import org.wiremock.spring.ConfigureWireMock;
 import org.wiremock.spring.EnableWireMock;
 import org.wiremock.spring.InjectWireMock;
 
-/** Levels 1 and 2 of the K5 ladder: no breaker on the inventory and order routes, only its timeout. */
+/** Levels 1 and 2 of the K5 ladder: no breaker on any route, only its timeout. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
 @EnableWireMock({
-        @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL"),
+        @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL",
+                configurationCustomizers = GatewayRoutingTests.Http1Only.class),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
         @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
 class GatewayWithoutBreakerTests {
 
     @LocalServerPort
     int port;
+
+    @InjectWireMock("catalog")
+    WireMockServer catalog;
 
     @InjectWireMock("inventory")
     WireMockServer inventory;
@@ -63,5 +70,18 @@ class GatewayWithoutBreakerTests {
         assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
                 type -> assertThat(type).startsWith("application/problem+json"));
         assertThat(elapsedMillis).isBetween(300L, 900L);
+    }
+
+    @Test
+    void catalogUnreachable_withoutBreaker_returns502Problem() throws Exception {
+        catalog.stubFor(get(anyUrl()).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+        var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+        var response = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/products"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(502);
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
     }
 }

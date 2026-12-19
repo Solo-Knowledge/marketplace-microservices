@@ -32,8 +32,30 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Configuration(proxyBeanMethods = false)
 class Routes {
 
+    static final String CATALOG_BREAKER = "catalog";
+    static final String CART_BREAKER = "cart";
     static final String INVENTORY_BREAKER = "inventory";
     static final String ORDER_BREAKER = "order";
+
+    @Bean
+    RouteProxy catalogProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
+            ObjectProvider<RequestHttpHeadersFilter> requestFilters,
+            ObjectProvider<ResponseHttpHeadersFilter> responseFilters,
+            @Value("${marketplace.gateway.catalog.connect-timeout:1s}") Duration connectTimeout,
+            @Value("${marketplace.gateway.catalog.read-timeout}") Duration readTimeout) {
+        return new RouteProxy("catalog", connectTimeout, readTimeout, restClients, properties, requestFilters,
+                responseFilters);
+    }
+
+    @Bean
+    RouteProxy cartProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
+            ObjectProvider<RequestHttpHeadersFilter> requestFilters,
+            ObjectProvider<ResponseHttpHeadersFilter> responseFilters,
+            @Value("${marketplace.gateway.cart.connect-timeout:1s}") Duration connectTimeout,
+            @Value("${marketplace.gateway.cart.read-timeout}") Duration readTimeout) {
+        return new RouteProxy("cart", connectTimeout, readTimeout, restClients, properties, requestFilters,
+                responseFilters);
+    }
 
     @Bean
     RouteProxy inventoryProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
@@ -93,26 +115,42 @@ class Routes {
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
-    // No breaker, like the catalog route.
     @Bean
-    RouterFunction<ServerResponse> cartRoute(@Value("${marketplace.gateway.cart.url}") String cartUrl) {
-        return route("cart")
-                .route(path("/api/cart", "/api/cart/**"), http())
-                .before(uri(cartUrl))
-                .onError(ResourceAccessException.class, Routes::upstreamFailed)
-                .build();
+    RouterFunction<ServerResponse> cartRoute(RouteProxy cartProxy,
+            @Value("${marketplace.gateway.cart.url}") String cartUrl,
+            @Value("${marketplace.gateway.cart.breaker-enabled}") boolean breakerEnabled) {
+        var builder = route("cart")
+                .route(path("/api/cart", "/api/cart/**"), cartProxy)
+                .before(uri(cartUrl));
+        if (breakerEnabled) {
+            // 503 is left out on purpose: the cart service answers it when the catalog is down while an item
+            // is added, and that must not block reading or emptying the cart. Connection errors and timeouts
+            // arrive as exceptions and always count.
+            builder.filter(circuitBreaker(config -> config.setId(CART_BREAKER)
+                    .setFallbackUri("forward:/fallback/cart")
+                    .setStatusCodes("502", "504")));
+        }
+        return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
     @Bean
-    RouterFunction<ServerResponse> catalogRoute(@Value("${marketplace.gateway.catalog.url}") String catalogUrl) {
-        return route("catalog")
+    RouterFunction<ServerResponse> catalogRoute(RouteProxy catalogProxy,
+            @Value("${marketplace.gateway.catalog.url}") String catalogUrl,
+            @Value("${marketplace.gateway.catalog.breaker-enabled}") boolean breakerEnabled) {
+        var builder = route("catalog")
                 .route(path("/api/products", "/api/products/**", "/api/shops", "/api/shops/**", "/api/seller/shops"),
-                        http())
-                .before(uri(catalogUrl))
-                .onError(ResourceAccessException.class, Routes::upstreamFailed)
-                .build();
+                        catalogProxy)
+                .before(uri(catalogUrl));
+        if (breakerEnabled) {
+            // The catalog calls no other service on these paths, so any 5xx is the catalog itself failing.
+            builder.filter(circuitBreaker(config -> config.setId(CATALOG_BREAKER)
+                    .setFallbackUri("forward:/fallback/catalog")
+                    .setStatusCodes("500", "502", "503", "504")));
+        }
+        return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
+    // Only the API docs still go through the gateway's global client and its GATEWAY_DEFAULT_TIMEOUT.
     @Bean
     RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.catalog.url}") String catalogUrl,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
