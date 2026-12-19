@@ -2,6 +2,7 @@ package com.marketplace.common.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -16,6 +17,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import com.marketplace.common.tracing.TraceContexts;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.trace.data.SpanData;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
@@ -23,7 +29,10 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
@@ -35,9 +44,21 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
-@SpringBootTest
+@SpringBootTest(properties = "management.tracing.sampling.probability=1.0")
+@AutoConfigureTracing
 @Testcontainers
 class OutboxTests {
+
+    static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+    static final String TRACED = "{\"traceparent\":\"00-" + TRACE_ID + "-b7ad6b7169203331-01\"}";
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class SpanExporterConfig {
+        @Bean
+        InMemorySpanExporter spanExporter() {
+            return InMemorySpanExporter.create();
+        }
+    }
 
     /** Single place for the broker image; Compose uses the same tag. */
     static final String KAFKA_IMAGE = "apache/kafka:4.4.0";
@@ -55,6 +76,8 @@ class OutboxTests {
     @Autowired OutboxCleanup cleanup;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired InMemorySpanExporter spans;
+    @Autowired MeterRegistry meters;
 
     TransactionTemplate tx;
 
@@ -62,6 +85,7 @@ class OutboxTests {
     void setUp() {
         tx = new TransactionTemplate(txManager);
         jdbc.update("DELETE FROM outbox");
+        spans.reset();
     }
 
     @Test
@@ -194,6 +218,83 @@ class OutboxTests {
         assertThat(deleted).isEqualTo(1);
         List<UUID> left = jdbc.queryForList("SELECT id FROM outbox", UUID.class);
         assertThat(left).containsExactlyInAnyOrder(recentSent, unsent).doesNotContain(oldSent);
+    }
+
+    @Test
+    void publishBatch_tracedRow_sendsTraceparentOfTheSameTrace() {
+        String topic = "test-events-" + UUID.randomUUID();
+        createTopic(topic);
+        tx.executeWithoutResult(status -> outbox.append(topic, "o-5", "Type0", Map.of("n", 0), TRACED));
+        Instant created = jdbc.queryForObject("SELECT created_at FROM outbox", Timestamp.class).toInstant();
+
+        assertThat(publisher.publishBatch()).isEqualTo(1);
+
+        ConsumerRecord<String, String> record = readAtLeast(topic, 1).get(0);
+        assertThat(header(record, TraceContexts.TRACEPARENT)).contains(TRACE_ID);
+        await().atMost(30, TimeUnit.SECONDS).until(() -> !outboxSpans().isEmpty());
+        SpanData span = outboxSpans().get(0);
+        assertThat(span.getName()).isEqualTo("outbox Type0");
+        assertThat(span.getKind()).isEqualTo(SpanKind.PRODUCER);
+        assertThat(span.getTraceId()).isEqualTo(TRACE_ID);
+        assertThat(Math.abs(Duration.between(created, Instant.ofEpochSecond(0,
+                span.getStartEpochNanos())).toNanos())).isLessThan(Duration.ofMillis(1).toNanos());
+    }
+
+    @Test
+    void publishBatch_untracedRow_hasNoTraceparentHeader() {
+        String topic = "test-events-" + UUID.randomUUID();
+        createTopic(topic);
+        tx.executeWithoutResult(status -> outbox.append(topic, "o-6", "Type0", Map.of("n", 0), null));
+
+        assertThat(publisher.publishBatch()).isEqualTo(1);
+
+        assertThat(readAtLeast(topic, 1).get(0).headers().lastHeader(TraceContexts.TRACEPARENT)).isNull();
+    }
+
+    @Test
+    void publishBatch_notAcknowledged_exportsNoSpan() {
+        String topic = "test-events-" + UUID.randomUUID();
+        createTopic(topic);
+        tx.executeWithoutResult(status -> outbox.append(topic, "o-7", "Type0", Map.of("n", 0), TRACED));
+
+        kafka.getDockerClient().pauseContainerCmd(kafka.getContainerId()).exec();
+        try {
+            assertThat(publisher.publishBatch()).isZero();
+        } finally {
+            kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec();
+        }
+        // Spans are exported in batches, so give an unwanted one time to arrive.
+        await().during(Duration.ofSeconds(3)).atMost(10, TimeUnit.SECONDS).until(() -> outboxSpans().isEmpty());
+
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        int sent = 0;
+        while (sent < 1 && System.nanoTime() < deadline) {
+            sent += publisher.publishBatch();
+        }
+        assertThat(sent).isEqualTo(1);
+        await().atMost(30, TimeUnit.SECONDS).until(() -> outboxSpans().size() == 1);
+        await().during(Duration.ofSeconds(2)).atMost(10, TimeUnit.SECONDS).until(() -> outboxSpans().size() == 1);
+    }
+
+    @Test
+    void metrics_reportUnsentRowsAndTheAgeOfTheOldest() {
+        String topic = "test-events-" + UUID.randomUUID();
+        createTopic(topic);
+        jdbc.update("INSERT INTO outbox (id, aggregatetype, aggregateid, type, payload, created_at) "
+                + "VALUES (?, ?, 'k', 'T', '{}'::jsonb, now() - interval '60 seconds')", UUID.randomUUID(), topic);
+        tx.executeWithoutResult(status -> outbox.append(topic, "k", "T", Map.of("n", 1)));
+
+        assertThat(meters.get("marketplace.outbox.unsent").gauge().value()).isEqualTo(2.0);
+        assertThat(meters.get("marketplace.outbox.oldest.age").gauge().value()).isBetween(60.0, 70.0);
+
+        assertThat(publisher.publishBatch()).isEqualTo(2);
+
+        assertThat(meters.get("marketplace.outbox.unsent").gauge().value()).isEqualTo(0.0);
+        assertThat(meters.get("marketplace.outbox.oldest.age").gauge().value()).isEqualTo(0.0);
+    }
+
+    private List<SpanData> outboxSpans() {
+        return spans.getFinishedSpanItems().stream().filter(s -> s.getName().startsWith("outbox ")).toList();
     }
 
     private UUID insertRaw(Instant sentAt) {

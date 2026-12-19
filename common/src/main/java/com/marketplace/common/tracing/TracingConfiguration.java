@@ -10,7 +10,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 public class TracingConfiguration {
 
-    /** Tests run without tracing beans, hence the no-op fallbacks. */
+    /**
+     * The no-op fallbacks are for apps without a tracer. {@code @SpringBootTest} only stops the export; a {@code Tracer}
+     * still exists, but it records spans only with {@code @AutoConfigureTracing}.
+     */
     @Bean
     public TraceContexts traceContexts(ObjectProvider<Tracer> tracer, ObjectProvider<Propagator> propagator,
                                        JsonMapper jsonMapper) {
