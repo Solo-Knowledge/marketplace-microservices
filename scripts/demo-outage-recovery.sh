@@ -153,8 +153,8 @@ docker compose stop order >/dev/null
 echo "Order service stopped"
 request 200 GET "/api/products?page=0&size=5"
 echo "GET /api/products answered 200"
-# The first requests after the catalog's restart in part 3 may still fail (the catalog route has no
-# breaker; the cause is not known), so retry for up to 60 s.
+# The first requests after the catalog's restart in part 3 may still fail (the cause is not
+# known), so retry for up to 60 s.
 deadline=$((SECONDS + 60))
 until [[ $(call PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}') == 200 ]]; do
     ((SECONDS < deadline)) || fail "PUT /api/cart/items with the order service down: still not 200: $(cat "$BODY")"

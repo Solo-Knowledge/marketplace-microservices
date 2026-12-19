@@ -24,13 +24,12 @@ spring:
       imperative:
         factory: jdk
       connect-timeout: 1s
-      # The global read timeout, for the catalog and cart routes. Checkout lives in the order
-      # service, which has its own timeout below.
+      # The global read timeout, now only for the API docs: every /api route has its own timeout below.
       read-timeout: ${GATEWAY_DEFAULT_TIMEOUT:10s}
   cloud:
     circuitbreaker:
       resilience4j:
-        # The inventory client's read timeout bounds each call; no second timer on top of it.
+        # Each route's read timeout bounds its calls; no second timer on top of it.
         disable-time-limiter: true
       bulkhead:
         resilience4j:
@@ -39,6 +38,8 @@ marketplace:
   gateway:
     catalog:
       url: ${CATALOG_URL:http://localhost:8089}
+      read-timeout: ${GATEWAY_CATALOG_TIMEOUT:2s}
+      breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
     inventory:
       url: ${INVENTORY_URL:http://localhost:8082}
       read-timeout: ${GATEWAY_INVENTORY_TIMEOUT:2s}
@@ -49,6 +50,8 @@ marketplace:
       breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
     cart:
       url: ${CART_URL:http://localhost:8088}
+      read-timeout: ${GATEWAY_CART_TIMEOUT:5s}
+      breaker-enabled: ${GATEWAY_BREAKER_ENABLED:true}
     # Checkout, Buy now and pay share one token bucket per buyer.
     rate-limit:
       enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
@@ -67,6 +70,14 @@ resilience4j:
         slow-call-duration-threshold: 2s
         wait-duration-in-open-state: 10s
     instances:
+      catalog:
+        base-config: default
+        # Equal to the route's timeout.
+        slow-call-duration-threshold: 2s
+      cart:
+        base-config: default
+        # Equal to the route's timeout: the cart calls the catalog to show product details.
+        slow-call-duration-threshold: 5s
       inventory:
         base-config: default
       order:
