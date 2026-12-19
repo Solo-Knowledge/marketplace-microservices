@@ -2,7 +2,9 @@ package com.marketplace.common.messaging;
 
 import java.time.Duration;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.common.TopicPartition;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -30,11 +32,15 @@ public class KafkaErrorHandling {
 
     @Bean
     public DefaultErrorHandler kafkaErrorHandler(
-            KafkaTemplate<String, String> kafkaOperations,
+            KafkaTemplate<String, String> kafkaOperations, ObjectProvider<MeterRegistry> meters,
             @Value("${marketplace.kafka.retry-interval:3s}") Duration retryInterval,
             @Value("${marketplace.kafka.transient-initial:1s}") Duration transientInitial) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaOperations,
-                (record, e) -> new TopicPartition(record.topic() + "-dlt", record.partition()));
+                (record, e) -> {
+                    meters.ifAvailable(registry -> registry.counter("marketplace.dead.letters", "topic", record.topic())
+                            .increment());
+                    return new TopicPartition(record.topic() + "-dlt", record.partition());
+                });
 
         ExponentialBackOff transientBackOff = new ExponentialBackOff(transientInitial.toMillis(), 2.0);
         transientBackOff.setMaxInterval(TRANSIENT_MAX_INTERVAL.toMillis());
