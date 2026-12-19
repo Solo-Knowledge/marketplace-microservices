@@ -222,6 +222,7 @@ observability_up() {
 # trace_id_of ORDER_ID: prints the 32-character id of the trace the order was placed in
 trace_id_of() {
     local context trace_id
+    [[ $1 =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || fail "not a UUID: '$1'"
     context=$(docker compose exec -T postgres psql -U orders -d orders -tA \
         -c "SELECT trace_context FROM orders WHERE id = '$1'") || fail "could not read order $1"
     trace_id=$(jq -r '.traceparent // empty' <<<"${context:-null}" 2>/dev/null | cut -d- -f2)

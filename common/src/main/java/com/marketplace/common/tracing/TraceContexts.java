@@ -17,7 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Carries a trace across work that waits in a database: an outbox row, a payment attempt, a shipment, an order
- * waiting for its buyer. The stored form is the JSON object Debezium can read too, {@code {"traceparent":"00-…"}}.
+ * waiting for its buyer. The stored form is the JSON object {@code {"traceparent":"00-…"}}; whether Debezium
+ * reads that format from {@code tracingspancontext} is unverified, so check it before moving to CDC.
  * A missing or unreadable context never fails the work; it only leaves it untraced.
  */
 public class TraceContexts {
