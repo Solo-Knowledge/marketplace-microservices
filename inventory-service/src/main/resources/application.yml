@@ -22,6 +22,9 @@ spring:
     consumer:
       group-id: inventory-service
       auto-offset-reset: earliest
+    listener:
+      # A message is handled in the trace of its traceparent header, so what it causes joins that trace.
+      observation-enabled: true
     producer:
       acks: all
       properties:

@@ -47,6 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(TestcontainersConfiguration.class)
 class ShippingTests {
 
+    static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+
     @Autowired
     KafkaTemplate<String, String> kafkaTemplate;
 
@@ -131,6 +133,33 @@ class ShippingTests {
     }
 
     @Test
+    void confirmedOrder_isDispatchedAndDeliveredInItsTrace() {
+        send(UUID.randomUUID(), "OrderSellerConfirmed", snapshot(orderId), orderId,
+                "00-" + TRACE_ID + "-b7ad6b7169203331-01");
+        await().atMost(30, TimeUnit.SECONDS).until(() -> shipmentRows(orderId) == 1);
+        jdbcTemplate.update("UPDATE shipments SET dispatch_at = now() WHERE order_id = ?", orderId);
+        assertThat(job.runDue()).isEqualTo(1);
+        jdbcTemplate.update("UPDATE shipments SET deliver_at = now() WHERE order_id = ?", orderId);
+        assertThat(job.runDue()).isEqualTo(1);
+
+        assertThat(outboxTraceContext("ShipmentDispatched")).contains(TRACE_ID);
+        assertThat(outboxTraceContext("ShipmentDelivered")).contains(TRACE_ID);
+    }
+
+    @Test
+    void shipmentWithoutTrace_isStillDelivered() {
+        jdbcTemplate.update("INSERT INTO shipments (order_id, status, dispatch_at) VALUES (?, 'SCHEDULED', now())",
+                orderId);
+        assertThat(job.runDue()).isEqualTo(1);
+        jdbcTemplate.update("UPDATE shipments SET deliver_at = now() WHERE order_id = ?", orderId);
+
+        assertThat(job.runDue()).isEqualTo(1);
+
+        assertThat(status(orderId)).isEqualTo("DELIVERED");
+        assertThat(outboxTraceContext("ShipmentDelivered")).isNull();
+    }
+
+    @Test
     void sellerConfirmedTwiceUnderNewMessageIds_createsOneShipment() {
         var first = UUID.randomUUID();
         var second = UUID.randomUUID();
@@ -210,11 +239,23 @@ class ShippingTests {
     }
 
     private void send(UUID messageId, String type, String payload, UUID key) {
+        send(messageId, type, payload, key, null);
+    }
+
+    private void send(UUID messageId, String type, String payload, UUID key, String traceparent) {
         var record = new ProducerRecord<>("order-events", key.toString(), payload);
         record.headers().add(new RecordHeader(MessageHeaderNames.MESSAGE_ID,
                 messageId.toString().getBytes(StandardCharsets.UTF_8)));
         record.headers().add(new RecordHeader(MessageHeaderNames.MESSAGE_TYPE, type.getBytes(StandardCharsets.UTF_8)));
+        if (traceparent != null) {
+            record.headers().add(new RecordHeader("traceparent", traceparent.getBytes(StandardCharsets.UTF_8)));
+        }
         kafkaTemplate.send(record).join();
+    }
+
+    private String outboxTraceContext(String type) {
+        return jdbcTemplate.queryForObject("SELECT tracingspancontext FROM outbox WHERE aggregateid = ? AND type = ?",
+                String.class, orderId.toString(), type);
     }
 
     private Integer shipmentRows(UUID id) {

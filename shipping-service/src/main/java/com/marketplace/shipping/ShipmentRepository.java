@@ -3,6 +3,7 @@ package com.marketplace.shipping;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -10,14 +11,19 @@ import org.springframework.data.repository.query.Param;
 
 interface ShipmentRepository extends JpaRepository<Shipment, UUID> {
 
-    /** One shipment per order: a second insert for the same order does nothing. */
+    /**
+     * One shipment per order: a second insert for the same order does nothing.
+     *
+     * @param traceContext the trace the job moves the shipment in, later
+     */
     @Modifying
     @Query(value = """
-            INSERT INTO shipments (order_id, status, dispatch_at)
-            VALUES (:orderId, 'SCHEDULED', now() + make_interval(secs => :delaySeconds))
+            INSERT INTO shipments (order_id, status, dispatch_at, trace_context)
+            VALUES (:orderId, 'SCHEDULED', now() + make_interval(secs => :delaySeconds), :traceContext)
             ON CONFLICT (order_id) DO NOTHING
             """, nativeQuery = true)
-    int createIfAbsent(@Param("orderId") UUID orderId, @Param("delaySeconds") double delaySeconds);
+    int createIfAbsent(@Param("orderId") UUID orderId, @Param("delaySeconds") double delaySeconds,
+                       @Param("traceContext") @Nullable String traceContext);
 
     /** Locks one due shipment; another runner skips the rows this one holds. */
     @Query(value = """

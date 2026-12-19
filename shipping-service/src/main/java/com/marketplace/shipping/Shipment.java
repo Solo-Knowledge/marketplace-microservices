@@ -5,6 +5,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "shipments")
@@ -29,6 +30,8 @@ class Shipment {
 
     private Instant updatedAt;
 
+    private @Nullable String traceContext;
+
     protected Shipment() {
     }
 
@@ -42,5 +45,9 @@ class Shipment {
 
     String getTrackingCode() {
         return trackingCode;
+    }
+
+    @Nullable String getTraceContext() {
+        return traceContext;
     }
 }

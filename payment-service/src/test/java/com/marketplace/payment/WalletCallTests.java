@@ -19,6 +19,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.marketplace.common.messaging.MessageHeaderNames;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -64,6 +65,9 @@ class WalletCallTests {
 
     private static final String DEBITS = "/wallets/buyer-1/debits";
 
+    static final String STORED = "{\"traceparent\":\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\"}";
+    static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+
     @InjectWireMock("wallet")
     WireMockServer wallet;
 
@@ -81,6 +85,9 @@ class WalletCallTests {
 
     @Autowired
     JsonMapper json;
+
+    @Autowired
+    MeterRegistry meters;
 
     final UUID attemptId = UUID.randomUUID();
     final UUID orderId = UUID.randomUUID();
@@ -288,6 +295,68 @@ class WalletCallTests {
         assertThat(tries()).isEqualTo(2);
     }
 
+    @Test
+    void charge_callsTheWalletAndAnswersInTheTraceOfTheCommand() {
+        walletAnswers("SUCCEEDED");
+        var messageId = UUID.randomUUID();
+        send(messageId, charge(attemptId, orderId, "buyer-1", "25.00"),
+                "00-" + TRACE_ID + "-b7ad6b7169203331-01");
+        await().atMost(30, TimeUnit.SECONDS).until(() -> attemptRows() == 1);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT trace_context FROM payment_attempts WHERE id = ?",
+                String.class, attemptId)).contains(TRACE_ID);
+
+        assertThat(runner.runDue()).isEqualTo(1);
+
+        assertThat(status()).isEqualTo("SUCCEEDED");
+        assertThat(debitRequests()).singleElement()
+                .satisfies(request -> assertThat(request.getHeader("traceparent")).contains(TRACE_ID));
+        assertThat(outboxTraceContext("PaymentSucceeded")).contains(TRACE_ID);
+    }
+
+    @Test
+    void walletDownThenUp_everyTryIsInTheSameTrace() {
+        wallet.stubFor(post(DEBITS).inScenario("down").whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)).willSetStateTo("up"));
+        wallet.stubFor(post(DEBITS).inScenario("down").whenScenarioStateIs("up")
+                .willReturn(answer("SUCCEEDED")));
+        insertDueAttempt(STORED);
+
+        runner.runDue();
+        assertThat(status()).isEqualTo("PENDING");
+        makeDue();
+        runner.runDue();
+
+        assertThat(status()).isEqualTo("SUCCEEDED");
+        assertThat(debitRequests()).hasSize(2)
+                .allSatisfy(request -> assertThat(request.getHeader("traceparent")).contains(TRACE_ID));
+    }
+
+    @Test
+    void attemptWithoutTrace_isStillCharged() {
+        walletAnswers("SUCCEEDED");
+        insertDueAttempt(null);
+
+        assertThat(runner.runDue()).isEqualTo(1);
+
+        assertThat(status()).isEqualTo("SUCCEEDED");
+        assertThat(debitRequests()).hasSize(1);
+    }
+
+    @Test
+    void openAttempts_areReportedByStatus() {
+        insertDueAttempt();
+        jdbcTemplate.update("""
+                INSERT INTO payment_attempts (id, order_id, buyer_id, amount, status, tries, next_try_at,
+                                              created_at, updated_at)
+                VALUES (?, ?, 'buyer-1', 25.00, 'NEEDS_REVIEW', 1, now(), now(), now())
+                """, UUID.randomUUID(), UUID.randomUUID());
+
+        assertThat(meters.get("marketplace.payments.open").tag("status", "PENDING").gauge().value()).isEqualTo(1.0);
+        assertThat(meters.get("marketplace.payments.open").tag("status", "NEEDS_REVIEW").gauge().value())
+                .isEqualTo(1.0);
+    }
+
     // --- helpers
 
     record Event(String type, JsonNode body) {
@@ -302,11 +371,20 @@ class WalletCallTests {
     }
 
     private void insertDueAttempt() {
+        insertDueAttempt(null);
+    }
+
+    private void insertDueAttempt(String traceContext) {
         jdbcTemplate.update("""
                 INSERT INTO payment_attempts (id, order_id, buyer_id, amount, status, tries, next_try_at,
-                                              created_at, updated_at)
-                VALUES (?, ?, 'buyer-1', 25.00, 'PENDING', 0, now(), now(), now())
-                """, attemptId, orderId);
+                                              created_at, updated_at, trace_context)
+                VALUES (?, ?, 'buyer-1', 25.00, 'PENDING', 0, now(), now(), now(), ?)
+                """, attemptId, orderId, traceContext);
+    }
+
+    private String outboxTraceContext(String type) {
+        return jdbcTemplate.queryForObject("SELECT tracingspancontext FROM outbox WHERE aggregateid = ? AND type = ?",
+                String.class, orderId.toString(), type);
     }
 
     private void makeDue() {
@@ -354,11 +432,18 @@ class WalletCallTests {
     }
 
     private void send(UUID messageId, String payload) {
+        send(messageId, payload, null);
+    }
+
+    private void send(UUID messageId, String payload, String traceparent) {
         var record = new ProducerRecord<>("payment-commands", orderId.toString(), payload);
         record.headers().add(new RecordHeader(MessageHeaderNames.MESSAGE_ID,
                 messageId.toString().getBytes(StandardCharsets.UTF_8)));
         record.headers().add(new RecordHeader(MessageHeaderNames.MESSAGE_TYPE,
                 "ChargePayment".getBytes(StandardCharsets.UTF_8)));
+        if (traceparent != null) {
+            record.headers().add(new RecordHeader("traceparent", traceparent.getBytes(StandardCharsets.UTF_8)));
+        }
         kafkaTemplate.send(record).join();
     }
 

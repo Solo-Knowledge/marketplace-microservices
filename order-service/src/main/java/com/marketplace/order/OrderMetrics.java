@@ -22,6 +22,7 @@ class OrderMetrics {
         this.reservation = Timer.builder("marketplace.order.reservation")
                 .description("From placing an order to its stock being reserved")
                 .publishPercentileHistogram()
+                .serviceLevelObjectives(Duration.ofSeconds(1))
                 .minimumExpectedValue(Duration.ofMillis(10))
                 .maximumExpectedValue(Duration.ofMinutes(5))
                 .register(registry);

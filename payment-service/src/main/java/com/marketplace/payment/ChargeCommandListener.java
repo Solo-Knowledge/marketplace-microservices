@@ -4,6 +4,7 @@ import com.marketplace.common.messaging.IdempotentConsumer;
 import com.marketplace.common.messaging.InboundMessage;
 import com.marketplace.common.messaging.InvalidMessageException;
 import com.marketplace.common.messaging.Topics;
+import com.marketplace.common.tracing.TraceContexts;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -24,10 +25,13 @@ class ChargeCommandListener {
 
     private final IdempotentConsumer idempotentConsumer;
     private final PaymentAttemptRepository attempts;
+    private final TraceContexts traces;
 
-    ChargeCommandListener(IdempotentConsumer idempotentConsumer, PaymentAttemptRepository attempts) {
+    ChargeCommandListener(IdempotentConsumer idempotentConsumer, PaymentAttemptRepository attempts,
+                          TraceContexts traces) {
         this.idempotentConsumer = idempotentConsumer;
         this.attempts = attempts;
+        this.traces = traces;
     }
 
     @KafkaListener(topics = Topics.PAYMENT_COMMANDS, groupId = "payment-service")
@@ -48,7 +52,7 @@ class ChargeCommandListener {
             // The same attempt may arrive under another message id; it is still one attempt.
             if (!attempts.existsById(command.attemptId())) {
                 attempts.save(new PaymentAttempt(command.attemptId(), command.orderId(), command.buyerId(),
-                        command.amount(), Instant.now()));
+                        command.amount(), Instant.now(), traces.current()));
             }
         });
     }
