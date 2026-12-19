@@ -4,6 +4,7 @@ import com.marketplace.common.messaging.IdempotentConsumer;
 import com.marketplace.common.messaging.InboundMessage;
 import com.marketplace.common.messaging.InvalidMessageException;
 import com.marketplace.common.messaging.Topics;
+import com.marketplace.common.tracing.TraceContexts;
 import java.time.Duration;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -24,12 +25,15 @@ class SellerConfirmedListener {
 
     private final IdempotentConsumer idempotentConsumer;
     private final ShipmentRepository shipments;
+    private final TraceContexts traces;
     private final double dispatchDelaySeconds;
 
     SellerConfirmedListener(IdempotentConsumer idempotentConsumer, ShipmentRepository shipments,
+                            TraceContexts traces,
                             @Value("${marketplace.shipping.dispatch-delay}") Duration dispatchDelay) {
         this.idempotentConsumer = idempotentConsumer;
         this.shipments = shipments;
+        this.traces = traces;
         this.dispatchDelaySeconds = dispatchDelay.toMillis() / 1000.0;
     }
 
@@ -46,7 +50,7 @@ class SellerConfirmedListener {
         }
         idempotentConsumer.process(message, m -> {
             // The same order may arrive under another message id; it is still one shipment.
-            shipments.createIfAbsent(event.orderId(), dispatchDelaySeconds);
+            shipments.createIfAbsent(event.orderId(), dispatchDelaySeconds, traces.current());
         });
     }
 }

@@ -2,6 +2,7 @@ package com.marketplace.payment;
 
 import com.marketplace.common.messaging.Outbox;
 import com.marketplace.common.messaging.Topics;
+import com.marketplace.common.tracing.TraceContexts;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -39,17 +40,19 @@ class AttemptRunner {
     private final PaymentAttemptRepository attempts;
     private final Wallet wallet;
     private final Outbox outbox;
+    private final TraceContexts traces;
     private final TransactionTemplate tx;
     private final double leaseSeconds;
     private final Duration maxBackoff;
 
-    AttemptRunner(PaymentAttemptRepository attempts, Wallet wallet, Outbox outbox,
+    AttemptRunner(PaymentAttemptRepository attempts, Wallet wallet, Outbox outbox, TraceContexts traces,
                   PlatformTransactionManager txManager,
                   @Value("${marketplace.payment.claim-lease:60s}") Duration claimLease,
                   @Value("${marketplace.payment.max-backoff:30s}") Duration maxBackoff) {
         this.attempts = attempts;
         this.wallet = wallet;
         this.outbox = outbox;
+        this.traces = traces;
         this.tx = new TransactionTemplate(txManager);
         this.leaseSeconds = claimLease.toMillis() / 1000.0;
         this.maxBackoff = maxBackoff;
@@ -73,16 +76,21 @@ class AttemptRunner {
             return 0;
         }
         for (PaymentAttempt attempt : claimed) {
-            WalletAnswer answer;
-            try {
-                answer = wallet.debit(attempt.getBuyerId(), attempt.getId(), attempt.getAmount());
-            } catch (RuntimeException e) {
-                retryLater(attempt, e);
-                continue;
-            }
-            settle(attempt.getId(), answer);
+            // Every try joins the trace of the command, however long after it the wallet is called.
+            traces.continueIn(attempt.getTraceContext(), "charge wallet", () -> charge(attempt));
         }
         return claimed.size();
+    }
+
+    private void charge(PaymentAttempt attempt) {
+        WalletAnswer answer;
+        try {
+            answer = wallet.debit(attempt.getBuyerId(), attempt.getId(), attempt.getAmount());
+        } catch (RuntimeException e) {
+            retryLater(attempt, e);
+            return;
+        }
+        settle(attempt.getId(), answer);
     }
 
     private void retryLater(PaymentAttempt attempt, RuntimeException e) {

@@ -6,6 +6,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "payment_attempts")
@@ -37,10 +38,14 @@ class PaymentAttempt {
 
     private Instant updatedAt;
 
+    private @Nullable String traceContext;
+
     protected PaymentAttempt() {
     }
 
-    PaymentAttempt(UUID id, UUID orderId, String buyerId, BigDecimal amount, Instant now) {
+    /** @param traceContext the trace of the command; the wallet is called in it, later, by a job */
+    PaymentAttempt(UUID id, UUID orderId, String buyerId, BigDecimal amount, Instant now,
+                   @Nullable String traceContext) {
         this.id = id;
         this.orderId = orderId;
         this.buyerId = buyerId;
@@ -49,6 +54,7 @@ class PaymentAttempt {
         this.nextTryAt = now;
         this.createdAt = now;
         this.updatedAt = now;
+        this.traceContext = traceContext;
     }
 
     UUID getId() {
@@ -73,5 +79,9 @@ class PaymentAttempt {
 
     int getTries() {
         return tries;
+    }
+
+    @Nullable String getTraceContext() {
+        return traceContext;
     }
 }

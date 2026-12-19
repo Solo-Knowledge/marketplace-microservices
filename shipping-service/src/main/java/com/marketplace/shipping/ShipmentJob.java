@@ -2,6 +2,7 @@ package com.marketplace.shipping;
 
 import com.marketplace.common.messaging.Outbox;
 import com.marketplace.common.messaging.Topics;
+import com.marketplace.common.tracing.TraceContexts;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,13 +29,16 @@ class ShipmentJob {
 
     private final ShipmentRepository shipments;
     private final Outbox outbox;
+    private final TraceContexts traces;
     private final TransactionTemplate tx;
     private final double deliveryDelaySeconds;
 
-    ShipmentJob(ShipmentRepository shipments, Outbox outbox, PlatformTransactionManager txManager,
+    ShipmentJob(ShipmentRepository shipments, Outbox outbox, TraceContexts traces,
+                PlatformTransactionManager txManager,
                 @Value("${marketplace.shipping.delivery-delay}") Duration deliveryDelay) {
         this.shipments = shipments;
         this.outbox = outbox;
+        this.traces = traces;
         this.tx = new TransactionTemplate(txManager);
         this.deliveryDelaySeconds = deliveryDelay.toMillis() / 1000.0;
     }
@@ -58,6 +62,12 @@ class ShipmentJob {
         if (shipment == null) {
             return false;
         }
+        // Still in the transaction that locked the row: the messages join the trace of the order.
+        traces.continueIn(shipment.getTraceContext(), "advance shipment", () -> advance(shipment));
+        return true;
+    }
+
+    private void advance(Shipment shipment) {
         UUID orderId = shipment.getOrderId();
         String key = orderId.toString();
         if (Shipment.SCHEDULED.equals(shipment.getStatus())) {
@@ -69,7 +79,6 @@ class ShipmentJob {
             outbox.append(Topics.SHIPPING_EVENTS, key, "ShipmentDelivered",
                     new ShipmentDelivered(orderId, shipment.getTrackingCode()));
         }
-        return true;
     }
 
     private static String trackingCode() {
