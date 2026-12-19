@@ -1,6 +1,7 @@
 package com.marketplace.order;
 
 import com.marketplace.common.error.UnprocessableException;
+import com.marketplace.common.tracing.TraceContexts;
 import com.marketplace.order.OrderDtos.OrderResponse;
 import com.marketplace.order.remote.Inventory;
 import com.marketplace.order.remote.InventoryDtos.Claim;
@@ -33,15 +34,17 @@ class FlashSaleOrders {
     private final OrderRepository orders;
     private final SagaCommands commands;
     private final OrderEvents events;
+    private final TraceContexts traces;
     private final TransactionTemplate transaction;
 
     FlashSaleOrders(Inventory inventory, Catalog catalog, OrderRepository orders, SagaCommands commands,
-            OrderEvents events, PlatformTransactionManager transactionManager) {
+            OrderEvents events, TraceContexts traces, PlatformTransactionManager transactionManager) {
         this.inventory = inventory;
         this.catalog = catalog;
         this.orders = orders;
         this.commands = commands;
         this.events = events;
+        this.traces = traces;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -100,7 +103,7 @@ class FlashSaleOrders {
     private OrderResponse save(Claim claim, String buyerId, Product product) {
         OrderLine line = new OrderLine(product.productId(), product.name(), claim.price(), 1);
         Order order = orders.save(Order.forFlashSale(claim.flashSaleId(), buyerId, product.shopId(),
-                product.shopName(), product.ownerId(), line));
+                product.shopName(), product.ownerId(), line).tracedBy(traces.current()));
         commands.reserveStock(order);
         // The flush in publish is where a second order of the same buyer for the same sale fails.
         events.publish(order, "OrderPlaced");

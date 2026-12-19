@@ -91,7 +91,7 @@ class OrderService {
             return OrderResponse.from(order);
         }
         order.cancel(CancelReason.BUYER_CANCELLED);
-        commands.releaseStock(order.getId());
+        commands.releaseStock(order);
         events.publish(order, "OrderCancelled");
         return OrderResponse.from(order);
     }
@@ -136,7 +136,7 @@ class OrderService {
     void paymentSucceeded(UUID orderId, UUID attemptId) {
         currentAttempt(orderId, attemptId, "PaymentSucceeded").ifPresent(order -> {
             order.paymentSucceeded();
-            commands.commitStock(order.getId());
+            commands.commitStock(order);
             events.publish(order, "OrderPaid");
         });
     }
@@ -147,7 +147,7 @@ class OrderService {
         currentAttempt(orderId, attemptId, "PaymentFailed").ifPresent(order -> {
             order.paymentFailed(reason, now);
             if (order.getStatus() == OrderStatus.CANCELLED) {
-                commands.releaseStock(order.getId());
+                commands.releaseStock(order);
                 events.publish(order, "OrderCancelled");
             } else {
                 events.publish(order, "OrderPaymentFailed");
@@ -233,7 +233,7 @@ class OrderService {
             return false;
         }
         order.cancel(CancelReason.PAYMENT_EXPIRED);
-        commands.releaseStock(order.getId());
+        commands.releaseStock(order);
         events.publish(order, "OrderCancelled");
         return true;
     }

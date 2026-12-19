@@ -1,6 +1,7 @@
 package com.marketplace.order;
 
 import com.marketplace.common.error.UnprocessableException;
+import com.marketplace.common.tracing.TraceContexts;
 import com.marketplace.order.OrderDtos.CheckoutOrder;
 import com.marketplace.order.OrderDtos.CheckoutResponse;
 import com.marketplace.order.remote.Catalog;
@@ -34,16 +35,18 @@ class CheckoutService {
     private final OrderRepository orders;
     private final SagaCommands commands;
     private final OrderEvents events;
+    private final TraceContexts traces;
     private final TransactionTemplate transaction;
 
     CheckoutService(Carts carts, Catalog catalog, Checkouts checkouts, OrderRepository orders, SagaCommands commands, OrderEvents events,
-            PlatformTransactionManager transactionManager) {
+            TraceContexts traces, PlatformTransactionManager transactionManager) {
         this.carts = carts;
         this.catalog = catalog;
         this.checkouts = checkouts;
         this.orders = orders;
         this.commands = commands;
         this.events = events;
+        this.traces = traces;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -110,7 +113,7 @@ class CheckoutService {
                 .map(line -> toOrderLine(line, products.get(line.productId())))
                 .toList();
         Order order = orders.save(new Order(checkoutId, buyerId, first.shopId(), first.shopName(),
-                first.ownerId(), lines, cartVersion));
+                first.ownerId(), lines, cartVersion).tracedBy(traces.current()));
         commands.reserveStock(order);
         events.publish(order, "OrderPlaced");
         return CheckoutOrder.from(order);
