@@ -396,6 +396,11 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/marketplace-dashboards/orders.json
+    volumes:
+      # "Đơn hàng và Saga" and "Service", provisioned at startup (observability/dashboards).
+      - ./observability/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/marketplace.yaml:ro
+      - ./observability/dashboards:/otel-lgtm/marketplace-dashboards:ro
     mem_limit: 2g
     ports:
       - "3000:3000" # Grafana
