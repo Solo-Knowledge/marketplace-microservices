@@ -74,6 +74,17 @@ Lỗi trong listener được xử lý theo loại: `InvalidMessageException` v�
 
 Thêm file `V<n+1>__mo_ta.sql` trong `src/main/resources/db/migration/` của service, với tên mô tả bằng tiếng Anh như các file hiện có. Không sửa migration đã commit, kể cả comment: Flyway kiểm tra checksum và app sẽ không khởi động. Hibernate chạy ở chế độ `validate`, nên entity phải khớp schema.
 
+### Thêm job có việc chờ trong database
+
+Việc được ghi vào một dòng để một job làm sau (như `payment_attempts`, `shipments`) thì mất ngữ cảnh trace, trừ khi lưu nó:
+
+1. Thêm cột `trace_context VARCHAR(512)` bằng migration mới.
+2. Lúc ghi dòng, lưu `traces.current()` (đang trong request hay listener) vào cột đó, cùng transaction.
+3. Trong job, bọc việc bằng `traces.continueIn(row.getTraceContext(), "<tên span>", () -> …)`. Xem `AttemptRunner` (payment) và `ShipmentJob` (shipping).
+4. Ngữ cảnh `NULL` hay hỏng thì việc vẫn phải chạy; viết test cho dòng không có ngữ cảnh.
+
+Message đi qua `Outbox.append` thì đã tự mang trace; với đơn, dùng `traces.continuing(order.getTraceContext())` để lệnh nằm trong trace của hành trình (xem `SagaCommands`).
+
 ### Gọi sang service khác
 
 Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng message. Nếu có:
@@ -90,7 +101,9 @@ Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng
 
 - [ ] `pom.xml` gốc: thêm vào `<modules>`
 - [ ] `Dockerfile`: dòng `COPY <service>/pom.xml`, cổng ở `EXPOSE`, danh sách `MODULE` ở comment đầu. Thiếu dòng `COPY` thì **mọi** image đều build hỏng
-- [ ] `compose.yaml`: service, `mem_limit`, biến môi trường, mật khẩu database ở service `postgres`
+- [ ] `compose.yaml`: service, `mem_limit`, biến môi trường, mật khẩu database ở service `postgres`; `<<: *telemetry` trong `environment` để nhận `TELEMETRY_ENABLED`, `TRACING_SAMPLING`, `OTLP_URL` từ neo `x-telemetry`
+- [ ] `application.yml`: chép khối `management` (tracing, OTLP, tắt observation của `tasks.scheduled.execution` và `spring.security`) và khối `logging.level` của exporter từ `shipping-service`; `spring.kafka.listener.observation-enabled: true` nếu nghe Kafka. Thiếu thì service vắng mặt trong trace và dashboard
+- [ ] `pom.xml` của service: `spring-boot-starter-opentelemetry` đến qua `common`; service không dùng `common` (như `gateway`, `web`, `wallet-provider`) phải tự khai báo
 - [ ] `postgres/init/01-databases.sh`: database và user, nếu cần
 - [ ] `redis/users.acl`: user chỉ được dùng khoá có tiền tố của service, nếu cần
 - [ ] `keycloak/marketplace-realm.json`: client riêng, nếu service gọi `/internal/**`

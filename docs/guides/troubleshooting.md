@@ -21,6 +21,8 @@ docker compose logs --tail 100 order      # thay bằng tên service trong Compo
 | `404` khi gọi `/internal/**` qua gateway | Đúng thiết kế | Để debug, gọi thẳng cổng của service bằng token có vai trò `service` |
 | `429` ở checkout, "Mua ngay" hay thanh toán | Rate limit, mặc định 5 request/giây mỗi người | Đợi theo `Retry-After`; khi đo tải, đặt `GATEWAY_RATE_LIMIT_ENABLED=false` và tạo lại gateway |
 | `503` dù service phía sau đã sống lại | Circuit breaker còn mở (10 s) | Đợi, hoặc xem [trạng thái breaker](#circuit-breaker) |
+| Grafana không có trace hay metrics | Thiếu `TELEMETRY_ENABLED=true`, hoặc `lgtm` vừa được tạo lại (không có volume) | Lệnh bật ở [README](../../README.md#quan-sát-hệ-thống); log của exporter đã bị hạ mức nên không báo lỗi |
+| `check-dashboards.sh` báo `no series` | Không có traffic trong phút vừa qua | Chạy `smoke.sh` hay `trace-order.sh` rồi chạy lại |
 | Nhận `200` nhưng giỏ chưa rỗng | Giỏ được xoá sau, qua Kafka | Bình thường trong chốc lát; nếu kéo dài, xem [đơn bị kẹt](#đơn-bị-kẹt) |
 | Không có email | Email đi sau event, hoặc message lỗi | Xem `http://localhost:8025`, rồi log `notification` |
 | Đổi email trên Keycloak nhưng thư vẫn tới địa chỉ cũ | Notification nhớ địa chỉ tới khi khởi động lại | `docker compose restart notification` |
@@ -28,6 +30,21 @@ docker compose logs --tail 100 order      # thay bằng tên service trong Compo
 | `cannot find symbol` với class của `common` | Bản `common` trong `~/.m2` đã cũ | Thêm `-am`, hoặc `./mvnw install -DskipTests` |
 
 ## Đơn bị kẹt
+
+**Bắt đầu bằng trace của đơn**, nếu stack chạy với telemetry ([Quan sát hệ thống](../../README.md#quan-sát-hệ-thống)). Mọi việc của một đơn nằm trong một trace, kể cả lúc đơn chờ trong outbox, trong lần thử thanh toán hay vận đơn:
+
+```bash
+bash scripts/trace-order.sh <orderId>   # in link Grafana; trượt thì in các service còn thiếu trong trace
+```
+
+Hoặc lấy `trace_context` của đơn (`SELECT trace_context FROM orders WHERE id = '…'` trong database `orders`) rồi dán trace id vào Explore, datasource Tempo, ở `http://localhost:3000`. Đọc trace:
+
+- Service cuối cùng có span là nơi đơn dừng; service thiếu hẳn là chưa nhận được gì.
+- Span `outbox <type>` dài nghĩa là message nằm lâu trong bảng `outbox` (Kafka chết, hoặc publisher đứng).
+- Khoảng hở trước một span server (bên gọi đã gửi, bên nhận chưa bắt đầu) là chờ thread, chờ CPU, hoặc cả JVM đứng. Khoảng hở chừng 10 s ở một service mà không có log nào: xem `jvm_gc_pause_max_seconds{gc="MarkSweepCompact"}` trong Prometheus (`http://localhost:9090`); trên runner đó là Full GC khi container sát `mem_limit` ([journal giai đoạn 6](../journal/phase-6-observability-and-resilience.md)).
+- `docker compose logs | grep <traceId>` cho log của đơn đó trên mọi service.
+
+Đơn tạo trước giai đoạn 6 hay khi `lgtm` không chạy thì không có trace trong Tempo; đi thẳng tới phần SQL dưới đây.
 
 Trạng thái đơn cho biết đang chờ ai:
 
@@ -73,11 +90,13 @@ docker compose exec postgres psql -U payment -d payment -c \
 ## Circuit breaker
 
 ```bash
-curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway gọi order, inventory
+curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway: bốn route order, inventory, catalog, cart
 curl -s localhost:8084/actuator/circuitbreakers | jq   # order gọi catalog, cart, inventory
 ```
 
 `OPEN` nghĩa là gần đây quá nhiều lời gọi lỗi hoặc chậm, nên lời gọi mới bị từ chối ngay. Sau 10 s nó cho vài lời gọi thử đi qua. Hãy tìm lý do service đích chậm thay vì nới ngưỡng.
+
+Ở gateway, Catalog hay Cart không phản hồi thì trả `503` ("The catalog is not responding…", "The cart is not responding…"); breaker của mỗi route độc lập, nên Catalog mở không chặn Cart và ngược lại. Breaker của Cart không tính `503` của cart-service (cart trả `503` khi chính Catalog chết). Dashboard "Service" (`http://localhost:3000/d/services`) vẽ trạng thái mọi breaker theo thời gian.
 
 ## Sau khi chạy script chaos
 
@@ -99,4 +118,4 @@ Cần làm khi đổi sang nhánh có database mới. `--remove-orphans` dọn c
 
 ## Vẫn chưa ra
 
-Xem "Giới hạn đã biết" trong journal [giai đoạn 4](../journal/phase-4-event-driven-saga.md) và [giai đoạn 5](../journal/phase-5-concurrency-and-load.md): một số hành vi lạ đã được ghi lại, kể cả vài cái chưa rõ nguyên nhân.
+Xem "Giới hạn đã biết" trong journal [giai đoạn 4](../journal/phase-4-event-driven-saga.md), [giai đoạn 5](../journal/phase-5-concurrency-and-load.md) và [giai đoạn 6](../journal/phase-6-observability-and-resilience.md): một số hành vi lạ đã được ghi lại, kể cả vài cái chưa rõ nguyên nhân.

@@ -31,6 +31,7 @@ Giữ `-am`: thiếu nó, Maven dùng bản `common` đã cài trong `~/.m2`, c�
 - **Mỗi service chỉ đọc database của chính nó.** Cần dữ liệu của bên khác thì gọi `/internal/**` bằng token service, hoặc nghe event.
 - **Gọi HTTP sang service khác ở ngoài transaction** (xem `CheckoutService`). Ngoại lệ có chủ đích: notification tra Keycloak và gửi SMTP bên trong `process`, chấp nhận email trùng hơn là mất (ADR-005).
 - **Đơn `PAYING` không bao giờ bị huỷ**: tiền có thể đã bị trừ. Order là nơi duy nhất quyết định trạng thái đơn và hạn chót (ADR-005).
+- **Việc chờ trong database mang theo trace của nó** (`TraceContexts`). Thiếu trace không bao giờ làm hỏng việc.
 - **Migration đã commit là bất biến**, kể cả comment, vì Flyway kiểm tra checksum. Sửa schema bằng file `V<n+1>__*.sql` mới.
 - **Gateway không xác thực.** Service phía sau kiểm tra JWT; `SecurityConfig` của chúng kết thúc bằng `denyAll()`, nên endpoint mới phải được khai báo ở đó.
 

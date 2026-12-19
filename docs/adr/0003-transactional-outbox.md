@@ -35,6 +35,7 @@ outbox(id UUID PK, seq BIGINT GENERATED ALWAYS AS IDENTITY, aggregatetype (= top
 - `seq` để gửi đúng thứ tự ghi: mọi dòng ghi trong cùng một transaction có cùng `created_at`, vì `now()` của PostgreSQL trả về lúc bắt đầu transaction.
 - `sent_at` để đánh dấu đã gửi và để dọn.
 - `tracingspancontext` để sẵn cho giai đoạn 6, hiện chưa ghi gì.
+  *Đính chính 2026-12-19: từ giai đoạn 6 cột này được ghi (`{"traceparent":"00-…"}`) và `OutboxPublisher` tiếp tục trace từ đó; xem [ADR-008](0008-traces-across-database-waits.md).*
 
 **Gửi.** `OutboxPublisher.publishBatch()` chạy mỗi `marketplace.outbox.poll-interval`; không đặt thuộc tính này thì lấy biến môi trường `OUTBOX_POLL_INTERVAL` (Compose truyền cho order, inventory và payment), mặc định 200 ms. Mỗi lượt:
 
