@@ -1,0 +1,12 @@
+# Grafana provisioning (mounted by compose.yaml into the lgtm container): the marketplace dashboards,
+# read from files so that a change to the JSON in this repository shows up after a restart of lgtm.
+apiVersion: 1
+
+providers:
+  - name: marketplace
+    folder: Marketplace
+    type: file
+    # Edits made in the Grafana UI cannot be saved over a provisioned file: change the JSON here instead.
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/marketplace-dashboards
