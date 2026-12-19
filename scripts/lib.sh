@@ -206,6 +206,7 @@ PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
 
 # observability_up [SERVICE...]: the stack with telemetry on, then waits until Grafana and Tempo answer.
 # Other variables in the caller's environment are passed on to Compose, as with chaos_up.
+# It does not wait for the apps, which Compose may have just recreated: call wait_healthy before using them.
 observability_up() {
     TELEMETRY_ENABLED=true docker compose --profile observability up -d "$@" ||
         fail "docker compose --profile observability up failed"
