@@ -127,3 +127,10 @@ springdoc:
         url: /v3/api-docs/order
       - name: cart
         url: /v3/api-docs/cart
+logging:
+  level:
+    # With telemetry on and the collector down, every failed export would log a stack trace (about 390
+    # lines a minute per service). The cost: a broken exporter no longer shows in the logs, only as
+    # traces and metrics missing from Grafana.
+    io.micrometer.registry.otlp.OtlpMeterRegistry: ERROR
+    io.opentelemetry.exporter.internal.http.HttpExporter: "OFF"
