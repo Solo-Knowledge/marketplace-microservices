@@ -208,7 +208,7 @@
     {
       "type": "state-timeline",
       "title": "Trạng thái circuit breaker",
-      "description": "Theo service và tên breaker. Đóng: gọi bình thường. Nửa mở: đang thử lại. Mở: từ chối mọi lời gọi.",
+      "description": "Theo service và tên breaker. Đóng: gọi bình thường. Nửa mở: đang thử lại. Mở: từ chối mọi lời gọi. Mỗi điểm là trạng thái tệ nhất trong khoảng ngay trước nó, nên một lần mở ngắn hơn bước vẽ vẫn hiện ra.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -272,7 +272,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "2 * max by (service_name, name) (resilience4j_circuitbreaker_state{service_name=~\"$service\", state=~\"open|forced_open\"}) + max by (service_name, name) (resilience4j_circuitbreaker_state{service_name=~\"$service\", state=\"half_open\"})",
+          "expr": "2 * max by (service_name, name) (max_over_time(resilience4j_circuitbreaker_state{service_name=~\"$service\", state=~\"open|forced_open\"}[$__interval])) + max by (service_name, name) (max_over_time(resilience4j_circuitbreaker_state{service_name=~\"$service\", state=\"half_open\"}[$__interval]))",
           "legendFormat": "{{service_name}} / {{name}}",
           "refId": "A"
         }

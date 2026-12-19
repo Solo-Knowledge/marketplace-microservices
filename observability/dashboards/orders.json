@@ -384,7 +384,7 @@
     {
       "type": "timeseries",
       "title": "Đơn đang chờ service khác",
-      "description": "PENDING: chờ inventory giữ hàng. PAYING: chờ payment trả kết quả.",
+      "description": "PENDING: chờ inventory giữ hàng. PAYING: chờ payment trả kết quả. Mỗi điểm là số lớn nhất trong khoảng ngay trước nó, để một lần chờ ngắn không bị bỏ sót.",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -414,7 +414,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (marketplace_orders_waiting)",
+          "expr": "sum by (status) (max_over_time(marketplace_orders_waiting[$__interval]))",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -434,7 +434,7 @@
     {
       "type": "timeseries",
       "title": "Lần thử thanh toán đang mở",
-      "description": "PENDING: chờ ví trả lời. NEEDS_REVIEW: không biết tiền đã bị trừ hay chưa, cần người xem.",
+      "description": "PENDING: chờ ví trả lời. NEEDS_REVIEW: không biết tiền đã bị trừ hay chưa, cần người xem. Mỗi điểm là số lớn nhất trong khoảng ngay trước nó.",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -480,7 +480,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (marketplace_payments_open)",
+          "expr": "sum by (status) (max_over_time(marketplace_payments_open[$__interval]))",
           "legendFormat": "{{status}}",
           "refId": "A"
         }

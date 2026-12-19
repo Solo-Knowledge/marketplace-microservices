@@ -17,6 +17,7 @@ for file in "${DASHBOARDS[@]}"; do
     # Panels inside a collapsed row sit in the row's own "panels" array: recurse into every level.
     while IFS=$'\t' read -r title expr; do
         expr=${expr//\$__rate_interval/1m}
+        expr=${expr//\$__interval/1m}
         expr=${expr//\$service/.*}
         curl -sS --max-time 10 -o "$BODY" --get --data-urlencode "query=$expr" "$PROMETHEUS_URL/api/v1/query" ||
             fail "$(basename "$file") / $title: Prometheus ($PROMETHEUS_URL) did not answer"
