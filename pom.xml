@@ -79,6 +79,7 @@
         <module>inventory-service</module>
         <module>cart-service</module>
         <module>order-service</module>
+        <module>order-query-service</module>
         <module>gateway</module>
         <module>web</module>
     </modules>
