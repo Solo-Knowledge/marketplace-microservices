@@ -1,14 +1,17 @@
 package com.marketplace.orderquery;
 
 import com.marketplace.common.web.PageResponse;
+import com.marketplace.orderquery.OrderDtos.BuyerOrderResponse;
 import com.marketplace.orderquery.OrderDtos.LineResponse;
 import com.marketplace.orderquery.OrderDtos.OrderResponse;
 import com.marketplace.orderquery.OrderDtos.OrderSummary;
+import com.marketplace.orderquery.OrderDtos.TimelineEntry;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +53,7 @@ class OrderViews {
         return PageResponse.from(new PageImpl<>(content, page, total));
     }
 
-    Optional<OrderResponse> oneForBuyer(UUID orderId, String buyerId) {
+    Optional<BuyerOrderResponse> oneForBuyer(UUID orderId, String buyerId) {
         List<OrderResponse> found = jdbc.sql("SELECT " + COLUMNS + " FROM orders WHERE order_id = :id AND buyer_id = :buyerId")
                 .param("id", orderId)
                 .param("buyerId", buyerId)
@@ -59,25 +62,76 @@ class OrderViews {
         if (found.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(withLines(found).getFirst());
+        List<TimelineEntry> timeline = jdbc.sql("""
+                        SELECT event_type, status, cancel_reason, payment_failure, tracking_code, occurred_at
+                        FROM order_timeline WHERE order_id = :id ORDER BY version""")
+                .param("id", orderId)
+                .query((rs, row) -> new TimelineEntry(rs.getString("event_type"), rs.getString("status"),
+                        rs.getString("cancel_reason"), rs.getString("payment_failure"),
+                        rs.getString("tracking_code"), instant(rs, "occurred_at")))
+                .list();
+        return Optional.of(new BuyerOrderResponse(withLines(found).getFirst(), timeline));
     }
 
-    PageResponse<OrderResponse> forSeller(UUID shopId, @Nullable OrderStatus status, String sellerId, Pageable page) {
-        String filter = " WHERE shop_id = :shopId AND seller_id = :sellerId"
-                + (status == null ? "" : " AND status = :status");
-        var select = jdbc.sql("SELECT " + COLUMNS + " FROM orders" + filter + NEWEST_FIRST
-                        + " LIMIT :limit OFFSET :offset")
-                .param("shopId", shopId).param("sellerId", sellerId)
-                .param("limit", page.getPageSize()).param("offset", page.getOffset());
-        var count = jdbc.sql("SELECT count(*) FROM orders" + filter)
-                .param("shopId", shopId).param("sellerId", sellerId);
-        if (status != null) {
-            select = select.param("status", status.name());
-            count = count.param("status", status.name());
+    PageResponse<OrderResponse> forSeller(UUID shopId, String sellerId, OrderFilter filter, Pageable page) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        StringBuilder where = new StringBuilder(" WHERE shop_id = :shopId AND seller_id = :sellerId");
+        params.put("shopId", shopId);
+        params.put("sellerId", sellerId);
+        if (filter.status() != null) {
+            where.append(" AND status = :status");
+            params.put("status", filter.status().name());
         }
-        List<OrderResponse> orders = select.query((rs, row) -> detail(rs, List.of())).list();
-        long total = count.query(Long.class).single();
+        DayRange days = new DayRange(filter.from(), filter.to());
+        if (days.start() != null) {
+            where.append(" AND created_at >= :start");
+            params.put("start", days.start());
+        }
+        if (days.end() != null) {
+            where.append(" AND created_at < :end");
+            params.put("end", days.end());
+        }
+        if (filter.minTotal() != null) {
+            where.append(" AND total >= :minTotal");
+            params.put("minTotal", filter.minTotal());
+        }
+        if (filter.maxTotal() != null) {
+            where.append(" AND total <= :maxTotal");
+            params.put("maxTotal", filter.maxTotal());
+        }
+        List<String> words = words(filter.q());
+        for (int i = 0; i < words.size(); i++) {
+            // One LIKE per word: unlike LIKE ALL (array), this form can use the trigram index.
+            where.append(" AND search_text LIKE :word").append(i);
+            params.put("word" + i, "%" + words.get(i) + "%");
+        }
+        List<OrderResponse> orders = jdbc.sql("SELECT " + COLUMNS + " FROM orders" + where + NEWEST_FIRST
+                        + " LIMIT :limit OFFSET :offset")
+                .params(params)
+                .param("limit", page.getPageSize())
+                .param("offset", page.getOffset())
+                .query((rs, row) -> detail(rs, List.of()))
+                .list();
+        long total = jdbc.sql("SELECT count(*) FROM orders" + where).params(params).query(Long.class).single();
         return PageResponse.from(new PageImpl<>(withLines(orders), page, total));
+    }
+
+    /**
+     * The words of a search text, folded exactly as {@code search_text} was written (the database does it, so
+     * the two cannot drift) and escaped for LIKE. Escaping comes after folding because unaccent itself can
+     * produce a percent sign.
+     */
+    private List<String> words(@Nullable String q) {
+        if (q == null) {
+            return List.of();
+        }
+        String printable = q.replaceAll("\\p{Cntrl}", " ");
+        String folded = jdbc.sql("SELECT lower(unaccent(normalize(:q, NFC)))").param("q", printable)
+                .query(String.class).single();
+        return Arrays.stream(folded.split("\\s+"))
+                .filter(word -> !word.isEmpty())
+                .map(word -> word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
+                .toList();
     }
 
     /** One query for the lines of every order in the list, not one per order. */

@@ -1,5 +1,6 @@
 package com.marketplace.orderquery;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -25,5 +26,13 @@ final class OrderDtos {
 
     record LineResponse(UUID productId, String productName, BigDecimal unitPrice, int quantity,
             BigDecimal lineTotal) {
+    }
+
+    record TimelineEntry(String type, String status, @Nullable String cancelReason, @Nullable String paymentFailure,
+            @Nullable String trackingCode, Instant at) {
+    }
+
+    /** The order plus its history; only the buyer's single-order read has it. */
+    record BuyerOrderResponse(@JsonUnwrapped OrderResponse order, List<TimelineEntry> timeline) {
     }
 }
