@@ -154,7 +154,7 @@ class CartPageTests {
 
         assertThat(result).hasStatusOk();
         assertThat(result).bodyText().contains("Đang giữ hàng", "hx-get=\"/orders/" + pending + "/status?seen=PENDING:\"",
-                "hx-trigger=\"every 3s\"");
+                "hx-trigger=\"every 3s\"", "/orders/" + pending + "?placed=1");
     }
 
     @Test
