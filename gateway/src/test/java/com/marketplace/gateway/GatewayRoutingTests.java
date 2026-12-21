@@ -40,7 +40,7 @@ import org.wiremock.spring.WireMockConfigurationCustomizer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_CATALOG_TIMEOUT=300ms",
-        "GATEWAY_CART_TIMEOUT=300ms",
+        "GATEWAY_CART_TIMEOUT=300ms", "GATEWAY_ORDER_QUERY_TIMEOUT=300ms",
         "resilience4j.circuitbreaker.configs.default.sliding-window-size=4",
         "resilience4j.circuitbreaker.configs.default.minimum-number-of-calls=4",
         "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=10s"})
@@ -49,7 +49,8 @@ import org.wiremock.spring.WireMockConfigurationCustomizer;
                 configurationCustomizers = GatewayRoutingTests.Http1Only.class),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
         @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL"),
-        @ConfigureWireMock(name = "cart", baseUrlProperties = "CART_URL")})
+        @ConfigureWireMock(name = "cart", baseUrlProperties = "CART_URL"),
+        @ConfigureWireMock(name = "orderQuery", baseUrlProperties = "ORDER_QUERY_URL")})
 class GatewayRoutingTests {
 
     static final String ID = "7f3c1c1e-0000-4000-8000-000000000001";
@@ -68,6 +69,9 @@ class GatewayRoutingTests {
 
     @InjectWireMock("cart")
     WireMockServer cart;
+
+    @InjectWireMock("orderQuery")
+    WireMockServer orderQuery;
 
     @Autowired
     CircuitBreakerRegistry breakers;
@@ -93,6 +97,8 @@ class GatewayRoutingTests {
         order.resetAll();
         order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
         order.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
+        orderQuery.resetAll();
+        orderQuery.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order-query\"}")));
         cart.resetAll();
         cart.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"cart\"}")));
         cart.stubFor(put(anyUrl()).willReturn(okJson("{\"from\":\"cart\"}")));
@@ -131,7 +137,7 @@ class GatewayRoutingTests {
             assertThat(response.headers().firstValue("Content-Type")).as(path).hasValueSatisfying(
                     type -> assertThat(type).startsWith("application/problem+json"));
         }
-        for (var backend : List.of(catalog, inventory, order, cart)) {
+        for (var backend : List.of(catalog, inventory, order, cart, orderQuery)) {
             assertThat(received(backend)).isEmpty();
         }
     }
@@ -315,23 +321,72 @@ class GatewayRoutingTests {
     }
 
     @Test
-    void orderPaths_goToOrderService() throws Exception {
-        String id = ID;
-        for (String path : List.of("/api/orders", "/api/orders/" + id, "/api/seller/shops/" + id + "/orders")) {
+    void orderReads_goToOrderQuery() throws Exception {
+        for (String path : List.of("/api/orders", "/api/orders/" + ID, "/api/seller/shops/" + ID + "/orders")) {
             var response = send(path);
 
             assertThat(response.statusCode()).as(path).isEqualTo(200);
-            assertThat(response.body()).as(path).contains("order");
-            order.verify(getRequestedFor(urlEqualTo(path)));
+            assertThat(response.body()).as(path).contains("order-query");
+            orderQuery.verify(getRequestedFor(urlEqualTo(path)));
         }
-        assertThat(postTo("/api/checkout").statusCode()).isEqualTo(200);
-        assertThat(postTo("/api/orders/" + id + "/pay").statusCode()).isEqualTo(200);
-        assertThat(postTo("/api/flash-sales/" + id + "/orders").statusCode()).isEqualTo(200);
-        order.verify(postRequestedFor(urlEqualTo("/api/checkout")));
-        order.verify(postRequestedFor(urlEqualTo("/api/orders/" + id + "/pay")));
-        order.verify(postRequestedFor(urlEqualTo("/api/flash-sales/" + id + "/orders")));
+        assertThat(order.getAllServeEvents()).isEmpty();
         assertThat(catalog.getAllServeEvents()).isEmpty();
         assertThat(inventory.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void orderCommands_goToOrderService() throws Exception {
+        List<String> paths = List.of("/api/checkout", "/api/orders/" + ID + "/pay", "/api/orders/" + ID + "/cancel",
+                "/api/orders/" + ID + "/confirm", "/api/flash-sales/" + ID + "/orders");
+        for (String path : paths) {
+            assertThat(postTo(path).statusCode()).as(path).isEqualTo(200);
+            order.verify(postRequestedFor(urlEqualTo(path)));
+        }
+        assertThat(orderQuery.getAllServeEvents()).isEmpty();
+        assertThat(catalog.getAllServeEvents()).isEmpty();
+        assertThat(inventory.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void orderQueryTimeouts_openTheBreaker_commandsStillWork() throws Exception {
+        orderQuery.stubFor(get(urlMatching("/api/orders.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        for (int i = 0; i < 4; i++) {
+            assertThat(send("/api/orders").statusCode()).isEqualTo(503);
+        }
+
+        long started = System.nanoTime();
+        var response = send("/api/orders");
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("Orders cannot be shown right now");
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(elapsedMillis).isLessThan(100);
+        assertThat(orderQuery.findAll(anyRequestedFor(anyUrl()))).hasSize(4);
+        assertThat(postTo("/api/orders/" + ID + "/pay").statusCode()).isEqualTo(200);
+        assertThat(breakers.circuitBreaker("order").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test
+    void orderBreakerOpen_readsStillWork() throws Exception {
+        breakers.circuitBreaker("order").transitionToOpenState();
+
+        var response = send("/api/orders");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("order-query");
+    }
+
+    @Test
+    void orderQueryApiDocs_areProxied() throws Exception {
+        orderQuery.stubFor(get("/v3/api-docs")
+                .willReturn(okJson("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"q\"}}")));
+
+        var response = send("/v3/api-docs/order-query");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"q\"");
     }
 
     // The order service answers 503 when the catalog is down during checkout. That is not the order
@@ -343,7 +398,7 @@ class GatewayRoutingTests {
             assertThat(postTo("/api/checkout").statusCode()).isEqualTo(503);
         }
 
-        var response = send("/api/orders/abc");
+        var response = postTo("/api/orders/abc/pay");
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("order");
@@ -352,13 +407,13 @@ class GatewayRoutingTests {
 
     @Test
     void orderTimeouts_openTheBreaker_thenFallback503IsFast() throws Exception {
-        order.stubFor(get(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        order.stubFor(post(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
         for (int i = 0; i < 4; i++) {
-            assertThat(send("/api/orders/abc").statusCode()).isEqualTo(503);
+            assertThat(postTo("/api/orders/abc/pay").statusCode()).isEqualTo(503);
         }
 
         long started = System.nanoTime();
-        var response = send("/api/orders/abc");
+        var response = postTo("/api/orders/abc/pay");
         long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
 
         assertThat(response.statusCode()).isEqualTo(503);
