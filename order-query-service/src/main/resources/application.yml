@@ -1,0 +1,75 @@
+server:
+  port: 8090
+  tomcat:
+    mbeanregistry:
+      enabled: true
+spring:
+  application:
+    name: order-query-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: order-query-service
+      auto-offset-reset: earliest
+    listener:
+      # A message is handled in the trace of its traceparent header, so what it causes joins that trace.
+      observation-enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/order_query
+    username: order_query
+    password: ${ORDER_QUERY_DB_PASSWORD:order_query}
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/marketplace}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/marketplace/protocol/openid-connect/certs}
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+    export:
+      # Only the OTLP exporter: management.tracing.export.enabled would also stop propagation, and the
+      # trace context the services store and pass on would be lost whenever telemetry is off.
+      otlp:
+        enabled: ${TELEMETRY_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_URL:http://localhost:4318}/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: ${TELEMETRY_ENABLED:false}
+        url: ${OTLP_URL:http://localhost:4318}/v1/metrics
+        step: 10s
+        base-time-unit: seconds
+  logging:
+    export:
+      enabled: false
+  observations:
+    enable:
+      # The outbox polls every 200 ms: a span for each run would bury the real traces.
+      tasks.scheduled.execution: false
+      spring.security: false
+  metrics:
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true
+      slo:
+        "[http.server.requests]": 250ms
+logging:
+  level:
+    # With telemetry on and the collector down, every failed export would log a stack trace (about 390
+    # lines a minute per service). The cost: a broken exporter no longer shows in the logs, only as
+    # traces and metrics missing from Grafana.
+    io.micrometer.registry.otlp.OtlpMeterRegistry: ERROR
+    io.opentelemetry.exporter.internal.http.HttpExporter: "OFF"
