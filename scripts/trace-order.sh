@@ -11,7 +11,7 @@ KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 FAIL_PREFIX="TRACE FAILED"
 TRACE_TIMEOUT=60
 EXPECTED_SERVICES=(gateway order-service inventory-service payment-service wallet-provider shipping-service
-    cart-service notification-service)
+    cart-service notification-service order-query-service)
 source "$(dirname "$0")/lib.sh"
 
 place_order() {

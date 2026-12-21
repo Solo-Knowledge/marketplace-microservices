@@ -34,6 +34,7 @@ seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer20) || fail "no token for buyer20"
 buyer_sub=$(sub_of "$buyer")
 wait_order_routed "$buyer"
+wait_order_query_routed "$buyer"
 
 run="m1-$(date +%s)"
 request 201 POST /api/shops "$seller" "{\"name\":\"M1 shop\",\"slug\":\"$run\"}"
@@ -72,8 +73,7 @@ until (($(tries_of) >= 2)); do
     sleep 1
 done
 tries=$(tries_of)
-request 200 GET "/api/orders/$order" "$buyer"
-expect '.status == "PAYING"'
+wait_status "$order" PAYING "$buyer"
 debits=$(debits_of "$buyer_sub")
 ((debits == debits_before + 1)) || fail "expected 1 new debit while the wallet is slow, got $((debits - debits_before))"
 balance=$(wallet_balance "$buyer_sub")

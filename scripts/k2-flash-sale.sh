@@ -37,10 +37,6 @@ SLOTS=10
 STOCK=100
 REALM_URL="$KEYCLOAK_URL/admin/realms/marketplace"
 
-sql() { # sql DATABASE QUERY
-    docker compose exec -T postgres psql -U "$1" -d "$1" -tA -c "$2"
-}
-
 echo "Recreating inventory, order and gateway: strategy=$strategy virtual threads=${VIRTUAL_THREADS:-false}"
 FLASH_SALE_CLAIM_STRATEGY="$strategy" ORDER_FLASH_SALE_PAYMENT_DEADLINE=20s VIRTUAL_THREADS="${VIRTUAL_THREADS:-false}" \
     docker compose up -d inventory order gateway
@@ -48,7 +44,9 @@ wait_healthy "$BASE_URL"
 wait_healthy "$INVENTORY_URL"
 wait_healthy "$ORDER_URL"
 seller=$(token seller1) || fail "no token for seller1"
-wait_order_routed "$(token buyer1)" # GET /api/orders is for buyers
+buyer1=$(token buyer1) || fail "no token for buyer1"
+wait_order_routed "$buyer1" # both probes need a buyer
+wait_order_query_routed "$buyer1"
 echo "Load average: $(cut -d' ' -f1-3 /proc/loadavg)"
 
 admin_token() {

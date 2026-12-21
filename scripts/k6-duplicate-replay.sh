@@ -3,8 +3,8 @@
 # 1. Runs 3 orders to DELIVERED (the carrier runs with 2 s delays during the script), 1 to CANCELLED (buyer) and 1 to CANCELLED (out of stock).
 # 2. Snapshots those orders (id, status, version), the stock, the payment attempts, the outbox rows, the
 #    shipments, the number of emails in Mailpit per order, the wallet balance of buyer1 and the wallet debits of this run (matched by merchant_txn_id): a replayed
-#    payment message must not debit the wallet again.
-# 3. Stops order, inventory, payment, cart, shipping and notification, resets every consumer group to the earliest offset.
+#    payment message must not debit the wallet again; and the read model of order-query (orders, lines, timeline).
+# 3. Stops order, order-query, inventory, payment, cart, shipping and notification, resets every consumer group to the earliest offset.
 # 4. Starts them again, waits until the lag is 0 and snapshots again: the two snapshots must be identical.
 # The snapshots are limited to the orders of this run, so unrelated activity (payment deadlines of older
 # orders) cannot change them. Whatever the script stops it starts again.
@@ -18,12 +18,12 @@ CART_URL="${CART_URL:-http://localhost:8088}"
 INVENTORY_URL="${INVENTORY_URL:-http://localhost:8082}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:8083}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
+ORDER_QUERY_URL="${ORDER_QUERY_URL:-http://localhost:8090}"
 SHIPPING_URL="${SHIPPING_URL:-http://localhost:8086}"
 NOTIFICATION_URL="${NOTIFICATION_URL:-http://localhost:8087}"
 FAIL_PREFIX="K6 FAILED"
 source scripts/lib.sh
 
-KAFKA_BIN=/opt/kafka/bin
 # group -> topics it reads
 declare -A GROUP_TOPICS=(
     [order-service]="inventory-events payment-events shipping-events"
@@ -32,20 +32,16 @@ declare -A GROUP_TOPICS=(
     [cart-service]="order-events"
     [shipping-service]="order-events"
     [notification-service]="order-events"
+    [order-query-service]="order-events"
 )
 
 restore() {
     rm -f "$BODY"
-    docker compose start cart inventory payment order notification >/dev/null 2>&1 || true
+    docker compose start cart inventory payment order order-query notification >/dev/null 2>&1 || true
     # Back to the default delays (this recreates the container only if the delays were changed).
     docker compose up -d shipping >/dev/null 2>&1 || true
 }
 trap restore EXIT
-
-# psql DATABASE SQL: unaligned, no headers
-sql() {
-    docker compose exec -T postgres psql -U "$1" -d "$1" -tA -c "$2"
-}
 
 clear_cart() {
     request 200 GET /api/cart "$buyer"
@@ -110,31 +106,24 @@ snapshot() {
         echo "inventory: $(sql inventory "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
         echo "payment: $(sql payment "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
         echo "shipping: $(sql shipping "SELECT count(*) FROM outbox WHERE aggregateid IN ($ids)")"
+        echo "# order-query: orders"
+        sql order_query "SELECT order_id, status, coalesce(cancel_reason, '-'), coalesce(payment_failure, '-'),
+            coalesce(tracking_code, '-'), total, version, coalesce(paid_at::text, '-'), updated_at, search_text
+            FROM orders WHERE order_id IN ($ids) ORDER BY order_id"
+        echo "# order-query: order_lines"
+        sql order_query "SELECT order_id, position, product_id, product_name, unit_price, quantity
+            FROM order_lines WHERE order_id IN ($ids) ORDER BY order_id, position"
+        echo "# order-query: order_timeline"
+        sql order_query "SELECT order_id, version, event_type, status, coalesce(cancel_reason, '-'),
+            coalesce(payment_failure, '-'), coalesce(tracking_code, '-'), occurred_at
+            FROM order_timeline WHERE order_id IN ($ids) ORDER BY order_id, version"
     } >"$1"
-}
-
-# total_lag GROUP: the summed LAG of the group, or "none" while it has no partitions assigned yet
-# (an empty partition without a committed offset counts as lag 0)
-total_lag() {
-    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
-        --describe --group "$1" 2>/dev/null |
-        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($6 ~ /^[0-9]+$/) { lag += $6; rows++ } else { bad = 1 } }
-            END { if (rows == 0 || bad) print "none"; else print lag }'
-}
-
-# offsets GROUP: "<sum of CURRENT-OFFSET> <sum of LOG-END-OFFSET> <sum of LAG>" over the group's partitions;
-# "none" while the group has no committed offsets (a "-" counts as unknown, except on a partition that is empty)
-offsets() {
-    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
-        --describe --group "$1" 2>/dev/null |
-        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
-            END { if (rows == 0 || bad) print "none"; else print c, e, l }'
 }
 
 seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer1) || fail "no token for buyer1"
 WALLET_URL="${WALLET_URL:-http://localhost:8085}"
-for url in "$BASE_URL" "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$WALLET_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
+for url in "$BASE_URL" "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$ORDER_QUERY_URL" "$WALLET_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url"
 done
 
@@ -202,8 +191,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
     echo "Before the reset: $group at offset $current of $end (lag 0)"
 done
 
-echo "Stopping order, inventory, payment, cart, shipping and notification"
-docker compose stop order inventory payment cart shipping notification >/dev/null
+echo "Stopping order, order-query, inventory, payment, cart, shipping and notification"
+docker compose stop order order-query inventory payment cart shipping notification >/dev/null
 for group in "${!GROUP_TOPICS[@]}"; do
     topics=()
     for topic in ${GROUP_TOPICS[$group]}; do
@@ -220,8 +209,8 @@ for group in "${!GROUP_TOPICS[@]}"; do
 done
 
 started=$SECONDS
-docker compose start order inventory payment cart shipping notification >/dev/null
-for url in "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
+docker compose start order order-query inventory payment cart shipping notification >/dev/null
+for url in "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$ORDER_QUERY_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url" 120
 done
 for group in "${!GROUP_TOPICS[@]}"; do

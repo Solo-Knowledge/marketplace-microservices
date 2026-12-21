@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check against a running stack, through the gateway.
-# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [catalog_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url] [cart_url]
+# Usage: scripts/smoke.sh [base_url] [keycloak_url] [web_url] [inventory_url] [payment_url] [catalog_url] [order_url] [wallet_url] [shipping_url] [notification_url] [mailpit_url] [cart_url] [order_query_url]
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
@@ -15,6 +15,7 @@ SHIPPING_URL="${9:-http://localhost:8086}"
 NOTIFICATION_URL="${10:-http://localhost:8087}"
 MAILPIT_URL="${11:-http://localhost:8025}"
 CART_URL="${12:-http://localhost:8088}"
+ORDER_QUERY_URL="${13:-http://localhost:8090}"
 # The first service waits while about eleven JVMs start at once; a 2-vCPU runner needs more than 90s.
 TIMEOUT_SECONDS=180
 FAIL_PREFIX="SMOKE FAILED"
@@ -26,6 +27,7 @@ wait_healthy "$CART_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$INVENTORY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$PAYMENT_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$ORDER_URL" "$TIMEOUT_SECONDS"
+wait_healthy "$ORDER_QUERY_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$WALLET_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$SHIPPING_URL" "$TIMEOUT_SECONDS"
 wait_healthy "$NOTIFICATION_URL" "$TIMEOUT_SECONDS"
@@ -144,6 +146,15 @@ expect '.trackingCode | test("^MP[0-9A-F]{10}$")'
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã được thanh toán"
 wait_mail "$order_a" "seller1@example.test" "Shop Cheap shop có đơn mới đã thanh toán"
 wait_mail "$order_a" "buyer18@example.test" "Đơn ${order_a:0:8} đã giao thành công"
+
+echo "The buyer's list and the seller's list both show the delivered order, to no other seller"
+request 200 GET "/api/orders?size=100" "$buyer"
+expect "[.content[].id] | index(\"$order_a\") != null"
+request 200 GET "/api/seller/shops/$shop_a/orders?status=DELIVERED" "$seller"
+expect "[.content[].id] | index(\"$order_a\") != null"
+other_seller=$(token seller2) || fail "no token for seller2"
+request 200 GET "/api/seller/shops/$shop_a/orders?status=DELIVERED" "$other_seller"
+expect '.totalElements == 0'
 
 echo "A replayed checkout returns the same orders"
 # Last on purpose: the lines of the first checkout are gone from the cart by now.

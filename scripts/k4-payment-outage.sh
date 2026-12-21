@@ -34,6 +34,7 @@ seller=$(token seller1) || fail "no token for seller1"
 buyer=$(token buyer20) || fail "no token for buyer20"
 buyer_sub=$(sub_of "$buyer")
 wait_order_routed "$buyer"
+wait_order_query_routed "$buyer"
 
 run="k4-$(date +%s)"
 request 201 POST /api/shops "$seller" "{\"name\":\"K4 shop\",\"slug\":\"$run\"}"
@@ -92,8 +93,7 @@ request 202 POST "/api/orders/$order_a/pay" "$buyer"
 expect '.status == "PAYING"'
 echo "Sleeping 40 s, past the 30 s deadline"
 sleep 40
-request 200 GET "/api/orders/$order_a" "$buyer"
-expect '.status == "PAYING"'
+wait_status "$order_a" PAYING "$buyer"
 docker compose start payment
 started=$SECONDS
 wait_status "$order_a" PAID "$buyer" 120
@@ -115,8 +115,7 @@ until (($(attempt_tries "$order_b") >= 3)); do
     sleep 1
 done
 tries=$(attempt_tries "$order_b")
-request 200 GET "/api/orders/$order_b" "$buyer"
-expect '.status == "PAYING"'
+wait_status "$order_b" PAYING "$buyer"
 toxic_proxy_enabled wallet true
 back=$SECONDS
 wait_status "$order_b" PAID "$buyer" 60

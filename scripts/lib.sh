@@ -58,15 +58,28 @@ wait_healthy() {
     done
 }
 
-# wait_order_routed TOKEN [SECONDS=60]: until the gateway reaches the order service (GET /api/orders is 200).
+# wait_order_routed TOKEN [SECONDS=60]: until the gateway reaches the order service. Needs a buyer's token.
 # The order service's own health is not enough: right after order is recreated the gateway can still
-# answer 503 for a few seconds, while its cached address of `order` is out of date.
+# answer 503 for a few seconds, while its cached address of `order` is out of date. Probes with a cancel of
+# an order that does not exist, which only the order service answers with 404.
 wait_order_routed() {
+    local bearer=$1 timeout=${2:-60}
+    local deadline=$((SECONDS + timeout))
+    until [[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $bearer" \
+        "$BASE_URL/api/orders/00000000-0000-0000-0000-000000000000/cancel" 2>/dev/null) == 404 ]]; do
+        ((SECONDS < deadline)) || fail "the gateway does not reach the order service after ${timeout}s"
+        sleep 1
+    done
+}
+
+# wait_order_query_routed TOKEN [SECONDS=60]: until the gateway reaches order-query (GET /api/orders is 200),
+# for the same reason as wait_order_routed.
+wait_order_query_routed() {
     local bearer=$1 timeout=${2:-60}
     local deadline=$((SECONDS + timeout))
     until [[ $(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $bearer" \
         "$BASE_URL/api/orders" 2>/dev/null) == 200 ]]; do
-        ((SECONDS < deadline)) || fail "the gateway does not reach the order service after ${timeout}s"
+        ((SECONDS < deadline)) || fail "the gateway does not reach order-query after ${timeout}s"
         sleep 1
     done
 }
@@ -100,6 +113,32 @@ wait_cart_empty_of() {
         sleep 0.5
     done
     fail "product $product_id is still in the cart after ${timeout}s"
+}
+
+# sql DATABASE QUERY: as the database's own user (same name), unaligned, no headers
+sql() {
+    docker compose exec -T postgres psql -U "$1" -d "$1" -tA -c "$2"
+}
+
+# Kafka's command line tools, run inside the kafka container.
+KAFKA_BIN=/opt/kafka/bin
+
+# total_lag GROUP: the summed LAG of the group, or "none" while it has no partitions assigned yet
+# (an empty partition without a committed offset counts as lag 0)
+total_lag() {
+    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+        --describe --group "$1" 2>/dev/null |
+        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($6 ~ /^[0-9]+$/) { lag += $6; rows++ } else { bad = 1 } }
+            END { if (rows == 0 || bad) print "none"; else print lag }'
+}
+
+# offsets GROUP: "<sum of CURRENT-OFFSET> <sum of LOG-END-OFFSET> <sum of LAG>" over the group's partitions;
+# "none" while the group has no committed offsets (a "-" counts as unknown, except on a partition that is empty)
+offsets() {
+    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+        --describe --group "$1" 2>/dev/null |
+        awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
+            END { if (rows == 0 || bad) print "none"; else print c, e, l }'
 }
 
 # Wallet provider (outside the marketplace): reached directly with an API key, not through the gateway.
