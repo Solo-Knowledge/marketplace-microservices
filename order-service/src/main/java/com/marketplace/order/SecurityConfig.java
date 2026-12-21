@@ -31,10 +31,8 @@ class SecurityConfig {
                         .requestMatchers(GET, "/v3/api-docs/**").permitAll()
                         .requestMatchers(POST, "/api/checkout").hasRole("BUYER")
                         .requestMatchers(POST, "/api/flash-sales/*/orders").hasRole("BUYER")
-                        .requestMatchers(GET, "/api/orders/**").hasRole("BUYER")
                         .requestMatchers(POST, "/api/orders/*/pay", "/api/orders/*/cancel").hasRole("BUYER")
                         .requestMatchers(POST, "/api/orders/*/confirm").hasRole("SELLER")
-                        .requestMatchers(GET, "/api/seller/**").hasRole("SELLER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(Customizer.withDefaults())

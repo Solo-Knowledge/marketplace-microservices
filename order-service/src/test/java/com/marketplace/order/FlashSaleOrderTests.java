@@ -287,15 +287,15 @@ class FlashSaleOrderTests {
     }
 
     @Test
-    void flashSaleOrder_showsItsSaleInTheBuyersList() {
+    void flashSaleOrder_announcesItsSale() {
         inventory.claimed(saleId, product.id(), "29.00");
         catalog.products(product);
         assertThat(buyNow("b1")).hasStatusOk();
 
-        var list = mvc.get().uri("/api/orders").with(buyer("b1")).exchange();
+        var placed = orders.outbox("OrderPlaced");
 
-        assertThat(list).hasStatusOk();
-        assertThat(list).bodyJson().extractingPath("$.content[0].flashSaleId").isEqualTo(saleId.toString());
+        assertThat(placed).hasSize(1);
+        assertThat(placed.get(0).<String>read("$.flashSaleId")).isEqualTo(saleId.toString());
     }
 
     private MvcTestResult buyNow(String buyerId) {

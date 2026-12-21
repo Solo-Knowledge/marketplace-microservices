@@ -45,33 +45,6 @@ class SellerOrderApiTests {
     }
 
     @Test
-    void sellerList_filtersBySellerSnapshotAndStatus() {
-        var paid = orders.insert("b1", shopId, "s1", OrderStatus.PAID).toString();
-        var reserved = orders.insert("b2", shopId, "s1", OrderStatus.RESERVED).toString();
-        orders.insert("b3", shopId, "s2", OrderStatus.PAID);
-        orders.insert("b4", UUID.randomUUID(), "s1", OrderStatus.PAID);
-
-        var all = list("s1", shopId, "");
-        var onlyPaid = list("s1", shopId, "?status=PAID");
-
-        assertThat(all).hasStatusOk();
-        assertThat(all).bodyJson().extractingPath("$.content[*].id").asArray().containsExactly(reserved, paid);
-        assertThat(onlyPaid).bodyJson().extractingPath("$.content[*].id").asArray().containsExactly(paid);
-        assertThat(onlyPaid).bodyJson().extractingPath("$.content[0].lines[0].productName").isEqualTo("Product");
-    }
-
-    @Test
-    void sellerList_ofSomeoneElsesShop_returnsEmptyPage() {
-        orders.insert("b1", shopId, "s1", OrderStatus.PAID);
-
-        var result = list("s2", shopId, "");
-
-        assertThat(result).hasStatusOk();
-        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
-        assertThat(result).bodyJson().extractingPath("$.totalElements").isEqualTo(0);
-    }
-
-    @Test
     void confirm_paidOrderByOwner_movesToSellerConfirmed_andPublishesOrderSellerConfirmed() {
         var orderId = orders.insert("b1", shopId, "s1", OrderStatus.PAID);
 
@@ -110,10 +83,6 @@ class SellerOrderApiTests {
 
         assertProblem(confirm("s1", orderId), HttpStatus.CONFLICT);
         assertThat(orders.outbox()).isEmpty();
-    }
-
-    private MvcTestResult list(String sellerId, UUID shop, String query) {
-        return mvc.get().uri("/api/seller/shops/" + shop + "/orders" + query).with(seller(sellerId)).exchange();
     }
 
     private MvcTestResult confirm(String sellerId, UUID orderId) {

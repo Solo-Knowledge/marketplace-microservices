@@ -1,9 +1,7 @@
 package com.marketplace.order;
 
 import com.marketplace.common.error.NotFoundException;
-import com.marketplace.common.web.PageResponse;
 import com.marketplace.order.OrderDtos.OrderResponse;
-import com.marketplace.order.OrderDtos.OrderSummary;
 import com.marketplace.common.error.ConflictException;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,13 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -27,8 +20,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @Transactional(readOnly = true)
 class OrderService {
-
-    private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
@@ -49,27 +40,6 @@ class OrderService {
         this.tx = new TransactionTemplate(txManager);
         this.paymentDeadline = paymentDeadline;
         this.flashSalePaymentDeadline = flashSalePaymentDeadline;
-    }
-
-    PageResponse<OrderSummary> listForBuyer(String buyerId, Pageable pageable) {
-        return PageResponse.from(orders.findByBuyerId(buyerId, newestFirst(pageable)).map(OrderSummary::from));
-    }
-
-    // Someone else's order is reported as missing, so ids cannot be probed.
-    OrderResponse getForBuyer(UUID orderId, String buyerId) {
-        return orders.findById(orderId)
-                .filter(order -> order.getBuyerId().equals(buyerId))
-                .map(OrderResponse::from)
-                .orElseThrow(() -> new NotFoundException("Order", orderId));
-    }
-
-    // Filtered by the seller copied onto the order, so someone else's shop simply has no orders for them.
-    PageResponse<OrderResponse> listForSeller(UUID shopId, @Nullable OrderStatus status, String sellerId,
-            Pageable pageable) {
-        Page<Order> page = status == null
-                ? orders.findByShopIdAndSellerId(shopId, sellerId, newestFirst(pageable))
-                : orders.findByShopIdAndSellerIdAndStatus(shopId, sellerId, status, newestFirst(pageable));
-        return PageResponse.from(page.map(OrderResponse::from));
     }
 
     @Transactional
@@ -250,9 +220,5 @@ class OrderService {
             return Optional.empty();
         }
         return Optional.of(order);
-    }
-
-    private static Pageable newestFirst(Pageable pageable) {
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), NEWEST_FIRST);
     }
 }
