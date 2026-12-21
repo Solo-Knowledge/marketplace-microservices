@@ -340,7 +340,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
       # Consumer threads; the topic has 3 partitions, so more than 3 would idle.
-      ORDER_QUERY_CONSUMERS: ${ORDER_QUERY_CONSUMERS:-1}
+      ORDER_QUERY_CONSUMERS: ${ORDER_QUERY_CONSUMERS:-3}
     mem_limit: 384m
     ports:
       - "8090:8090" # for debugging

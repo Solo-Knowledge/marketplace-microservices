@@ -14,7 +14,7 @@ spring:
     listener:
       # A message is handled in the trace of its traceparent header, so what it causes joins that trace.
       observation-enabled: true
-      concurrency: ${ORDER_QUERY_CONSUMERS:1}
+      concurrency: ${ORDER_QUERY_CONSUMERS:3}
   datasource:
     url: jdbc:postgresql://localhost:5432/order_query
     username: order_query
