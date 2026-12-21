@@ -29,6 +29,7 @@ Giữ `-am`: thiếu nó, Maven dùng bản `common` đã cài trong `~/.m2`, c�
 - **Message chỉ được thêm field.** `order-events` được giữ vĩnh viễn và đọc lại từ đầu (K6), nên bên nhận phải đọc được cả bản cũ.
 - **Mỗi bên tự định nghĩa DTO và record của mình**, chỉ gồm field nó đọc. `common` chỉ chứa hạ tầng (ADR-002).
 - **Mỗi service chỉ đọc database của chính nó.** Cần dữ liệu của bên khác thì gọi `/internal/**` bằng token service, hoặc nghe event.
+- **Read model chỉ dựng từ `order-events`.** `order-query-service` không gọi Order; không quyết định nghiệp vụ nào dựa trên nó.
 - **Gọi HTTP sang service khác ở ngoài transaction** (xem `CheckoutService`). Ngoại lệ có chủ đích: notification tra Keycloak và gửi SMTP bên trong `process`, chấp nhận email trùng hơn là mất (ADR-005).
 - **Đơn `PAYING` không bao giờ bị huỷ**: tiền có thể đã bị trừ. Order là nơi duy nhất quyết định trạng thái đơn và hạn chót (ADR-005).
 - **Việc chờ trong database mang theo trace của nó** (`TraceContexts`). Thiếu trace không bao giờ làm hỏng việc.

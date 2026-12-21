@@ -1,7 +1,7 @@
 # Thiết kế: Giai đoạn 7 — CQRS và read model
 
 - Ngày: 2026-12-21
-- Trạng thái: chờ duyệt
+- Trạng thái: mốc 7a đã xây xong (2026-12-21), tiêu chí 4 chờ người kiểm tra trên trình duyệt; mốc 7b chưa bắt đầu
 - Liên quan: [thiết kế tổng](2026-12-08-marketplace-microservices-design.md) (6.3.2, 7 "Giai đoạn 7"), [thiết kế giai đoạn 4](2026-12-09-giai-doan-4-event-driven-saga-design.md) (4.6, 6.2), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [ADR-003](../../adr/0003-transactional-outbox.md)
 - Mốc xuất phát: `main` tại `f9a0009`
 
@@ -70,6 +70,8 @@ order-service ── outbox ── order-events (giữ vĩnh viễn) ───�
 Service không gửi message nghiệp vụ nên không có bảng `outbox`. Nó không gọi service nào, nên không cần client Keycloak. Topic của nó khai báo bằng `Topics.consumed(ORDER_EVENTS)`.
 
 Database mới chỉ được tạo khi volume PostgreSQL còn mới, nên nâng cấp cần `docker compose down -v` một lần, như các giai đoạn trước. README phải ghi rõ lệnh này xoá dữ liệu cục bộ.
+
+> **Đính chính (2026-12-21, khi làm 7a):** nâng cấp **không cần** `down -v`. Trên volume cũ chỉ cần tạo database và user `order_query` bằng tay (`CREATE USER`, `CREATE DATABASE`) rồi `docker compose up -d --build`; read model tự dựng từ `order-events` vì topic được giữ vĩnh viễn, dữ liệu của các service khác giữ nguyên. Đã thử ở Task 6 của plan 7a trên runner GitHub Actions: xoá database `order_query`, đưa offset về đầu, chạy lệnh trong README, 13 đơn của database `orders` đều có lại trong read model. Lệnh nằm ở ghi chú nâng cấp trong README.
 
 ## 5. Read model
 

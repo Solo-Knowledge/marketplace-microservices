@@ -19,6 +19,7 @@ Nhờ đó Inventory hay Payment chết thì đơn chỉ chậm lại, không m�
 | catalog-service | shop, sản phẩm, giá, chủ shop | PostgreSQL `catalog` |
 | cart-service | giỏ và số phiên bản giỏ | Redis `cart:*` |
 | order-service | đơn, trạng thái, hạn thanh toán, các lần checkout | PostgreSQL `orders` |
+| order-query-service | bản sao để đọc của đơn (đơn, dòng hàng, dòng thời gian); không phải nguồn sự thật, xoá đi dựng lại được từ `order-events` | PostgreSQL `order_query` |
 | inventory-service | tồn kho, hàng đang giữ, đợt flash sale và các suất | PostgreSQL `inventory`; Redis `inventory:*` làm cổng chặn |
 | payment-service | các lần thử thanh toán | PostgreSQL `payment` |
 | wallet-provider | số dư và giao dịch ví (đóng vai bên thứ ba) | PostgreSQL `wallet` |
@@ -41,7 +42,7 @@ Nhờ đó Inventory hay Payment chết thì đơn chỉ chậm lại, không m�
 | `inventory-events` | inventory | order | `StockReserved`, `StockReservationFailed` |
 | `payment-commands` | order | payment | `ChargePayment` |
 | `payment-events` | payment | order | `PaymentSucceeded`, `PaymentFailed` |
-| `order-events` | order | cart, shipping, notification | `OrderPlaced`, `OrderPaid`, `OrderSellerConfirmed`… Mỗi lần trạng thái đổi có một event, mang toàn bộ đơn |
+| `order-events` | order | cart, shipping, notification, order-query | `OrderPlaced`, `OrderPaid`, `OrderSellerConfirmed`… Mỗi lần trạng thái đổi có một event, mang toàn bộ đơn |
 | `shipping-events` | shipping | order | `ShipmentDispatched`, `ShipmentDelivered` |
 
 `*-commands` là ra lệnh cho một bên cụ thể (orchestration). `order-events` là thông báo việc đã xảy ra, ai quan tâm thì nghe (choreography). Cách chọn: [ADR-005](../adr/0005-orchestration-and-choreography.md).
@@ -67,6 +68,14 @@ Người mua bấm "Thanh toán" đúng lúc job hạn chót huỷ đơn: chỉ 
 ### Trace: một đơn, một trace
 
 Đơn hàng dừng trong database nhiều lần (outbox, lần thử thanh toán, vận đơn, chờ người mua), mà ngữ cảnh trace bình thường chỉ đi theo lời gọi HTTP hay message đang chạy. Vì vậy chỗ chờ nào cũng lưu ngữ cảnh trace (`{"traceparent":"00-…"}`) cùng dòng, trong cùng transaction, và job đọc dòng đó ra thì tiếp tục đúng trace ấy (`TraceContexts` trong [common/tracing](../../common/src/main/java/com/marketplace/common/tracing/)). Đơn nhớ trace của checkout (`orders.trace_context`), nên cả hành trình tới `DELIVERED` là một trace; span outbox bắt đầu lúc dòng được ghi, nên thấy được message chờ bao lâu. Thiếu ngữ cảnh thì việc vẫn chạy, chỉ không có trace. Lý do ở [ADR-008](../adr/0008-traces-across-database-waits.md).
+
+## Phần đọc của đơn (CQRS)
+
+Order giữ máy trạng thái và nhận mọi lệnh (`POST`). Mọi truy vấn đơn (`GET /api/orders/**`, `GET /api/seller/shops/*/orders`) do `order-query-service` trả lời từ database `order_query`, thứ nó dựng chỉ bằng cách nghe `order-events`; gateway chia route theo method. Order Query không gọi Order, kể cả khi thiếu đơn, và không ai quyết định nghiệp vụ dựa trên nó: Order luôn kiểm tra trạng thái của chính nó khi nhận lệnh.
+
+Mỗi event mang toàn bộ đơn kèm `version`, nên Order Query ghi đè đơn khi `version` mới lớn hơn và bỏ qua bản cũ; dòng thời gian thì thêm cả event tới muộn (`OrderProjection.java`). Vì `order-events` giữ vĩnh viễn, read model xoá đi dựng lại được: `scripts/rebuild-order-query.sh`.
+
+Cái giá là **độ trễ**: Order trả lời checkout trước khi event tới Order Query (outbox, Kafka, consumer), nên đơn vừa đặt có thể `404` hoặc chưa có trong danh sách trong chốc lát, và ngay sau "Thanh toán" có thể còn thấy `RESERVED`. Web xử lý bằng trang chờ khi link mang tham số `placed` (`OrderPageController`), còn phần tự cập nhật trạng thái gặp `404` thì giữ nội dung và hỏi lại lượt sau. Độ trễ này chưa được đo (để giai đoạn 7b). Thiết kế: [giai đoạn 7](../superpowers/specs/2026-12-21-giai-doan-7-cqrs-read-model-design.md).
 
 ## Đi theo một đơn hàng trong code
 
@@ -96,10 +105,11 @@ Nếu giành được suất mà không tạo được đơn, Order trả suất
 |---|---|---|
 | catalog-service | Không xem được sản phẩm, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
 | cart-service | Không xem giỏ, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Xem sản phẩm, đơn đã có |
-| order-service | Không checkout, không xem đơn | Xem sản phẩm, sửa giỏ |
+| order-service | Không checkout, không thanh toán, huỷ hay xác nhận đơn | Xem sản phẩm, sửa giỏ, **xem đơn** (Order Query) |
+| order-query-service | Không xem được đơn (danh sách, chi tiết, đơn của shop); gateway trả lỗi, `503` khi breaker mở | Checkout, thanh toán, xác nhận; trạng thái đơn vẫn đi tiếp, read model đọc bù khi service sống lại |
 | inventory-service | Đơn mới dừng ở `PENDING`; "Mua ngay" trả `503` | Checkout vẫn nhận đơn |
 | payment-service hoặc ví | Đơn dừng ở `PAYING`, đi tiếp khi service sống lại | Mọi việc khác |
-| Kafka | Message dồn trong `outbox` | Checkout vẫn nhận đơn |
+| Kafka | Message dồn trong `outbox`; đơn mới chưa xem được (chưa tới Order Query) | Checkout vẫn nhận đơn; đơn cũ vẫn xem được |
 | Redis | Không dùng được giỏ, không giành được suất flash sale; rate limit cho qua | Đơn đã có |
 
 Các script tạo lại một phần những tình huống này: [Kịch bản lỗi](../../README.md#kịch-bản-lỗi).
