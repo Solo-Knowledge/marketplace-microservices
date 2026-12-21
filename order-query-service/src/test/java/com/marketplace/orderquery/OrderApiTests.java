@@ -122,16 +122,40 @@ class OrderApiTests {
     }
 
     @Test
-    void detail_hasExactlyTheFieldsOfTheOldApi() {
+    void detail_hasTheFieldsOfTheOldApiPlusTimeline() {
         var orderId = order("b1", shopId, "s1", "PAID", 0);
 
         var result = mvc.get().uri("/api/orders/{id}", orderId).with(buyer("b1")).exchange();
 
         assertThat(keys(result, "$")).containsExactlyInAnyOrder("id", "checkoutId", "flashSaleId", "shopId",
                 "shopName", "status", "cancelReason", "total", "paymentDeadline", "paymentFailure", "trackingCode",
-                "createdAt", "updatedAt", "lines");
+                "createdAt", "updatedAt", "lines", "timeline");
         assertThat(keys(result, "$.lines[0]")).containsExactlyInAnyOrder("productId", "productName", "unitPrice",
                 "quantity", "lineTotal");
+    }
+
+    @Test
+    void detail_timelineIsOrderedByVersion() {
+        var orderId = UUID.randomUUID();
+        applyVersion(orderId, "OrderPaymentStarted", "PAYING", 2);
+        applyVersion(orderId, "OrderPlaced", "PENDING", 0);
+        applyVersion(orderId, "OrderReserved", "RESERVED", 1);
+
+        var result = mvc.get().uri("/api/orders/{id}", orderId).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.timeline[*].type").asArray()
+                .containsExactly("OrderPlaced", "OrderReserved", "OrderPaymentStarted");
+        assertThat(keys(result, "$.timeline[0]")).containsExactlyInAnyOrder("type", "status", "cancelReason",
+                "paymentFailure", "trackingCode", "at");
+        assertThat(result).bodyJson().extractingPath("$.timeline[1].at").isEqualTo("2026-12-01T03:01:00Z");
+        assertThat(result).bodyJson().extractingPath("$.timeline[2].status").isEqualTo("PAYING");
+    }
+
+    private void applyVersion(UUID orderId, String type, String status, long version) {
+        String payload = OrderEvents.payload(orderId, status, version, Map.of());
+        OrderEvent event = json.readValue(payload, OrderEvent.class);
+        tx.executeWithoutResult(s -> projection.apply(type, event));
     }
 
     @Test
@@ -219,6 +243,7 @@ class OrderApiTests {
         assertThat(all).hasStatusOk();
         assertThat(all).bodyJson().extractingPath("$.content[*].id").asArray().containsExactly(reserved, paid);
         assertThat(all).bodyJson().extractingPath("$.totalElements").isEqualTo(2);
+        assertThat(keys(all, "$.content[0]")).doesNotContain("timeline");
         assertThat(onlyPaid).bodyJson().extractingPath("$.content[*].id").asArray().containsExactly(paid);
         assertThat(onlyPaid).bodyJson().extractingPath("$.content[0].lines[0].productName").isEqualTo("Áo dài");
     }
