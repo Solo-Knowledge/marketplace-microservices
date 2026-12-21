@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-21. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong. Giai đoạn 6 đã xây xong, chờ đo trên máy local: mọi số đo của nó mới có trên runner GitHub Actions (4 lõi, 15 GiB). Giai đoạn 7: mốc 7a (tách phần đọc đơn) đã xây xong, tiêu chí 4 chờ người kiểm tra trên trình duyệt; mốc 7b chưa bắt đầu.
+Cập nhật ngày 2026-12-21. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong. Giai đoạn 6 đã xây xong, chờ đo trên máy local: mọi số đo của nó mới có trên runner GitHub Actions (4 lõi, 15 GiB). Giai đoạn 7: mốc 7a (tách phần đọc đơn) và 7b (dòng thời gian, tổng quan, tìm kiếm) đã xây xong; tiêu chí 4 của 7a và giao diện 7b chờ người kiểm tra trên trình duyệt, nên giai đoạn là 🟨 chứ chưa ✅. Số đo của 7b chỉ có trên runner GitHub Actions (4 lõi, 15 GiB).
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -293,7 +293,7 @@ Cập nhật ngày 2026-12-21. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 | 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
 | 5. Đồng thời & tải cao | ✅ Hoàn thành | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b: flash sale (đợt sale có ngăn hàng riêng, "Mua ngay" giành suất trước khi tạo đơn, bốn chiến lược giành suất), rate limit ở gateway, bảng so sánh K2 năm dòng; mục tiêu độ trễ của `redis` chưa đạt trên runner 2 vCPU. 5c: Catalog thành `catalog-service`, monolith bị xoá. Kiểm tra trên trình duyệt chờ người kiểm tra |
 | 6. Observability & chịu lỗi | 🟨 Đã xây xong, chờ đo trên máy local | [Thiết kế](2026-12-19-giai-doan-6-observability-chiu-loi-design.md), [ADR-008](../../adr/0008-traces-across-database-waits.md), [journal](../../journal/phase-6-observability-and-resilience.md). Một trace cho cả hành trình của đơn (ngữ cảnh trace lưu cùng dòng đang chờ trong database), Grafana LGTM trong profile `observability` sau công tắc `TELEMETRY_ENABLED`, hai dashboard có SLO, breaker cho route Catalog và Cart, timeout cho lời gọi lấy token service. Số đo (chi phí telemetry, K1–K6, D1–D4) chỉ có trên runner 4 lõi đã quá tải, K2 và một lần K3 trượt; cần đo lại trên máy local. Kiểm tra dashboard, trace và giao diện web trên trình duyệt chờ người kiểm tra |
-| 7. CQRS & read model | 🟨 7a đã xây xong, 7b chưa bắt đầu | [Thiết kế](2026-12-21-giai-doan-7-cqrs-read-model-design.md), [journal](../../journal/phase-7-cqrs-read-model.md). 7a: `order-query-service` dựng read model chỉ từ `order-events` và trả lời mọi truy vấn đơn; gateway chia `GET`/`POST`; Order bỏ phần đọc; web hiện trang chờ cho đơn vừa đặt; `rebuild-order-query.sh`. Số đo chỉ có trên runner GitHub Actions (4 lõi, 15 GiB). "Mua ngay" trên trình duyệt chờ người kiểm tra |
+| 7. CQRS & read model | 🟨 7a và 7b đã xây xong, chờ người kiểm tra trên trình duyệt và đo lại trên máy local | [Thiết kế](2026-12-21-giai-doan-7-cqrs-read-model-design.md), [journal](../../journal/phase-7-cqrs-read-model.md). 7a: `order-query-service` dựng read model chỉ từ `order-events` và trả lời mọi truy vấn đơn; gateway chia `GET`/`POST`; Order bỏ phần đọc; web hiện trang chờ cho đơn vừa đặt; `rebuild-order-query.sh`. Số đo chỉ có trên runner GitHub Actions (4 lõi, 15 GiB). "Mua ngay" trên trình duyệt chờ người kiểm tra. 7b: dòng thời gian, tìm kiếm đơn và tổng quan cho người bán, read model ở lại PostgreSQL ([ADR-009](../../adr/0009-postgresql-for-the-order-read-model.md)); tổng quan 366 ngày ở shop 100.000 đơn trượt mục tiêu (p95 1057,7 và 1079,0 ms so với 500 ms); checkout baseline sau chậm hơn trước khoảng 16%, chưa rõ nguyên nhân; giao diện 7b chờ người kiểm tra |
 | 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
 
 ### Tiêu chí hoàn thành giai đoạn 2
@@ -394,6 +394,16 @@ Mọi kết quả dưới đây đo trên runner GitHub Actions (`nproc` 4, RAM 
 | 4. "Mua ngay" trên web không bao giờ dừng ở trang 404 khi hệ thống khoẻ | **Chưa kiểm tra**: cần người xem trên trình duyệt. Test web phủ phía server (trang chờ khi có `placed`, dừng sau 10 lần) |
 | Checkout baseline trước và sau (spec mục 9) | Đo trên runner, cùng job, ba lần mỗi bên, trung vị: p95 33,3 ms trước, 36,4 ms sau (+9%, trong khoảng dao động giữa các lần cùng bên: 31,8–37,5 và 33,7–36,9 ms); 95,1 và 94,6 checkout/s; 0 lỗi. Không chậm đi rõ rệt; cần đo lại trên máy local |
 
+### Tiêu chí hoàn thành mốc 7b
+
+Đo trên runner GitHub Actions (4 CPU, 15 GB), chạy lần lượt, ngày 2026-12-21; chưa đo trên máy local ([journal](../../journal/phase-7-cqrs-read-model.md)).
+
+| Tiêu chí (spec giai đoạn 7, mục 11) | Kết quả |
+|---|---|
+| 5. Tổng quan và tìm kiếm chạy qua gateway và web, có trong `smoke.sh` | Đạt trên runner: `SMOKE OK` kiểm tra dòng thời gian, tìm kiếm không dấu và tổng quan. Giao diện web chưa có người xem trên trình duyệt |
+| 6. Các phép đo ở mục 9 có trong journal giai đoạn 7 | Có đủ năm phép đo. Đạt: độ trễ đọc (p95 226 và 230 ms, mục tiêu 1 s), tìm kiếm (p95 tối đa 161,3 và 181,3 ms, mục tiêu 200 ms), tổng quan 30 ngày (189,8 và 221,2 ms, mục tiêu 500 ms). **Trượt:** tổng quan 366 ngày (1057,7 và 1079,0 ms, mục tiêu 500 ms); checkout baseline (p95 trung vị 53,3 ms trước, 62,1 ms sau, khoảng +16%, chưa rõ nguyên nhân, không xen kẽ). Dựng lại: 84.962 message, 102,3 s với 1 consumer, 63,8 s với 3 (1,60 lần), mặc định thành 3 |
+| 7. ADR-009; README, hướng dẫn kiến trúc, mục 9 cập nhật | Đạt: [ADR-009](../../adr/0009-postgresql-for-the-order-read-model.md) (chỉ PostgreSQL, không giữ index nào, điều kiện chọn lại OpenSearch), README, `architecture.md`, `development.md`, `troubleshooting.md`, mục này |
+
 ### Kịch bản lỗi K1–K6
 
 | # | Trạng thái | Hiện có | Còn thiếu | Giai đoạn đích |
@@ -406,6 +416,14 @@ Mọi kết quả dưới đây đo trên runner GitHub Actions (`nproc` 4, RAM 
 | K6 | **Đạt** | Outbox, consumer idempotent theo `message-id` cộng kiểm tra trạng thái, dead-letter topic; test nhận trùng cho từng consumer và test kết quả cũ bị bỏ qua; `k6-duplicate-replay.sh` đọc lại mọi topic từ đầu, trạng thái y hệt; 4c thêm shipping và notification vào script: không vận đơn mới, không email thêm; `ShipmentDelivered` đến trước `ShipmentDispatched` vẫn cho `DELIVERED` kèm `trackingCode` | | 4 |
 
 ### Còn nợ so với thiết kế
+
+- **Nợ của giai đoạn 7** (chi tiết ở [journal](../../journal/phase-7-cqrs-read-model.md)):
+  - Tiêu chí 4 của 7a ("Mua ngay" không dừng ở 404) và giao diện 7b (dòng thời gian tự dài thêm, tổng quan ở màn hình hẹp, `<progress>`, bố cục form lọc, tìm không dấu rồi sang trang 2) chưa ai xem trên trình duyệt.
+  - Mọi số đo của 7a và 7b chỉ có trên runner 4 CPU; cần đo lại trên máy local. Vì vậy các nợ số đo của giai đoạn 6 và 7a **chưa được trả**.
+  - Tổng quan 366 ngày trượt (p95 hơn 1 s so với mục tiêu 500 ms ở shop 100.000 đơn); chưa phân tích nguyên nhân; cách sửa có thể (chưa thử): bảng cộng dồn theo ngày.
+  - Checkout baseline sau giai đoạn 7 chậm hơn trước khoảng 16% (p95 62,1 so với 53,3 ms); chưa chẩn đoán, và còn một đợt lỗi 2,26% ở một lần chạy "sau".
+  - Tìm kiếm chỉ đo tới 100.000 đơn một shop; ngưỡng chọn lại OpenSearch ở ADR-009 (ngoại suy cỡ 110.000 đến 125.000 đơn một shop) chưa đo.
+  - Sau khi người mua huỷ, dòng `Đã huỷ` của dòng thời gian chỉ hiện khi tải lại trang; đơn huỷ sau `paid_at` vẫn tính vào doanh thu.
 
 - **Sơ đồ C4 (context, container)** theo mục 6.7 chưa có; README có sơ đồ container và sơ đồ Saga dạng mermaid.
 - **Nợ mới của giai đoạn 6** (chi tiết ở [journal](../../journal/phase-6-observability-and-resilience.md)):

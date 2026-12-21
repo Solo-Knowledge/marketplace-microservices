@@ -75,7 +75,15 @@ Order giữ máy trạng thái và nhận mọi lệnh (`POST`). Mọi truy vấ
 
 Mỗi event mang toàn bộ đơn kèm `version`, nên Order Query ghi đè đơn khi `version` mới lớn hơn và bỏ qua bản cũ; dòng thời gian thì thêm cả event tới muộn (`OrderProjection.java`). Vì `order-events` giữ vĩnh viễn, read model xoá đi dựng lại được: `scripts/rebuild-order-query.sh`.
 
-Cái giá là **độ trễ**: Order trả lời checkout trước khi event tới Order Query (outbox, Kafka, consumer), nên đơn vừa đặt có thể `404` hoặc chưa có trong danh sách trong chốc lát, và ngay sau "Thanh toán" có thể còn thấy `RESERVED`. Web xử lý bằng trang chờ khi link mang tham số `placed` (`OrderPageController`), còn phần tự cập nhật trạng thái gặp `404` thì giữ nội dung và hỏi lại lượt sau. Độ trễ này chưa được đo (để giai đoạn 7b). Thiết kế: [giai đoạn 7](../superpowers/specs/2026-12-21-giai-doan-7-cqrs-read-model-design.md).
+Cái giá là **độ trễ**: Order trả lời checkout trước khi event tới Order Query (outbox, Kafka, consumer), nên đơn vừa đặt có thể `404` hoặc chưa có trong danh sách trong chốc lát, và ngay sau "Thanh toán" có thể còn thấy `RESERVED`. Web xử lý bằng trang chờ khi link mang tham số `placed` (`OrderPageController`), còn phần tự cập nhật trạng thái gặp `404` thì giữ nội dung và hỏi lại lượt sau. Đo trên runner GitHub Actions (4 CPU, 15 GB) lúc không tải, 50 checkout: p95 230 ms, max 275 ms; cần đo lại trên máy local. Thiết kế: [giai đoạn 7](../superpowers/specs/2026-12-21-giai-doan-7-cqrs-read-model-design.md).
+
+Giai đoạn 7b thêm ba thứ vào phần đọc, đều từ cùng read model:
+
+- **Dòng thời gian** (`order_timeline`): mỗi event một dòng, nên `GET /api/orders/{id}` trả `timeline`.
+- **Tìm kiếm đơn của shop**: `search_text` (tên sản phẩm bỏ dấu, viết thường, ghi lúc projection) và `LIKE` cho từng từ, lọc thêm theo ngày đặt, tiền, trạng thái (`OrderViews`).
+- **Tổng quan shop** (`ShopSummaries`): số đơn theo trạng thái hiện tại, doanh thu theo `paid_at` và sản phẩm bán chạy.
+
+Kho lưu là PostgreSQL, không có OpenSearch; vì sao, số đo và điều kiện xem lại: [ADR-009](../adr/0009-postgresql-for-the-order-read-model.md). Giới hạn đã đo: tổng quan 366 ngày ở shop 100.000 đơn trượt mục tiêu (p95 hơn một giây trên runner).
 
 ## Đi theo một đơn hàng trong code
 
@@ -106,7 +114,7 @@ Nếu giành được suất mà không tạo được đơn, Order trả suất
 | catalog-service | Không xem được sản phẩm, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Thanh toán và xác nhận đơn đã có; xem giỏ (thiếu tên và giá) |
 | cart-service | Không xem giỏ, không checkout; gateway trả `503`, nhanh sau khi breaker mở | Xem sản phẩm, đơn đã có |
 | order-service | Không checkout, không thanh toán, huỷ hay xác nhận đơn | Xem sản phẩm, sửa giỏ, **xem đơn** (Order Query) |
-| order-query-service | Không xem được đơn (danh sách, chi tiết, đơn của shop); gateway trả lỗi, `503` khi breaker mở | Checkout, thanh toán, xác nhận; trạng thái đơn vẫn đi tiếp, read model đọc bù khi service sống lại |
+| order-query-service | Không xem được đơn (danh sách, chi tiết, đơn của shop), mất cả tìm kiếm đơn và trang tổng quan của người bán; gateway trả lỗi, `503` khi breaker mở | Checkout, thanh toán, xác nhận; trạng thái đơn vẫn đi tiếp, read model đọc bù khi service sống lại |
 | inventory-service | Đơn mới dừng ở `PENDING`; "Mua ngay" trả `503` | Checkout vẫn nhận đơn |
 | payment-service hoặc ví | Đơn dừng ở `PAYING`, đi tiếp khi service sống lại | Mọi việc khác |
 | Kafka | Message dồn trong `outbox`; đơn mới chưa xem được (chưa tới Order Query) | Checkout vẫn nhận đơn; đơn cũ vẫn xem được |
