@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(|Tổng quan · ${shop.name}|, ~{::#page})}">
+<body>
+<div id="page">
+    <p><a th:href="@{/seller/shops}">← Shop của tôi</a> ·
+        <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm của shop</a> ·
+        <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}">Đơn hàng của shop</a></p>
+    <h1 th:text="|Tổng quan · ${shop.name}|">Tổng quan</h1>
+    <p th:if="${catalogDown}" class="muted" role="status" th:text="${catalogDown}">Không tải được thông tin shop</p>
+
+    <form method="get" th:action="@{/seller/shops/{id}/overview(id=${shop.id})}">
+        <div class="grid">
+            <label>Từ ngày
+                <input type="date" name="from" th:value="${typed.from}">
+            </label>
+            <label>Đến ngày
+                <input type="date" name="to" th:value="${typed.to}">
+            </label>
+        </div>
+        <button type="submit">Xem</button>
+    </form>
+
+    <article th:replace="~{fragments/form-error :: form-error(${formError})}"></article>
+
+    <th:block th:if="${summary}">
+        <h2>Đơn hiện tại</h2>
+        <p class="muted">Tính mọi đơn của shop, không theo khoảng ngày.</p>
+        <p>
+            <th:block th:each="s, it : ${statuses}">
+                <th:block th:if="${!it.first}"> · </th:block>
+                <a th:href="@{/seller/shops/{id}/orders(id=${shop.id}, status=${s.status})}"
+                   th:text="|${s.label} ${s.count}|">Chờ thanh toán 3</a>
+            </th:block>
+        </p>
+
+        <h2>Doanh thu</h2>
+        <p class="muted">Tính theo ngày trả tiền, giờ Việt Nam.</p>
+        <p th:if="${summary.revenue.paidOrders == 0}">Chưa có đơn nào được trả tiền trong khoảng này.</p>
+        <th:block th:unless="${summary.revenue.paidOrders == 0}">
+            <p><strong th:text="${#numbers.formatDecimal(summary.revenue.total, 1, 'COMMA', 2, 'POINT')}">0.00</strong>
+                từ <span th:text="|${summary.revenue.paidOrders} đơn|">0 đơn</span></p>
+            <div th:each="day : ${days}" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem">
+                <span style="min-width: 5.5rem" th:text="${day.label}">20/12</span>
+                <progress style="flex: 1 1 8rem; margin: 0" th:max="${highest}" th:value="${day.total}"></progress>
+                <span th:text="${#numbers.formatDecimal(day.total, 1, 'COMMA', 2, 'POINT')}">0.00</span>
+                <small class="muted" th:text="|(${day.paidOrders} đơn)|">(1 đơn)</small>
+            </div>
+            <p th:if="${daysHidden}" class="muted"><small>Ngày không có đơn trả tiền được ẩn.</small></p>
+        </th:block>
+
+        <h2>Bán chạy</h2>
+        <p th:if="${summary.topProducts.isEmpty()}" class="muted">Chưa có sản phẩm nào bán được trong khoảng này.</p>
+        <ol th:unless="${summary.topProducts.isEmpty()}">
+            <li th:each="p : ${summary.topProducts}">
+                <span th:text="${p.productName}">Áo dài</span> ·
+                <span th:text="|${p.quantity} cái|">17 cái</span> ·
+                <span th:text="${#numbers.formatDecimal(p.revenue, 1, 'COMMA', 2, 'POINT')}">0.00</span>
+            </li>
+        </ol>
+    </th:block>
+</div>
+</body>
+</html>

@@ -13,6 +13,7 @@ import com.marketplace.web.api.ApiDtos.Product;
 import com.marketplace.web.api.ApiDtos.RenameShop;
 import com.marketplace.web.api.ApiDtos.SetQuantity;
 import com.marketplace.web.api.ApiDtos.SetStock;
+import com.marketplace.web.api.ApiDtos.ShopSummary;
 import com.marketplace.web.api.ApiDtos.Shop;
 import com.marketplace.web.api.ApiDtos.Stock;
 import com.marketplace.web.api.ApiDtos.UpdateProduct;
@@ -109,6 +110,11 @@ public interface MarketplaceApi {
     @GetExchange("/seller/shops/{shopId}/orders")
     Page<OrderDetail> listShopOrders(@PathVariable UUID shopId, @RequestParam MultiValueMap<String, String> filters,
             @RequestParam int page, @RequestParam int size);
+
+    /** Blank {@code from} and {@code to} are left out, so the API picks its default range. */
+    @GetExchange("/seller/shops/{shopId}/orders/summary")
+    ShopSummary getShopSummary(@PathVariable UUID shopId, @RequestParam(required = false) @Nullable String from,
+            @RequestParam(required = false) @Nullable String to);
 
     @PostExchange("/orders/{id}/confirm")
     OrderDetail confirmOrder(@PathVariable UUID id);

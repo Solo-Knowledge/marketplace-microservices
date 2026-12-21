@@ -23,7 +23,8 @@
             <td><code th:text="${shop.slug}">slug</code></td>
             <td>
                 <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm</a> ·
-                <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}">Đơn hàng</a>
+                <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}">Đơn hàng</a> ·
+                <a th:href="@{/seller/shops/{id}/overview(id=${shop.id})}">Tổng quan</a>
             </td>
             <td>
                 <button type="button" class="secondary outline"

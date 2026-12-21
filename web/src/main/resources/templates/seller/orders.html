@@ -3,7 +3,8 @@
 <body>
 <div id="page">
     <p><a th:href="@{/seller/shops}">← Shop của tôi</a> ·
-        <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm của shop</a></p>
+        <a th:href="@{/seller/shops/{id}/products(id=${shop.id})}">Sản phẩm của shop</a> ·
+        <a th:href="@{/seller/shops/{id}/overview(id=${shop.id})}">Tổng quan</a></p>
     <h1 th:text="|Đơn hàng của ${shop.name}|">Đơn hàng</h1>
     <p th:if="${catalogDown}" class="muted" role="status" th:text="${catalogDown}">Không tải được thông tin shop</p>
 
