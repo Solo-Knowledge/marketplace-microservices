@@ -322,7 +322,8 @@ class GatewayRoutingTests {
 
     @Test
     void orderReads_goToOrderQuery() throws Exception {
-        for (String path : List.of("/api/orders", "/api/orders/" + ID, "/api/seller/shops/" + ID + "/orders")) {
+        for (String path : List.of("/api/orders", "/api/orders/" + ID, "/api/seller/shops/" + ID + "/orders",
+                "/api/seller/shops/" + ID + "/orders/summary?from=2026-12-01")) {
             var response = send(path);
 
             assertThat(response.statusCode()).as(path).isEqualTo(200);

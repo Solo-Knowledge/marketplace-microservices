@@ -6,7 +6,12 @@ import com.marketplace.common.web.PageResponse;
 import com.marketplace.orderquery.OrderDtos.BuyerOrderResponse;
 import com.marketplace.orderquery.OrderDtos.OrderResponse;
 import com.marketplace.orderquery.OrderDtos.OrderSummary;
+import com.marketplace.orderquery.SummaryDtos.ShopSummary;
+import java.time.LocalDate;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.RequestParam;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -23,8 +28,11 @@ class OrderController {
 
     private final OrderViews views;
 
-    OrderController(OrderViews views) {
+    private final ShopSummaries summaries;
+
+    OrderController(OrderViews views, ShopSummaries summaries) {
         this.views = views;
+        this.summaries = summaries;
     }
 
     @GetMapping("/api/orders")
@@ -36,6 +44,13 @@ class OrderController {
     @GetMapping("/api/orders/{id}")
     BuyerOrderResponse get(@PathVariable UUID id) {
         return views.oneForBuyer(id, CurrentUser.id()).orElseThrow(() -> new NotFoundException("Order", id));
+    }
+
+    @GetMapping("/api/seller/shops/{shopId}/orders/summary")
+    ShopSummary summary(@PathVariable UUID shopId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to) {
+        return summaries.of(shopId, CurrentUser.id(), DayRange.forSummary(from, to, LocalDate.now(DayRange.ZONE)));
     }
 
     @GetMapping("/api/seller/shops/{shopId}/orders")
