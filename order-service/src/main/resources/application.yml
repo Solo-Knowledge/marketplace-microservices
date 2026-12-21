@@ -75,10 +75,6 @@ spring:
         provider:
           keycloak:
             token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/marketplace/protocol/openid-connect/token}
-  data:
-    web:
-      pageable:
-        max-page-size: 100
 marketplace:
   order:
     # How long a buyer has to pay once the stock is held.

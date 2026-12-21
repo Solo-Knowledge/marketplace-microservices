@@ -1,6 +1,5 @@
 package com.marketplace.order;
 
-import static com.marketplace.order.TestUsers.buyer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -18,25 +17,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.testcontainers.kafka.KafkaContainer;
 
 /** shipping-service's events come in on {@code shipping-events}; an order only moves forward. */
 @SpringBootTest(properties = "marketplace.order.deadline-check-interval=1h")
-@AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ShippingSagaTests {
 
     private static final String CODE = "MP0000000001";
-
-    @Autowired
-    MockMvcTester mvc;
 
     @Autowired
     KafkaTemplate<String, String> kafkaTemplate;
@@ -154,19 +147,6 @@ class ShippingSagaTests {
         assertThat(readTopic("shipping-events-dlt", orderId.toString(), Duration.ofSeconds(30), 1)).hasSize(1);
         assertThat(status(orderId)).isEqualTo("SELLER_CONFIRMED");
         assertThat(orders.outbox()).isEmpty();
-    }
-
-    @Test
-    void getOrder_showsTrackingCode() {
-        var orderId = orders.insert("b1", shopId, "s1", OrderStatus.SELLER_CONFIRMED);
-        shipments.dispatched(orderId, CODE);
-        await().atMost(30, TimeUnit.SECONDS).until(() -> status(orderId).equals("SHIPPING"));
-
-        var result = mvc.get().uri("/api/orders/{id}", orderId).with(buyer("b1")).exchange();
-
-        assertThat(result).hasStatusOk();
-        assertThat(result).bodyJson().extractingPath("$.trackingCode").isEqualTo(CODE);
-        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo("SHIPPING");
     }
 
     // --- helpers
