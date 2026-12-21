@@ -19,6 +19,7 @@ services:
       WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:-wallet}
       SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:-shipping}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification}
+      ORDER_QUERY_DB_PASSWORD: ${ORDER_QUERY_DB_PASSWORD:-order_query}
     ports:
       - "5432:5432" # for running the apps from the IDE or ./mvnw spring-boot:run
     volumes:
@@ -132,6 +133,8 @@ services:
         condition: service_started
       order:
         condition: service_started
+      order-query:
+        condition: service_started
       cart:
         condition: service_started
       redis:
@@ -151,6 +154,9 @@ services:
       GATEWAY_CART_TIMEOUT: ${GATEWAY_CART_TIMEOUT:-5s}
       ORDER_URL: http://order:8084
       GATEWAY_ORDER_TIMEOUT: ${GATEWAY_ORDER_TIMEOUT:-10s}
+      # The order reads (GET /api/orders/**, GET /api/seller/shops/*/orders) go to the read model.
+      ORDER_QUERY_URL: http://order-query:8090
+      GATEWAY_ORDER_QUERY_TIMEOUT: ${GATEWAY_ORDER_QUERY_TIMEOUT:-2s}
       # Chaos mode points this at Toxiproxy (see README).
       INVENTORY_URL: ${GATEWAY_INVENTORY_URL:-http://inventory:8082}
       GATEWAY_INVENTORY_TIMEOUT: ${GATEWAY_INVENTORY_TIMEOUT:-2s}
@@ -314,6 +320,28 @@ services:
     mem_limit: 384m
     ports:
       - "8084:8084" # for debugging
+
+  # Order reads for buyers and sellers: a read model built from order-events alone, which can be
+  # truncated and replayed (scripts/rebuild-order-query.sh). It never calls the order service.
+  order-query:
+    build:
+      context: .
+      args:
+        MODULE: order-query-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_query
+      ORDER_QUERY_DB_PASSWORD: ${ORDER_QUERY_DB_PASSWORD:-order_query}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+    mem_limit: 384m
+    ports:
+      - "8090:8090" # for debugging
 
   # Simulated carrier: dispatches a confirmed order after SHIPPING_DISPATCH_DELAY and delivers it
   # SHIPPING_DELIVERY_DELAY later, announcing both on shipping-events.

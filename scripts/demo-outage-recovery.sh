@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Phase 4a outage demo, four parts one after the other against a running stack (docker compose up -d):
-#   1. Kafka down: checkout still answers 200 and the order stays PENDING; when Kafka is back it reaches RESERVED.
+#   1. Kafka down: checkout still answers 200 and the order stays PENDING in the order service, unknown to the
+#      read model (GET answers 404); when Kafka is back it reaches RESERVED.
 #   2. The order service is killed right after a checkout: after the restart the order reaches RESERVED.
 #   3. The catalog is down: a RESERVED order is still paid and confirmed; checkout answers 503.
-#   4. The order service is down: browsing the catalog and editing the cart still work.
+#   4. The order service is down: browsing the catalog, editing the cart and reading the orders still work.
 # Run it from anywhere; it uses the Compose project of the repository root. Whatever it stops it starts again.
 # Usage: scripts/demo-outage-recovery.sh
 set -euo pipefail
@@ -13,6 +14,7 @@ BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 CATALOG_URL="${CATALOG_URL:-http://localhost:8089}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
+ORDER_QUERY_URL="${ORDER_QUERY_URL:-http://localhost:8090}"
 FAIL_PREFIX="DEMO FAILED"
 source scripts/lib.sh
 
@@ -75,6 +77,7 @@ buyer=$(token buyer1) || fail "no token for buyer1"
 wait_healthy "$BASE_URL"
 wait_healthy "$CATALOG_URL"
 wait_healthy "$ORDER_URL"
+wait_healthy "$ORDER_QUERY_URL"
 wait_kafka
 clear_cart
 product=$(new_product)
@@ -84,9 +87,11 @@ docker compose stop kafka >/dev/null
 checkout_one "$product"
 echo "Checkout answered 200 with Kafka down; order $ORDER_ID is PENDING"
 sleep 5
-request 200 GET "/api/orders/$ORDER_ID" "$buyer"
-expect '.status == "PENDING"'
-echo "Still PENDING after 5 s"
+# Accepted by the order service, but OrderPlaced has not reached the read model: reads do not know the order yet.
+request 404 GET "/api/orders/$ORDER_ID" "$buyer"
+stored=$(sql orders "SELECT status FROM orders WHERE id = '$ORDER_ID'") || fail "could not read order $ORDER_ID"
+[[ $stored == PENDING ]] || fail "order $ORDER_ID in the order service: expected PENDING, got '$stored'"
+echo "Still PENDING in the order service after 5 s; GET answers 404 (the read model has not heard of it)"
 started=$SECONDS
 docker compose start kafka >/dev/null
 wait_status "$ORDER_ID" RESERVED "$buyer" 120
@@ -161,12 +166,18 @@ until [[ $(call PUT "/api/cart/items/$product" "$buyer" '{"quantity":1}') == 200
     sleep 1
 done
 echo "PUT /api/cart/items answered 200"
+request 200 GET /api/orders "$buyer"
+request 200 GET "/api/orders/$paid_order" "$buyer"
+paid_shop=$(jq -r .shopId "$BODY")
+request 200 GET "/api/seller/shops/$paid_shop/orders" "$seller"
+expect "[.content[].id] | index(\"$paid_order\") != null"
+echo "The buyer's list, order $paid_order and the seller's list answered 200 (order-query)"
 started=$SECONDS
 docker compose start order >/dev/null
 wait_healthy "$ORDER_URL" 120
 t4=$(elapsed_since "$started")
 echo "Part 4 OK: order service healthy ${t4}s after its start"
-summary+=("4 order service down: catalog and cart 200, order service healthy ${t4}s after start")
+summary+=("4 order service down: catalog, cart and order reads 200, order service healthy ${t4}s after start")
 clear_cart
 
 echo
