@@ -32,8 +32,21 @@
                     <th:block th:replace="~{:: status-poll}"></th:block>
                     <th:block th:if="${changed}">
                         <th:block th:replace="~{:: status-actions(true)}"></th:block>
+                        <th:block th:replace="~{:: timeline(true)}"></th:block>
                     </th:block>
                 </th:block>
+                <section th:fragment="timeline(oob)" th:id="|order-timeline-${order.id}|"
+                         th:attr="hx-swap-oob=${oob} ? 'outerHTML'">
+                    <h2>Dòng thời gian</h2>
+                    <ol th:if="${order.timeline != null}">
+                        <th:block th:each="entry : ${order.timeline}" th:with="label=${@labels.event(entry)}">
+                            <li th:if="${label != null}">
+                                <small class="muted" th:text="${@labels.time(entry.at)}">02/12/2026 16:30</small>
+                                <span th:text="${label}">Đã đặt hàng</span>
+                            </li>
+                        </th:block>
+                    </ol>
+                </section>
                 <span th:fragment="status-poll" class="order-poll" hx-swap="outerHTML"
                       th:with="poll=${@labels.inProgress(order.status)}"
                       th:attr="hx-get=${poll} ? @{/orders/{id}/status(id=${order.id},seen=${order.status + ':' + (order.paymentFailure ?: '')})}, hx-trigger=${poll} ? 'every 3s'">
@@ -90,6 +103,8 @@
         </tr>
         </tfoot>
     </table>
+
+    <th:block th:replace="~{:: timeline(false)}"></th:block>
 </div>
 </body>
 </html>

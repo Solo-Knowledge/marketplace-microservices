@@ -4,6 +4,8 @@ import static com.marketplace.web.ApiJson.fromFlashSale;
 import static com.marketplace.web.ApiJson.orderDetailJson;
 import static com.marketplace.web.ApiJson.orderSummaryJson;
 import static com.marketplace.web.ApiJson.pageJson;
+import static com.marketplace.web.ApiJson.timelineEntryJson;
+import static com.marketplace.web.ApiJson.withTimeline;
 import static com.marketplace.web.ApiJson.problemJson;
 import static com.marketplace.web.MockApiServer.API;
 import static org.springframework.http.HttpMethod.POST;
@@ -378,5 +380,55 @@ class OrderPageTests {
         assertThat(result).hasStatusOk();
         assertThat(result).bodyText().contains("Shop A");
         api.verify();
+    }
+
+    private static String twoEntries(String status) {
+        return withTimeline(orderDetailJson(ORDER, SHOP_A, status, null, "19.99"),
+                timelineEntryJson("OrderPlaced", "PENDING", null, null, null, "2026-12-02T09:30:00Z"),
+                timelineEntryJson("OrderReserved", "RESERVED", null, null, null, "2026-12-02T09:31:00Z"));
+    }
+
+    @Test
+    void orderPage_showsTheTimeline() throws Exception {
+        api.expect(requestTo(API + "/api/orders/" + ORDER)).andRespond(withSuccess(twoEntries("RESERVED"), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Dòng thời gian", "id=\"order-timeline-" + ORDER + "\"",
+                "02/12/2026 16:30", "Đã đặt hàng", "02/12/2026 16:31", "Đã giữ hàng");
+        String body = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(body.indexOf("Đã đặt hàng")).isLessThan(body.indexOf("Đã giữ hàng"));
+    }
+
+    @Test
+    void orderPage_withoutTimeline_stillRenders() {
+        expectOrder("PAID", null, null);
+
+        var result = mvc.get().uri("/orders/{id}", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("Ấm trà");
+    }
+
+    @Test
+    void statusPoll_whenStatusMoved_alsoSendsTheTimeline() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER)).andRespond(withSuccess(twoEntries("RESERVED"), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/orders/{id}/status?seen=PENDING:", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().contains("id=\"order-timeline-" + ORDER + "\"", "hx-swap-oob=\"outerHTML\"",
+                "Đã giữ hàng");
+    }
+
+    @Test
+    void statusPoll_whenNothingMoved_sendsNoTimeline() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER)).andRespond(withSuccess(twoEntries("RESERVED"), APPLICATION_JSON));
+
+        var result = mvc.get().uri("/orders/{id}/status?seen=RESERVED:", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).exchange();
+
+        assertThat(result).bodyText().doesNotContain("order-timeline-", "Đã đặt hàng");
     }
 }

@@ -7,15 +7,40 @@
     <h1 th:text="|Đơn hàng của ${shop.name}|">Đơn hàng</h1>
     <p th:if="${catalogDown}" class="muted" role="status" th:text="${catalogDown}">Không tải được thông tin shop</p>
 
-    <form method="get" th:action="@{/seller/shops/{id}/orders(id=${shop.id})}" role="group">
-        <select name="status" aria-label="Lọc theo trạng thái">
-            <option th:each="f : ${filters}" th:value="${f}" th:selected="${f == status}"
-                    th:text="${f.isEmpty()} ? 'Tất cả' : ${@labels.status(f)}">Tất cả</option>
-        </select>
+    <form method="get" th:action="@{/seller/shops/{id}/orders(id=${shop.id})}">
+        <div class="grid">
+            <label>Tên sản phẩm
+                <input type="search" name="q" maxlength="100" th:value="${typed.q}">
+            </label>
+            <label>Từ ngày
+                <input type="date" name="from" th:value="${typed.from}">
+            </label>
+            <label>Đến ngày
+                <input type="date" name="to" th:value="${typed.to}">
+            </label>
+        </div>
+        <div class="grid">
+            <label>Tổng tiền từ
+                <input type="number" name="minTotal" min="0" step="0.01" th:value="${typed.minTotal}">
+            </label>
+            <label>đến
+                <input type="number" name="maxTotal" min="0" step="0.01" th:value="${typed.maxTotal}">
+            </label>
+            <label>Trạng thái
+                <select name="status" aria-label="Lọc theo trạng thái">
+                    <option th:each="f : ${filters}" th:value="${f}" th:selected="${f == status}"
+                            th:text="${f.isEmpty()} ? 'Tất cả' : ${@labels.status(f)}">Tất cả</option>
+                </select>
+            </label>
+        </div>
         <button type="submit">Lọc</button>
+        <a th:href="@{/seller/shops/{id}/orders(id=${shop.id})}" role="button" class="secondary">Bỏ lọc</a>
     </form>
 
-    <p th:if="${orders.content.isEmpty()}" class="muted">Chưa có đơn nào.</p>
+    <article th:replace="~{fragments/form-error :: form-error(${formError})}"></article>
+
+    <p th:if="${formError == null and orders.content.isEmpty()}" class="muted"
+       th:text="${filtered} ? 'Không có đơn nào khớp bộ lọc.' : 'Chưa có đơn nào.'">Chưa có đơn nào.</p>
 
     <table th:unless="${orders.content.isEmpty()}">
         <thead>

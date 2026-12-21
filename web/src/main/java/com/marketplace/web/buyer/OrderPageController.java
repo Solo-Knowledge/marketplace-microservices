@@ -74,6 +74,7 @@ class OrderPageController {
         model.addAttribute("order", order);
         // The buttons are only re-sent when what the page shows (status, last failure) has moved on.
         String now = order.status() + ":" + (order.paymentFailure() == null ? "" : order.paymentFailure());
+        // The timeline grows with every status change, so it follows the same rule.
         model.addAttribute("changed", !now.equals(seen));
         return "buyer/order :: status-update";
     }

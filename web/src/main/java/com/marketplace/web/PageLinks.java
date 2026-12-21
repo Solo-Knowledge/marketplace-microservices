@@ -16,12 +16,15 @@ public final class PageLinks {
      */
     public static String prefix(String path, Map<String, ?> params) {
         var builder = UriComponentsBuilder.fromPath(path);
+        Map<String, Object> values = new TreeMap<>();
         new TreeMap<>(params).forEach((name, value) -> {
             if (value != null && !value.toString().isEmpty()) {
-                builder.queryParam(name, value);
+                // Only a template variable is encoded strictly: a literal value keeps "+" and "&" as they are.
+                builder.queryParam(name, "{" + name + "}");
+                values.put(name, value);
             }
         });
-        String uri = builder.encode().build().toUriString();
+        String uri = builder.encode().buildAndExpand(values).toUriString();
         return uri + (uri.contains("?") ? "&" : "?");
     }
 }

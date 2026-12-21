@@ -164,6 +164,86 @@ class SellerOrderPageTests {
         assertThat(result).bodyText().contains("value=\"SHIPPING\"", "value=\"DELIVERED\"", "Đang giao", "Đã giao");
     }
 
+    private static final String ORDERS = "/seller/shops/{id}/orders";
+
+    @Test
+    void ordersPage_passesEveryFilter() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andExpect(queryParam("q", "%C3%A1o%20%26%2050%25%2B")).andExpect(queryParam("from", "2026-12-01"))
+                .andExpect(queryParam("to", "2026-12-20")).andExpect(queryParam("minTotal", "10"))
+                .andExpect(queryParam("maxTotal", "99.50")).andExpect(queryParam("status", "PAID"))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+
+        var result = mvc.get().uri(ORDERS, SHOP_A).param("q", "áo & 50%+").param("from", "2026-12-01")
+                .param("to", "2026-12-20").param("minTotal", "10").param("maxTotal", "99.50")
+                .param("status", "PAID").with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("value=\"2026-12-01\"", "value=\"2026-12-20\"",
+                "value=\"10\"", "value=\"99.50\"", "áo &amp; 50%+");
+        api.verify();
+    }
+
+    @Test
+    void ordersPage_leavesOutBlankFilters() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andExpect(request -> assertThat(request.getURI().getRawQuery())
+                        .doesNotContain("q=", "from=", "to=", "minTotal=", "maxTotal=", "status="))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+
+        var result = mvc.get().uri(ORDERS + "?q=&from=&to=&minTotal=&maxTotal=&status=&page=0", SHOP_A)
+                .with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        api.verify();
+    }
+
+    @Test
+    void ordersPage_keepsFiltersInPageLinks() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(0, 2, orderDetailJson(PAID, SHOP_A, "PAID", null, "40.00")),
+                        APPLICATION_JSON));
+
+        var result = mvc.get().uri(ORDERS, SHOP_A).param("q", "áo & 50%+").param("minTotal", "10")
+                .with(seller("s1")).exchange();
+
+        assertThat(result).bodyText().contains("minTotal=10", "%26", "%2B", "%25", "page=1");
+    }
+
+    @Test
+    void ordersPage_rejectedFilter_showsTheReasonAndKeepsTheInput() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(400, "minTotal must not exceed maxTotal")));
+
+        var result = mvc.get().uri(ORDERS, SHOP_A).param("minTotal", "50").param("maxTotal", "10")
+                .with(seller("s1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyText().contains("minTotal must not exceed maxTotal", "value=\"50\"", "value=\"10\"")
+                .doesNotContain("<table", "Chưa có đơn nào.");
+    }
+
+    @Test
+    void ordersPage_noMatch_saysSo() {
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+        expectMyShops();
+        api.expect(requestTo(startsWith(API + "/api/seller/shops/" + SHOP_A + "/orders")))
+                .andRespond(withSuccess(pageJson(), APPLICATION_JSON));
+
+        var filtered = mvc.get().uri(ORDERS, SHOP_A).param("q", "zzz").with(seller("s1")).exchange();
+        var unfiltered = mvc.get().uri(ORDERS, SHOP_A).with(seller("s1")).exchange();
+
+        assertThat(filtered).bodyText().contains("Không có đơn nào khớp bộ lọc.").doesNotContain("Chưa có đơn nào.");
+        assertThat(unfiltered).bodyText().contains("Chưa có đơn nào.").doesNotContain("khớp bộ lọc");
+    }
+
     private void expectMyShops() {
         api.expect(requestTo(startsWith(API + "/api/seller/shops?")))
                 .andRespond(withSuccess(pageJson(shopJson(SHOP_A, "Shop A")), APPLICATION_JSON));

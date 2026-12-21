@@ -63,6 +63,18 @@ public final class ApiJson {
                         quoted(paymentDeadline), quoted(paymentFailure), quoted(trackingCode), UUID.randomUUID(), half, total);
     }
 
+    /** The order JSON with the buyer-only {@code timeline}; each entry is built with {@link #timelineEntryJson}. */
+    public static String withTimeline(String orderJson, String... entries) {
+        return orderJson.replaceFirst("\\{", "{\"timeline\":[" + String.join(",", entries) + "],");
+    }
+
+    public static String timelineEntryJson(String type, String status, String cancelReason, String paymentFailure,
+            String trackingCode, String at) {
+        return """
+                {"type":"%s","status":"%s","cancelReason":%s,"paymentFailure":%s,"trackingCode":%s,"at":"%s"}"""
+                .formatted(type, status, quoted(cancelReason), quoted(paymentFailure), quoted(trackingCode), at);
+    }
+
     /** The same order JSON, placed from a flash sale (the API sends {@code flashSaleId}, null for cart orders). */
     public static String fromFlashSale(String orderJson, UUID saleId) {
         return orderJson.replaceFirst("\\{", "{\"flashSaleId\":\"" + saleId + "\",");
