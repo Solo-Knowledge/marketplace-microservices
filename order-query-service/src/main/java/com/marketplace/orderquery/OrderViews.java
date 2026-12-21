@@ -101,7 +101,7 @@ class OrderViews {
         }
         List<String> words = words(filter.q());
         for (int i = 0; i < words.size(); i++) {
-            // One LIKE per word: unlike LIKE ALL (array), this form can use the trigram index.
+            // One LIKE per word, so every word must match and word order does not matter. No trigram index is kept (ADR-009: never chosen).
             where.append(" AND search_text LIKE :word").append(i);
             params.put("word" + i, "%" + words.get(i) + "%");
         }

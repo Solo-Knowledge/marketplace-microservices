@@ -83,7 +83,7 @@ class SellerOverviewController {
     }
 
     private void fill(ShopSummary summary, Model model) {
-        // Orders being paid and orders of any status the API adds later are not offered: the order list filters on FILTERS only.
+        // Pending orders (PENDING, "Đang giữ hàng") and orders of any status the API adds later are not offered: the order list filters on FILTERS only.
         List<StatusCount> statuses = SellerOrderController.FILTERS.stream().filter(status -> !status.isEmpty())
                 .map(status -> new StatusCount(status, "PAID".equals(status) ? "Cần chuẩn bị" : labels.status(status),
                         summary.statusCounts().getOrDefault(status, 0L)))
