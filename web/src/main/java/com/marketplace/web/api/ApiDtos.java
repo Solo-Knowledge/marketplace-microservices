@@ -81,15 +81,20 @@ public final class ApiDtos {
             BigDecimal lineTotal) {
     }
 
+    /** One step of an order's history; {@code type} is the event name, kept a string like the statuses. */
+    public record TimelineEntry(String type, String status, @Nullable String cancelReason,
+            @Nullable String paymentFailure, @Nullable String trackingCode, Instant at) {
+    }
+
     /**
-     * {@code paymentDeadline} stays the ISO-8601 instant text the API sent (e.g. {@code 2026-12-09T08:15:00Z});
+     * {@code timeline} is only in the single-order read, null elsewhere. {@code paymentDeadline} stays the ISO-8601 instant text the API sent (e.g. {@code 2026-12-09T08:15:00Z});
      * the browser counts down to it, so it is never reformatted here. {@code flashSaleId} is set on orders
  * placed with "Mua ngay" from a flash sale, null on orders from the cart.
      */
     public record OrderDetail(UUID id, UUID checkoutId, @Nullable UUID flashSaleId, UUID shopId, @Nullable String shopName, String status,
             @Nullable String cancelReason, BigDecimal total, @Nullable String paymentDeadline,
             @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt, Instant updatedAt,
-            List<OrderLine> lines) {
+            List<OrderLine> lines, @Nullable List<TimelineEntry> timeline) {
     }
 
     /**

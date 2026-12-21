@@ -19,6 +19,7 @@ import com.marketplace.web.api.ApiDtos.UpdateProduct;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -106,8 +107,7 @@ public interface MarketplaceApi {
     OrderDetail getOrder(@PathVariable UUID id);
 
     @GetExchange("/seller/shops/{shopId}/orders")
-    Page<OrderDetail> listShopOrders(@PathVariable UUID shopId,
-            @RequestParam(required = false) @Nullable String status,
+    Page<OrderDetail> listShopOrders(@PathVariable UUID shopId, @RequestParam MultiValueMap<String, String> filters,
             @RequestParam int page, @RequestParam int size);
 
     @PostExchange("/orders/{id}/confirm")

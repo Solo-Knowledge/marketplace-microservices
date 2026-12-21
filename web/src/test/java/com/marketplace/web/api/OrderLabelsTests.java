@@ -57,4 +57,32 @@ class OrderLabelsTests {
     void unknownReason_isShownAsItIs() {
         assertThat(labels.cancelReason("SOMETHING_NEW")).isEqualTo("SOMETHING_NEW");
     }
+
+    private static ApiDtos.TimelineEntry entry(String type, String status, String cancelReason, String failure,
+            String tracking) {
+        return new ApiDtos.TimelineEntry(type, status, cancelReason, failure, tracking,
+                java.time.Instant.parse("2026-12-02T09:30:00Z"));
+    }
+
+    @Test
+    void timelineLabels() {
+        assertThat(labels.event(entry("OrderPlaced", "PENDING", null, null, null))).isEqualTo("Đã đặt hàng");
+        assertThat(labels.event(entry("OrderReserved", "RESERVED", null, null, null))).isEqualTo("Đã giữ hàng");
+        assertThat(labels.event(entry("OrderPaymentStarted", "PAYING", null, null, null))).isNull();
+        assertThat(labels.event(entry("OrderPaymentFailed", "RESERVED", null, "INSUFFICIENT_FUNDS", null)))
+                .isEqualTo("Thanh toán không thành công: ví không đủ tiền");
+        assertThat(labels.event(entry("OrderPaymentFailed", "RESERVED", null, null, null)))
+                .isEqualTo("Thanh toán không thành công");
+        assertThat(labels.event(entry("OrderPaid", "PAID", null, null, null))).isEqualTo("Đã thanh toán");
+        assertThat(labels.event(entry("OrderSellerConfirmed", "SELLER_CONFIRMED", null, null, null)))
+                .isEqualTo("Người bán đã chuẩn bị hàng");
+        assertThat(labels.event(entry("OrderShipped", "SHIPPING", null, null, "MP123")))
+                .isEqualTo("Đang giao · Mã vận đơn: MP123");
+        assertThat(labels.event(entry("OrderShipped", "SHIPPING", null, null, null))).isEqualTo("Đang giao");
+        assertThat(labels.event(entry("OrderDelivered", "DELIVERED", null, null, null))).isEqualTo("Đã giao");
+        assertThat(labels.event(entry("OrderCancelled", "CANCELLED", "OUT_OF_STOCK", null, null)))
+                .isEqualTo("Đã huỷ · Hết hàng");
+        assertThat(labels.event(entry("OrderCancelled", "CANCELLED", null, null, null))).isEqualTo("Đã huỷ");
+        assertThat(labels.event(entry("OrderSomethingNew", "RETURNED", null, null, null))).isEqualTo("RETURNED");
+    }
 }
