@@ -1,10 +1,14 @@
 package com.marketplace.web.buyer;
 
 import com.marketplace.web.PageLinks;
+import com.marketplace.web.api.ApiException;
 import com.marketplace.web.api.ApiDtos.OrderDetail;
 import com.marketplace.web.api.MarketplaceApi;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +22,9 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 @Controller
 class OrderPageController {
+
+    /** A just-placed order is awaited for tries 1 to 9; the tenth miss is a real 404. */
+    private static final int MAX_PLACED_TRIES = 10;
 
     private final MarketplaceApi api;
 
@@ -33,15 +40,37 @@ class OrderPageController {
     }
 
     @GetMapping("/orders/{id}")
-    String order(@PathVariable UUID id, Model model) {
-        model.addAttribute("order", api.getOrder(id));
-        return "buyer/order";
+    String order(@PathVariable UUID id, @RequestParam(required = false) @Nullable Integer placed, Model model,
+            HttpServletResponse response) {
+        try {
+            model.addAttribute("order", api.getOrder(id));
+            return "buyer/order";
+        } catch (ApiException e) {
+            // Orders are read from an eventually consistent read model: one just placed may not be there yet.
+            // Only a 404 for an order we just placed is worth waiting for; any other failure is real.
+            if (e.status() != 404 || placed == null || placed < 1 || placed >= MAX_PLACED_TRIES) {
+                throw e;
+            }
+            response.setHeader("Refresh", "1; url=/orders/" + id + "?placed=" + (placed + 1));
+            return "buyer/order-pending";
+        }
     }
 
     /** The status badge alone, polled by the order page while the order is still in progress. */
     @GetMapping("/orders/{id}/status")
-    String status(@PathVariable UUID id, @RequestParam(required = false) String seen, Model model) {
-        OrderDetail order = api.getOrder(id);
+    String status(@PathVariable UUID id, @RequestParam(required = false) String seen, Model model,
+            HttpServletResponse response) {
+        OrderDetail order;
+        try {
+            order = api.getOrder(id);
+        } catch (ApiException e) {
+            if (e.status() != 404) {
+                throw e;
+            }
+            // Not in the read model yet: HTMX leaves the page alone on 204 and the badge polls again.
+            response.setStatus(HttpStatus.NO_CONTENT.value());
+            return "fragments/alert :: empty";
+        }
         model.addAttribute("order", order);
         // The buttons are only re-sent when what the page shows (status, last failure) has moved on.
         String now = order.status() + ":" + (order.paymentFailure() == null ? "" : order.paymentFailure());

@@ -35,7 +35,7 @@ class FlashSalePageController {
     @PostMapping("/flash-sales/{saleId}/buy")
     String buyNow(@PathVariable UUID saleId, @RequestParam UUID productId, RedirectAttributes redirect) {
         try {
-            return "redirect:/orders/" + api.buyNow(saleId).id();
+            return "redirect:/orders/" + api.buyNow(saleId).id() + "?placed=1";
         } catch (ApiException ex) {
             String message = refusal(ex);
             if (message == null) {

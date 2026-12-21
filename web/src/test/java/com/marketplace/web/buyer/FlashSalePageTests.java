@@ -55,7 +55,7 @@ class FlashSalePageTests {
         var result = mvc.post().uri("/flash-sales/{id}/buy?productId={p}", SALE, P1)
                 .with(buyer("b1")).with(csrf()).exchange();
 
-        assertThat(result).hasStatus(HttpStatus.FOUND).hasRedirectedUrl("/orders/" + ORDER);
+        assertThat(result).hasStatus(HttpStatus.FOUND).hasRedirectedUrl("/orders/" + ORDER + "?placed=1");
         api.verify();
     }
 

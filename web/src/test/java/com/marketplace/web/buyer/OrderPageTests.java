@@ -65,6 +65,67 @@ class OrderPageTests {
         api.verify();
     }
 
+    private void expectOrderMissing() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(404, "Order " + ORDER + " not found")));
+    }
+
+    @Test
+    void placedOrder_notInTheReadModelYet_showsWaitingPageThatReloads() {
+        expectOrderMissing();
+
+        var result = mvc.get().uri("/orders/{id}?placed=1", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).hasHeader("Refresh", "1; url=/orders/" + ORDER + "?placed=2");
+        assertThat(result).bodyText().contains("Đang ghi nhận đơn");
+    }
+
+    @Test
+    void placedOrder_stillMissingAfterTenTries_shows404() {
+        expectOrderMissing();
+
+        var result = mvc.get().uri("/orders/{id}?placed=10", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).doesNotContainHeader("Refresh");
+    }
+
+    @Test
+    void placedOrder_found_showsTheOrderPage() {
+        expectOrder("PAID", null, null);
+
+        var result = mvc.get().uri("/orders/{id}?placed=3", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).doesNotContainHeader("Refresh");
+        assertThat(result).bodyText().contains("Đã thanh toán");
+    }
+
+    @Test
+    void placedOrder_apiDown_isNotTreatedAsWaiting() {
+        api.expect(requestTo(API + "/api/orders/" + ORDER))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(APPLICATION_PROBLEM_JSON)
+                        .body(problemJson(503, "Unavailable")));
+
+        var result = mvc.get().uri("/orders/{id}?placed=1", ORDER).with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).doesNotContainHeader("Refresh");
+    }
+
+    @Test
+    void statusPoll_orderNotInTheReadModelYet_changesNothing() {
+        expectOrderMissing();
+
+        var result = mvc.get().uri("/orders/{id}/status", ORDER).header("HX-Request", "true")
+                .with(buyer("b1")).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(result).doesNotContainHeader("HX-Retarget");
+    }
+
     @Test
     void statusFragment_pendingOrder_keepsPolling() {
         api.expect(requestTo(API + "/api/orders/" + ORDER))

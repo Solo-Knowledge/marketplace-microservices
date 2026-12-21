@@ -17,7 +17,7 @@
             <td th:with="order=${o}">
                 <th:block th:replace="~{buyer/order :: status-badge}"></th:block>
             </td>
-            <td><a th:href="@{/orders/{id}(id=${o.orderId})}">Xem đơn</a></td>
+            <td><a th:href="@{/orders/{id}(id=${o.orderId},placed=1)}">Xem đơn</a></td>
         </tr>
         </tbody>
     </table>
