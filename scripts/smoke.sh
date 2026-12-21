@@ -58,7 +58,7 @@ request 201 POST /api/shops "$seller" "{\"name\":\"Cheap shop\",\"slug\":\"$run-
 shop_a=$(jq -r .id "$BODY")
 request 201 POST /api/shops "$seller" "{\"name\":\"Pricey shop\",\"slug\":\"$run-b\"}"
 shop_b=$(jq -r .id "$BODY")
-request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_a\",\"name\":\"Cheap\",\"price\":19.99}"
+request 201 POST /api/products "$seller" "{\"shopId\":\"$shop_a\",\"name\":\"Áo dài lụa\",\"price\":19.99}"
 product_a=$(jq -r .id "$BODY")
 # B costs 50.00 more than what the wallet holds now, so paying for it is declined until a top-up.
 b0=$(wallet_balance "$buyer_sub")
@@ -155,6 +155,20 @@ expect "[.content[].id] | index(\"$order_a\") != null"
 other_seller=$(token seller2) || fail "no token for seller2"
 request 200 GET "/api/seller/shops/$shop_a/orders?status=DELIVERED" "$other_seller"
 expect '.totalElements == 0'
+
+echo "The order's timeline, the seller's search and the shop overview come from the read model"
+request 200 GET "/api/orders/$order_a" "$buyer"
+expect '[.timeline[].type] == ["OrderPlaced", "OrderReserved", "OrderPaymentStarted", "OrderPaid", "OrderSellerConfirmed", "OrderShipped", "OrderDelivered"]'
+request 200 GET "/api/seller/shops/$shop_a/orders?q=ao%20DAI&status=DELIVERED" "$seller"
+expect "[.content[].id] | index(\"$order_a\") != null"
+request 200 GET "/api/seller/shops/$shop_a/orders?q=khongco" "$seller"
+expect '.totalElements == 0'
+request 400 GET "/api/seller/shops/$shop_a/orders?from=2026-02-30" "$seller"
+request 200 GET "/api/seller/shops/$shop_a/orders/summary" "$seller"
+expect '.revenue.total == 39.98 and .revenue.paidOrders == 1 and (.revenue.byDay | length) == 30'
+expect '.statusCounts.DELIVERED == 1 and .statusCounts.CANCELLED == 1 and .topProducts[0].quantity == 2'
+request 200 GET "/api/seller/shops/$shop_a/orders/summary" "$other_seller"
+expect '.revenue.total == 0'
 
 echo "A replayed checkout returns the same orders"
 # Last on purpose: the lines of the first checkout are gone from the cart by now.

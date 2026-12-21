@@ -8,7 +8,7 @@
 #    traffic going on, unlike "lag 0".
 # 4. Records the same again. Orders whose version did not change in the order service meanwhile must have
 #    the same rows as before, and the same status and version as the order service.
-# Prints REBUILD OK with the replay rate, or the diff and REBUILD FAILED. Whatever it stops it starts again.
+# Prints the rate of the replay alone (from processed_messages) and REBUILD OK with the rate including the JVM start, or the diff and REBUILD FAILED. Whatever it stops it starts again.
 # Usage: scripts/rebuild-order-query.sh
 set -euo pipefail
 
@@ -21,7 +21,7 @@ source scripts/lib.sh
 
 GROUP=order-query-service
 TOPIC=order-events
-REPLAY_TIMEOUT=600
+REPLAY_TIMEOUT="${REPLAY_TIMEOUT:-600}"
 
 work=$(mktemp -d)
 restore() {
@@ -111,6 +111,19 @@ if ! diff -u --label "order service (id, status, version)" --label "read model (
 fi
 ((compared > 0)) || fail "no order to compare"
 ((failed == 0)) || fail "the rebuilt read model differs (diff above)"
+
+# processed_messages was truncated, so its time span covers the replay alone, without the JVM start.
+IFS='|' read -r replayed span <<<"$(sql order_query "SELECT count(*), COALESCE(EXTRACT(EPOCH FROM max(processed_at) - min(processed_at)), 0) FROM processed_messages")"
+consumers=$(docker compose exec -T order-query printenv ORDER_QUERY_CONSUMERS 2>/dev/null | tr -d '\r' || true)
+consumers=${consumers:-1}
+if [[ $(jq -n "${span:-0} > 0") == true ]]; then
+    replay_rate="$(jq -n "(($replayed / $span) | floor)")/s"
+    span_text=$(jq -rn "(($span * 100 | round) / 100)")
+else
+    replay_rate="n/a"
+    span_text=0
+fi
+echo "Replay alone: $replayed messages in ${span_text}s ($replay_rate), consumers=$consumers"
 
 seconds=$((elapsed > 0 ? elapsed : 1))
 echo "REBUILD OK: $end messages in ${elapsed}s ($((end / seconds))/s), $compared orders compared, $changed changed meanwhile"
