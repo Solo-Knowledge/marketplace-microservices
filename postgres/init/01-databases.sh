@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One database and one user per service, in the one PostgreSQL container. The image runs this only
-# when the data volume is new: after an upgrade that adds a database, run `docker compose down -v --remove-orphans` once.
+# when the data volume is new: after an upgrade that adds a database, create it by hand on the old volume
+# (CREATE USER, CREATE DATABASE; see the upgrade notes in README.md), no `down -v` needed.
 set -euo pipefail
 
 create_database() {

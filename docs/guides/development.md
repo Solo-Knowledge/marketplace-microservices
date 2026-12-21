@@ -68,6 +68,8 @@ Endpoint cho service khác gọi thì đặt dưới `/internal/**`, yêu cầu 
 
 Message đã có thì chỉ **thêm** field, và bên nhận phải chịu được khi field đó vắng mặt: `order-events` được giữ vĩnh viễn và K6 đọc lại từ đầu.
 
+**Thêm field vào `OrderSnapshot`** (payload của `order-events`) và muốn xem nó qua API: Order Query chỉ có nó khi bạn (1) thêm field vào `OrderEvent` của `order-query-service`, vắng mặt thì để `null`; (2) thêm cột bằng migration mới của `order-query-service` và ghi cột đó trong `OrderProjection`; (3) đọc nó ở `OrderViews` và DTO. Read model chỉ có giá trị đó sau khi đã thêm cột **và** dựng lại (`bash scripts/rebuild-order-query.sh`): không dựng lại thì đơn đã có chỉ nhận giá trị khi có event mới của đơn đó. Event gửi trước khi Order thêm field thì không bao giờ mang nó, nên cột phải cho phép `NULL`. Order Query không bao giờ gọi Order để lấy phần còn thiếu.
+
 Lỗi trong listener được xử lý theo loại: `InvalidMessageException` vào `<topic>-dlt` ngay; lỗi hạ tầng tạm thời (database chết, `TransientFailureException`) thử lại không giới hạn; lỗi khác thử lại 3 lần rồi vào `<topic>-dlt`.
 
 ### Đổi schema
@@ -113,7 +115,7 @@ Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng
 
 Class chính quét cả `com.marketplace.common` (xem `ShippingApplication`). Bảng `outbox` và `processed_messages` chép từ migration của `shipping-service`.
 
-Database, user Redis và client Keycloak mới không xuất hiện trên stack đang chạy: cần `docker compose down -v`, lệnh này **xoá toàn bộ dữ liệu cục bộ**.
+Database, user Redis và client Keycloak mới không xuất hiện trên stack đang chạy. Database mới thì tạo bằng tay trên volume cũ, như ghi chú nâng cấp lên 7a trong README (`CREATE USER`, `CREATE DATABASE`), không mất dữ liệu. User Redis và client Keycloak thì cần `docker compose down -v` (hoặc tạo lại container `keycloak`); `down -v` **xoá toàn bộ dữ liệu cục bộ**.
 
 ## Quy ước
 

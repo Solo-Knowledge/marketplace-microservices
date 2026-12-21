@@ -282,7 +282,7 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 
 ## 9. Tiến độ triển khai
 
-Cập nhật ngày 2026-12-19. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong. Giai đoạn 6 đã xây xong, chờ đo trên máy local: mọi số đo của nó mới có trên runner GitHub Actions (4 lõi, 15 GiB).
+Cập nhật ngày 2026-12-21. **Đã xong 5/8 giai đoạn**; giai đoạn 4 gồm 4a, 4b, 4c và giai đoạn 5 gồm 5a, 5b, 5c đều xong. Giai đoạn 6 đã xây xong, chờ đo trên máy local: mọi số đo của nó mới có trên runner GitHub Actions (4 lõi, 15 GiB). Giai đoạn 7: mốc 7a (tách phần đọc đơn) đã xây xong, tiêu chí 4 chờ người kiểm tra trên trình duyệt; mốc 7b chưa bắt đầu.
 
 | Giai đoạn | Trạng thái | Ghi chú |
 |---|---|---|
@@ -293,7 +293,7 @@ Cập nhật ngày 2026-12-19. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 | 4. Event-driven & Saga ⭐ | ✅ Hoàn thành | Mốc "đủ để đưa vào portfolio". [Thiết kế](2026-12-09-giai-doan-4-event-driven-saga-design.md), [ADR-003](../../adr/0003-transactional-outbox.md), [ADR-004](../../adr/0004-split-order-in-phase-4.md), [ADR-005](../../adr/0005-orchestration-and-choreography.md), [journal](../../journal/phase-4-event-driven-saga.md). 4a: Kafka, outbox, consumer idempotent, tách Order, Saga với Inventory và Payment (ví giả trong process); M2–M4 đã giải. 4b: wallet-provider, Payment gửi lại cùng `merchantTxnId`, M1 đã giải, K1 và K4 đạt. 4c: shipping-service (giao hàng giả lập, `SHIPPING`, `DELIVERED`), notification-service (email qua Mailpit), `smoke.sh` tới `DELIVERED`, K6 thêm shipping và notification. CI xanh (gồm `compose-smoke`); kiểm tra trên trình duyệt chờ người kiểm tra |
 | 5. Đồng thời & tải cao | ✅ Hoàn thành | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b: flash sale (đợt sale có ngăn hàng riêng, "Mua ngay" giành suất trước khi tạo đơn, bốn chiến lược giành suất), rate limit ở gateway, bảng so sánh K2 năm dòng; mục tiêu độ trễ của `redis` chưa đạt trên runner 2 vCPU. 5c: Catalog thành `catalog-service`, monolith bị xoá. Kiểm tra trên trình duyệt chờ người kiểm tra |
 | 6. Observability & chịu lỗi | 🟨 Đã xây xong, chờ đo trên máy local | [Thiết kế](2026-12-19-giai-doan-6-observability-chiu-loi-design.md), [ADR-008](../../adr/0008-traces-across-database-waits.md), [journal](../../journal/phase-6-observability-and-resilience.md). Một trace cho cả hành trình của đơn (ngữ cảnh trace lưu cùng dòng đang chờ trong database), Grafana LGTM trong profile `observability` sau công tắc `TELEMETRY_ENABLED`, hai dashboard có SLO, breaker cho route Catalog và Cart, timeout cho lời gọi lấy token service. Số đo (chi phí telemetry, K1–K6, D1–D4) chỉ có trên runner 4 lõi đã quá tải, K2 và một lần K3 trượt; cần đo lại trên máy local. Kiểm tra dashboard, trace và giao diện web trên trình duyệt chờ người kiểm tra |
-| 7. CQRS & read model | ⬜ Chưa bắt đầu | |
+| 7. CQRS & read model | 🟨 7a đã xây xong, 7b chưa bắt đầu | [Thiết kế](2026-12-21-giai-doan-7-cqrs-read-model-design.md), [journal](../../journal/phase-7-cqrs-read-model.md). 7a: `order-query-service` dựng read model chỉ từ `order-events` và trả lời mọi truy vấn đơn; gateway chia `GET`/`POST`; Order bỏ phần đọc; web hiện trang chờ cho đơn vừa đặt; `rebuild-order-query.sh`. Số đo chỉ có trên runner GitHub Actions (4 lõi, 15 GiB). "Mua ngay" trên trình duyệt chờ người kiểm tra |
 | 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
 
 ### Tiêu chí hoàn thành giai đoạn 2
@@ -381,6 +381,18 @@ Mọi kết quả dưới đây đo trên runner GitHub Actions (`nproc` 4, RAM 
 | **6c.** 6. K1–K6 chạy lại khi telemetry bật; ảnh K4, K5, một trace trong README | Một phần: K1 (sau khi làm mới volume), K4, K6 `OK`; K5 chạy xong (không có điều kiện đạt/trượt); **K2 trượt** (ngưỡng độ trễ và 4/14 lần trả tiền nhận `503` khi breaker của order mở; độ đúng giữ được); **K3 trượt** lần đầu (request treo 10 s, không có đơn trùng), chạy lại một mình thì `K3 OK`. Ba ảnh có trong README |
 | **6c.** 7. D1–D4 có kết luận và bằng chứng | Đạt về hình thức, trên runner: D1 lỗi lời gọi lấy token tái hiện bằng test và đã sửa, triệu chứng gốc không xuất hiện; D2 chưa kết luận; D3 không được ủng hộ (outbox chưa bao giờ quá 49 dòng); D4 đúng (5 lần, 42,2–43,2 s, chờ session timeout). Thêm: JVM dừng 9–16 s trong Full GC khi container sát `mem_limit` và đã dùng swap |
 | **6c.** 8. ADR-008, README, hướng dẫn, mục 9 cập nhật | Đạt: [ADR-008](../../adr/0008-traces-across-database-waits.md), README mục "Quan sát hệ thống", `architecture.md`, `development.md`, `troubleshooting.md` |
+
+### Tiêu chí hoàn thành mốc 7a
+
+Đo trên runner GitHub Actions (`nproc` 4, RAM 15 GiB, swap 2 GiB), ngày 2026-12-21, stack dựng lại từ volume trống; chưa đo trên máy local ([journal](../../journal/phase-7-cqrs-read-model.md)).
+
+| Tiêu chí (spec giai đoạn 7, mục 11) | Kết quả |
+|---|---|
+| 1. `docker compose stop order` rồi xem danh sách và chi tiết đơn vẫn `200`; order-service không còn endpoint `GET` nào cho đơn | Đạt trên runner: Order dừng, danh sách của người mua `200` (3 đơn), chi tiết `200` (`PAID`), danh sách đơn của shop `200` (4 đơn; người bán khác 0); lệnh `POST` huỷ `503`. Order-service không còn `@GetMapping`; `GET` thẳng vào cổng 8084 trả `403` |
+| 2. `rebuild-order-query.sh` in `REBUILD OK` | Đạt trên runner: `REBUILD OK: 706 messages in 12s (58/s), 328 orders compared, 0 changed meanwhile` (tốc độ gồm cả thời gian JVM khởi động, không phải throughput) |
+| 3. `smoke.sh` và `k6-duplicate-replay.sh` xanh; K1–K4 vẫn đạt như trước giai đoạn này | Đạt trên runner: `SMOKE OK`, `K6 OK` (snapshot gồm ba bảng read model), `K1 OK`, `K3 OK`, `K4 OK`. K2 (`redis`): đúng 10 `PAID`, không bán vượt, mọi kiểm tra đạt (kể cả `pay accepted` 10/10), chỉ trượt hai ngưỡng độ trễ như từ giai đoạn 5 (người thua p95 5,26 s, người thắng p95 843 ms) |
+| 4. "Mua ngay" trên web không bao giờ dừng ở trang 404 khi hệ thống khoẻ | **Chưa kiểm tra**: cần người xem trên trình duyệt. Test web phủ phía server (trang chờ khi có `placed`, dừng sau 10 lần) |
+| Checkout baseline trước và sau (spec mục 9) | Đo trên runner, cùng job, ba lần mỗi bên, trung vị: p95 33,3 ms trước, 36,4 ms sau (+9%, trong khoảng dao động giữa các lần cùng bên: 31,8–37,5 và 33,7–36,9 ms); 95,1 và 94,6 checkout/s; 0 lỗi. Không chậm đi rõ rệt; cần đo lại trên máy local |
 
 ### Kịch bản lỗi K1–K6
 

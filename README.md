@@ -6,7 +6,7 @@ Dự án portfolio về thiết kế hệ phân tán bằng Java: một sàn th�
 
 Mới vào repo: đọc [hướng dẫn](docs/guides/README.md) (kiến trúc, phát triển, gỡ lỗi).
 
-**Trạng thái:** Giai đoạn 5/8 hoàn thành. Giai đoạn 6 (quan sát và chịu lỗi) đã xây xong, chờ đo lại trên máy local: một trace cho cả hành trình của một đơn ([ADR-008](docs/adr/0008-traces-across-database-waits.md)), hai dashboard Grafana, breaker cho route Catalog và Cart; xem [Quan sát hệ thống](#quan-sát-hệ-thống). Giai đoạn 5 (5a, 5b, 5c): 5c — Catalog thành `catalog-service` với database riêng, monolith không còn; 5b — flash sale: Redis chặn người thua ngay từ cổng, PostgreSQL vẫn là nguồn sự thật, bốn chiến lược giành suất để so sánh ([ADR-006](docs/adr/0006-redis-as-the-flash-sale-gate.md)), rate limit ở gateway; 5a — Redis và `cart-service` (giỏ có số phiên bản), checkout không tạo đơn trùng dù gửi lại, mở hai tab hay bấm lại ([ADR-007](docs/adr/0007-what-counts-as-a-duplicate-checkout.md)). Giai đoạn 4: checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Mốc 4b thêm ví điện tử giả lập ngoài sàn (`wallet-provider`): mỗi lần thử thanh toán trừ tiền đúng một lần, kể cả khi ví trả lời chậm hay chết giữa chừng. Mốc 4c thêm `shipping-service` (giả lập hãng vận chuyển: đơn được người bán xác nhận thì tự sang `SHIPPING` rồi `DELIVERED`) và `notification-service` (gửi email tiếng Việt tới Mailpit ở mỗi bước của đơn). Việc nào dùng orchestration, việc nào dùng choreography: [ADR-005](docs/adr/0005-orchestration-and-choreography.md).
+**Trạng thái:** Giai đoạn 5/8 hoàn thành. Giai đoạn 7, mốc 7a (tách phần đọc đơn) đã xây xong, chờ người kiểm tra "Mua ngay" trên trình duyệt: mọi truy vấn đơn do `order-query-service` trả lời từ read model dựng chỉ bằng `order-events`, nên Order chết vẫn xem được đơn; đơn vừa đặt có thể chưa xem được trong chốc lát và web hiện trang chờ ([journal giai đoạn 7](docs/journal/phase-7-cqrs-read-model.md)). Giai đoạn 6 (quan sát và chịu lỗi) đã xây xong, chờ đo lại trên máy local: một trace cho cả hành trình của một đơn ([ADR-008](docs/adr/0008-traces-across-database-waits.md)), hai dashboard Grafana, breaker cho route Catalog và Cart; xem [Quan sát hệ thống](#quan-sát-hệ-thống). Giai đoạn 5 (5a, 5b, 5c): 5c — Catalog thành `catalog-service` với database riêng, monolith không còn; 5b — flash sale: Redis chặn người thua ngay từ cổng, PostgreSQL vẫn là nguồn sự thật, bốn chiến lược giành suất để so sánh ([ADR-006](docs/adr/0006-redis-as-the-flash-sale-gate.md)), rate limit ở gateway; 5a — Redis và `cart-service` (giỏ có số phiên bản), checkout không tạo đơn trùng dù gửi lại, mở hai tab hay bấm lại ([ADR-007](docs/adr/0007-what-counts-as-a-duplicate-checkout.md)). Giai đoạn 4: checkout chạy bằng Saga qua Kafka: Order là service riêng, tạo đơn rồi trả lời ngay; giữ hàng và thanh toán chạy bất đồng bộ qua Transactional Outbox tự viết và consumer idempotent; người mua bấm thanh toán trước hạn chót. M2–M4 của giai đoạn 3 không còn xảy ra. Mốc 4b thêm ví điện tử giả lập ngoài sàn (`wallet-provider`): mỗi lần thử thanh toán trừ tiền đúng một lần, kể cả khi ví trả lời chậm hay chết giữa chừng. Mốc 4c thêm `shipping-service` (giả lập hãng vận chuyển: đơn được người bán xác nhận thì tự sang `SHIPPING` rồi `DELIVERED`) và `notification-service` (gửi email tiếng Việt tới Mailpit ở mỗi bước của đơn). Việc nào dùng orchestration, việc nào dùng choreography: [ADR-005](docs/adr/0005-orchestration-and-choreography.md).
 
 Java 25 · Spring Boot 4.1 · Micrometer + OpenTelemetry (OTLP) · Grafana LGTM · Spring for Apache Kafka 4.1 · Kafka 4.4 (KRaft) · Spring Cloud Gateway 5.0 · Resilience4j 2.4 · Keycloak 26.8 · PostgreSQL 18 · Flyway · Testcontainers · WireMock · Docker Compose · Toxiproxy · k6
 
@@ -33,7 +33,8 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 | 8081 | web | giao diện người mua và người bán |
 | 8089 | catalog-service | shop và sản phẩm; chỉ để debug |
 | 8088 | cart-service | giỏ hàng (lưu trong Redis, có số phiên bản); chỉ để debug |
-| 8084 | order-service | checkout, đơn hàng, điều phối Saga; chỉ để debug |
+| 8084 | order-service | checkout, lệnh trên đơn (thanh toán, huỷ, xác nhận), điều phối Saga; chỉ để debug |
+| 8090 | order-query-service | xem đơn (người mua và người bán), read model dựng từ `order-events`; chỉ để debug |
 | 8082 | inventory-service | tồn kho, giữ hàng; chỉ để debug |
 | 8085 | wallet-provider | ví điện tử giả lập bên ngoài sàn (số dư, trừ tiền, nạp tiền); chỉ để debug và cho script |
 | 8083 | payment-service | lần thử thanh toán, gọi wallet-provider; chỉ có `/actuator/health` |
@@ -43,7 +44,7 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 | 6379 | Redis | giỏ hàng của cart-service; ACL trong `redis/users.acl`; mở ra host chỉ để debug (`redis-cli --user cart --pass cart-dev-secret`) |
 | 9092, 9094 | Kafka | 9092 chỉ trong mạng Compose (`kafka:9092`, các container dùng); 9094 mở ra máy host (`localhost:9094`) cho app chạy từ IDE và test |
 | 8180 | Keycloak | đăng nhập |
-| 5432 | PostgreSQL | một container, bảy database: `catalog`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification` |
+| 5432 | PostgreSQL | một container, tám database: `catalog`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification`, `order_query` |
 | 8474 | Toxiproxy | chỉ ở [chế độ chaos](#chế-độ-chaos); đổi bằng `TOXIPROXY_API_PORT` nếu cổng đã bị chiếm |
 | 3000 | Grafana | chỉ ở profile `observability` ([Quan sát hệ thống](#quan-sát-hệ-thống)); không cần đăng nhập, chỉ dùng cục bộ |
 | 3200 | Tempo | chỉ ở profile `observability`; API đọc trace (`trace-order.sh` dùng) |
@@ -51,6 +52,16 @@ Giao diện web ở **`http://localhost:8081`**: đăng nhập bằng một [tà
 | 4318 | OTLP (HTTP) | chỉ ở profile `observability`; nơi các app gửi trace và metrics, mở ra host cho app chạy từ IDE |
 
 Các cổng này phải đang trống. Dừng: `docker compose down` (thêm `-v` để xoá cả dữ liệu).
+
+> **Nâng cấp lên 7a: không cần `down -v`, dữ liệu cũ giữ nguyên.** Database `order_query` chỉ được tự tạo khi volume PostgreSQL còn mới, nên trên volume cũ hãy tạo nó bằng tay một lần rồi lên stack (đã đặt `ORDER_QUERY_DB_PASSWORD` trong `.env` thì dùng mật khẩu đó thay cho `'order_query'`):
+>
+> ```bash
+> docker compose exec -T postgres psql -U postgres \
+>   -c "CREATE USER order_query WITH PASSWORD 'order_query'" -c "CREATE DATABASE order_query OWNER order_query"
+> docker compose up -d --build
+> ```
+>
+> `order-query-service` đọc `order-events` (giữ vĩnh viễn) từ đầu, nên các đơn cũ tự hiện lại trong danh sách; đã thử trên runner GitHub Actions: 13 đơn của database `orders` đều có trong read model.
 
 > **Nâng cấp từ 5c lên giai đoạn 6: không cần `down -v`.** Các cột mới (`orders.trace_context`, `payment_attempts.trace_context`, `shipments.trace_context`) và index đến bằng migration Flyway; `docker compose up -d --build` là đủ. Đơn tạo trước khi nâng cấp không có trace, việc của chúng vẫn chạy bình thường.
 
@@ -101,6 +112,7 @@ docker compose up -d postgres keycloak kafka redis # database, Keycloak, Kafka (
 ./mvnw -pl catalog-service spring-boot:run         # catalog (8089)
 ./mvnw -pl cart-service spring-boot:run            # cart (8088)
 ./mvnw -pl order-service spring-boot:run           # order (8084), mỗi app một terminal
+./mvnw -pl order-query-service spring-boot:run     # xem đơn (8090)
 ./mvnw -pl inventory-service spring-boot:run       # inventory (8082)
 ./mvnw -pl payment-service spring-boot:run         # payment (8083)
 ./mvnw -pl gateway spring-boot:run                 # gateway (8080)
@@ -110,18 +122,19 @@ docker compose up -d postgres keycloak kafka redis # database, Keycloak, Kafka (
 
 Mặc định các app tìm nhau ở `localhost` với các cổng trên, nên không cần đặt biến môi trường. Test không cần Keycloak hay app khác: service bên kia được thay bằng WireMock, `web` dùng `MockRestServiceServer`.
 
-Nếu đã đặt mật khẩu trong `.env`, hãy `export CATALOG_DB_PASSWORD=...` (và `INVENTORY_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `ORDERS_DB_PASSWORD`) trước khi chạy app bằng Maven (Maven không đọc `.env`).
+Nếu đã đặt mật khẩu trong `.env`, hãy `export CATALOG_DB_PASSWORD=...` (và `INVENTORY_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `ORDERS_DB_PASSWORD`, `ORDER_QUERY_DB_PASSWORD`) trước khi chạy app bằng Maven (Maven không đọc `.env`).
 
 ## Module
 
-Repo có mười app Spring Boot và một thư viện dùng chung (`common`: lỗi dạng ProblemDetail, chuyển vai trò Keycloak, Transactional Outbox và consumer idempotent; không chứa DTO hay message nghiệp vụ).
+Repo có mười một app Spring Boot và một thư viện dùng chung (`common`: lỗi dạng ProblemDetail, chuyển vai trò Keycloak, Transactional Outbox và consumer idempotent; không chứa DTO hay message nghiệp vụ).
 
 ```mermaid
 graph LR
     browser[Trình duyệt] -- cookie phiên --> web
     browser -. đăng nhập / đăng xuất .-> keycloak[Keycloak]
     web -- "token người dùng" --> gateway
-    gateway -- "/api/checkout, /api/orders/**,<br/>/api/seller/shops/*/orders" --> order[order-service]
+    gateway -- "POST /api/checkout, /api/orders/*/…" --> order[order-service]
+    gateway -- "GET /api/orders/**,<br/>/api/seller/shops/*/orders" --> orderquery[order-query-service]
     gateway -- "/api/inventory/**" --> inventory[inventory-service]
     gateway -- "/api/cart/**" --> cart[cart-service]
     gateway -- "/api/products/**, /api/shops/**,<br/>/api/seller/shops" --> catalog[catalog-service]
@@ -140,6 +153,7 @@ graph LR
     kafka == "order-events (OrderSellerConfirmed)" ==> shipping[shipping-service]
     shipping == "shipping-events" ==> kafka
     kafka == "order-events" ==> notification[notification-service]
+    kafka == "order-events (mọi loại)" ==> orderquery
     notification -. "tra email người nhận<br/>(Admin API, token service)" .-> keycloak
     notification -- SMTP --> mailpit[Mailpit]
     order --- db0[(orders)]
@@ -148,16 +162,18 @@ graph LR
     payment --- db3[(payment)]
     shipping --- db4[(shipping)]
     notification --- db5[(notification)]
+    orderquery --- db6[(order_query)]
 ```
 
 Mũi tên đậm là message qua Kafka, mũi tên thường là REST.
 
 - `web` là một BFF (Thymeleaf + HTMX): đăng nhập Keycloak phía server, giữ token trong phiên, gọi API qua gateway bằng token của chính người dùng. Thiết kế: [web UI cho người mua và người bán](docs/superpowers/specs/2026-12-08-web-ui-buyer-seller-design.md).
-- `gateway` chỉ định tuyến, không kiểm tra JWT và không có logic nghiệp vụ. Mỗi route liệt kê đúng các đường dẫn của service, nên đường dẫn khác, kể cả `/internal/**`, trả `404`; nó từ chối path mập mờ (`..`, `%2e`, `;`...), có timeout cho từng route và circuit breaker cho bốn route: Order, inventory, Catalog và Cart. Catalog hay Cart không phản hồi (hết timeout, không kết nối được, hay breaker đang mở) thì trả `503` ProblemDetail (trước giai đoạn 6 là `502` hoặc `504`). Breaker của Cart không tính `503` là lỗi, vì cart-service trả `503` khi chính Catalog chết; mở breaker vì lý do đó sẽ chặn cả việc xem giỏ.
+- `gateway` chỉ định tuyến, không kiểm tra JWT và không có logic nghiệp vụ. Mỗi route liệt kê đúng các đường dẫn của service, nên đường dẫn khác, kể cả `/internal/**`, trả `404`; nó từ chối path mập mờ (`..`, `%2e`, `;`...), có timeout cho từng route và circuit breaker cho năm route: Order, Order Query, inventory, Catalog và Cart. Route Order chỉ nhận `POST`, route Order Query chỉ nhận `GET` (timeout 2 s, `GATEWAY_ORDER_QUERY_TIMEOUT`); hai route có breaker riêng nên phần đọc hỏng không chặn checkout và thanh toán. Order Query không gọi ai, nên mọi `5xx` của nó đều tính vào breaker; không phản hồi hay breaker mở thì `503` ProblemDetail. Catalog hay Cart không phản hồi (hết timeout, không kết nối được, hay breaker đang mở) thì trả `503` ProblemDetail (trước giai đoạn 6 là `502` hoặc `504`). Breaker của Cart không tính `503` là lỗi, vì cart-service trả `503` khi chính Catalog chết; mở breaker vì lý do đó sẽ chặn cả việc xem giỏ.
 - `cart-service` giữ giỏ trong Redis. Mỗi thay đổi (Lua script) tăng số phiên bản giỏ và ghi phiên bản đó lên dòng vừa đổi; nghe `OrderPlaced` để xoá những dòng không đổi kể từ lúc checkout. Catalog chết thì người mua vẫn xem được các dòng và số lượng (không có tên, giá); thêm sản phẩm thì `503`.
-- `order-service` chỉ gọi cart-service và catalog-service lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Catalog chết thì đơn đã tạo vẫn thanh toán và xác nhận được, cả qua API lẫn trên web (đơn mang sẵn tên shop; trang đơn của người bán chỉ thiếu thông tin shop từ catalog); Order chết thì vẫn xem sản phẩm và sửa giỏ (giỏ nằm ở cart-service).
+- `order-service` chỉ gọi cart-service và catalog-service lúc checkout; mọi trao đổi với inventory và payment đi qua Kafka. Catalog chết thì đơn đã tạo vẫn thanh toán và xác nhận được, cả qua API lẫn trên web (đơn mang sẵn tên shop; trang đơn của người bán chỉ thiếu thông tin shop từ catalog); Order chết thì vẫn xem sản phẩm, sửa giỏ (giỏ nằm ở cart-service) và xem đơn (Order Query).
 - Gọi nội bộ (`/internal/**`) dùng token service lấy bằng client credentials (`marketplace-order`, `marketplace-inventory`), chỉ vai trò `service` gọi được; token người dùng nhận 403. Mỗi bên gọi tự định nghĩa client và DTO của mình; mỗi bên nhận message tự định nghĩa record chỉ gồm field nó đọc.
-- Các database (`catalog`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification`) nằm chung một container PostgreSQL, mỗi app một user riêng.
+- `order-query-service` dựng read model (đơn, dòng hàng, dòng thời gian) chỉ từ `order-events` và trả lời mọi truy vấn đơn; nó không gọi Order và không quyết định nghiệp vụ nào. Order chết thì vẫn xem được đơn. Đơn vừa đặt có thể chưa có trong read model trong chốc lát (độ trễ này chưa được đo, để giai đoạn 7b; Kafka chết thì đơn mới chưa xem được cho tới khi Kafka chạy lại): link sau "Mua ngay" và checkout mang tham số `placed`, trang đơn hiện "Đang ghi nhận đơn…" và tự tải lại mỗi giây, tối đa 10 lần.
+- Các database (`catalog`, `inventory`, `payment`, `orders`, `wallet`, `shipping`, `notification`, `order_query`) nằm chung một container PostgreSQL, mỗi app một user riêng.
 
 Lý do các quyết định: [ADR-002](docs/adr/0002-service-boundaries-and-sync-calls.md) (ranh giới service, gọi đồng bộ), [ADR-003](docs/adr/0003-transactional-outbox.md) (outbox tự viết), [ADR-004](docs/adr/0004-split-order-in-phase-4.md) (tách Order), [ADR-005](docs/adr/0005-orchestration-and-choreography.md) (orchestration và choreography), [ADR-008](docs/adr/0008-traces-across-database-waits.md) (trace qua những chỗ chờ trong database).
 
@@ -184,11 +200,11 @@ Công khai: đọc shop, sản phẩm, tồn kho, `/actuator/health`. Còn lại
 | PUT | `/api/cart/items/{productId}` | người mua | 200 (đặt số lượng 1–99) | 400, 404 |
 | DELETE | `/api/cart/items/{productId}` | người mua | 204 | |
 | POST | `/api/checkout` | người mua | 200 (các đơn ở `PENDING`; header tuỳ chọn `Idempotency-Key`; checkout trùng nhận lại bộ đơn cũ, kèm `Idempotent-Replayed: true`) | 400 (`Idempotency-Key` sai định dạng), 422 (giỏ rỗng, sản phẩm đã xoá), 503 (cart-service hay catalog-service không phản hồi; không tạo đơn nào) |
-| GET | `/api/orders?page&size` | người mua | 200 | |
-| GET | `/api/orders/{id}` | người mua | 200 | 404 (kể cả đơn của người khác) |
+| GET | `/api/orders?page&size` | người mua | 200 (Order Query; đơn vừa đặt có thể chưa có trong chốc lát) | |
+| GET | `/api/orders/{id}` | người mua | 200 (Order Query) | 404 (kể cả đơn của người khác; đơn vừa đặt có thể `404` trong chốc lát) |
 | POST | `/api/orders/{id}/pay` | người mua, chủ đơn | 202 (`PAYING`; đang `PAYING` thì không tạo lần thử mới) | 404, 409 (quá hạn hoặc không ở `RESERVED`) |
 | POST | `/api/orders/{id}/cancel` | người mua, chủ đơn | 200 (`CANCELLED(BUYER_CANCELLED)`; huỷ lần nữa vẫn 200) | 404, 409 (không ở `RESERVED`) |
-| GET | `/api/seller/shops/{shopId}/orders?status&page&size` | người bán | 200 (trang rỗng nếu không phải chủ shop) | 400 |
+| GET | `/api/seller/shops/{shopId}/orders?status&page&size` | người bán | 200 (Order Query; trang rỗng nếu không phải chủ shop) | 400 |
 | POST | `/api/orders/{id}/confirm` | chủ shop | 200 | 404 (kể cả đơn của shop khác), 409 (đơn chưa `PAID`) |
 
 - Thiếu hoặc sai token: 401. Sai vai trò hoặc không phải chủ shop: 403.
@@ -254,7 +270,7 @@ sequenceDiagram
 - **Chiến lược giành suất:** `FLASH_SALE_CLAIM_STRATEGY` = `redis` (mặc định), `pg-pessimistic`, `pg-optimistic` hay `pg-atomic`; áp dụng khi tạo lại inventory: `FLASH_SALE_CLAIM_STRATEGY=pg-atomic docker compose up -d inventory`. Thời hạn giữ suất chưa có đơn: `FLASH_SALE_CLAIM_LEASE` (mặc định `30s`); "Mua ngay" thất bại sau khi giành thì suất được trả ngay.
 - **Rate limit ở gateway** cho `POST /api/checkout`, `POST /api/flash-sales/*/orders` và `POST /api/orders/*/pay`, chung một bucket mỗi người (theo `sub` của token): `GATEWAY_RATE_LIMIT_PER_SECOND` (mặc định `5`), `GATEWAY_RATE_LIMIT_BURST` (mặc định `10`), `GATEWAY_RATE_LIMIT_ENABLED` (mặc định `true`). Vượt thì `429` kèm `Retry-After`; Redis không trả lời thì cho qua.
 
-Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway: `order`, `inventory`, `catalog`, `cart`), `http://localhost:8084/actuator/circuitbreakers` (Order gọi catalog-service, cart-service và inventory-service).
+Trạng thái các breaker: `http://localhost:8080/actuator/circuitbreakers` (gateway: `order`, `order-query`, `inventory`, `catalog`, `cart`), `http://localhost:8084/actuator/circuitbreakers` (Order gọi catalog-service, cart-service và inventory-service).
 
 Request mẫu (cú pháp VS Code REST Client): [http/catalog.http](http/catalog.http), [http/checkout.http](http/checkout.http).
 
@@ -269,12 +285,17 @@ Các script chạy trên stack đang chạy (`docker compose up -d`), tự bật
 | K3 | Thanh toán hai lần chỉ tạo một lần thử, ví trừ nhiều nhất một lần mỗi lần thử | Test `payTwice_startsOneAttempt`, `payTwiceConcurrently_startsOneAttempt_bothGet202`, `sameTxnConcurrently_debitsOnce` | `./mvnw -B verify` xanh |
 | K3 | Checkout trùng (gửi lại, hai tab, bấm lại) không tạo đơn trùng: 15 người mua × 20 vòng, mỗi vòng 5 checkout cùng lúc (2 cùng `Idempotency-Key`, 3 không có header) | `bash scripts/k3-duplicate-checkout.sh` (k6 trong Docker; kết quả lần đo gần nhất ở `scripts/k6/results/k3-duplicate-checkout-phase-5c.json`) | In `K3 OK`: mỗi vòng đúng một `checkoutId`; đo được 300 vòng, 300 bộ đơn, 1.195 lần trả lại kết quả cũ ([journal](docs/journal/phase-5-concurrency-and-load.md)) |
 | K4 | Payment hoặc ví chết giữa lúc thanh toán: (a) dừng payment-service; (b) cắt proxy `wallet` | `bash scripts/k4-payment-outage.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | In `K4 OK` (đo được: (a) `PAID` 17 s sau khi payment bật lại; (b) 3 lần thử, `PAID` 3 s sau khi ví về) |
-| K4 | Kafka, Order, Catalog chết: đơn chờ rồi đi tiếp, đơn đã có vẫn thanh toán được | `bash scripts/demo-outage-recovery.sh` | In `DEMO OK` và thời gian phục hồi |
+| K4 | Kafka, Order, Catalog chết: đơn chờ rồi đi tiếp, đơn đã có vẫn thanh toán được; Order chết vẫn xem được đơn (Order Query) | `bash scripts/demo-outage-recovery.sh` | In `DEMO OK` và thời gian phục hồi |
 | K5 | Inventory chậm 5 s: breaker và bulkhead giữ trang xem sản phẩm; checkout không còn chờ Inventory | `bash scripts/k5-slow-inventory.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | Số liệu theo thang 4 mức; mức 3: checkout p95 11 ms trong pha chậm |
-| K6 | Message trùng và sai thứ tự: chạy đơn tới cuối luồng (`DELIVERED` và `CANCELLED`), chụp trạng thái (đơn, tồn kho, lần thử thanh toán, số dư, vận đơn, số email), đưa offset của mọi consumer group (order, inventory, payment, cart, shipping, notification) về đầu, cho đọc lại toàn bộ | `bash scripts/k6-duplicate-replay.sh` | In `K6 OK`: trạng thái trước và sau y hệt, không có vận đơn mới, không có email thêm |
+| K6 | Message trùng và sai thứ tự: chạy đơn tới cuối luồng (`DELIVERED` và `CANCELLED`), chụp trạng thái (đơn, tồn kho, lần thử thanh toán, số dư, vận đơn, số email), đưa offset của mọi consumer group (order, inventory, payment, cart, shipping, notification, order-query) về đầu, cho đọc lại toàn bộ | `bash scripts/k6-duplicate-replay.sh` | In `K6 OK`: trạng thái trước và sau y hệt, không có vận đơn mới, không có email thêm, read model (đơn, dòng hàng, dòng thời gian) y hệt |
 | M1 | Ví trả lời chậm hơn timeout nhưng đã trừ tiền: Payment gửi lại cùng `merchantTxnId` | `bash scripts/demo-payment-timeout.sh` (tự bật [chế độ chaos](#chế-độ-chaos)) | Đơn `PAID`, ví chỉ bị trừ một lần (đo được: `tries=2`); in `M1 OK` |
 
 Script phụ: `bash scripts/pending-to-reserved.sh [N]` đo thời gian `PENDING` → `RESERVED` lúc không tải (N checkout lần lượt, mặc định 50; `--shop 'Load test'` để đo lần baseline vừa xong); `bash scripts/k6/run-baseline.sh` đo baseline checkout qua gateway với 20 người mua (lưu vào `scripts/k6/results/$RESULT.json`, mặc định `checkout-baseline-phase-5a`; kết quả giai đoạn 4 ở `checkout-baseline-phase-4.json`); `bash scripts/smoke.sh` đi cả luồng tới `DELIVERED` và đọc Mailpit.
+
+**Dựng lại read model của Order Query.** `bash scripts/rebuild-order-query.sh` chờ group `order-query-service` hết lag, chụp read model và trạng thái đơn ở database `orders`, dừng `order-query`, xoá sạch read model (cả `processed_messages`), đưa offset về đầu `order-events`, khởi động lại và chờ đọc hết, rồi so: mọi đơn không đổi trong lúc chạy phải y hệt trước và khớp trạng thái, `version` với Order. In `REBUILD OK: <n> messages in <t>s (<r>/s), ...` hoặc phần khác nhau kèm `REBUILD FAILED`. Trong lúc dựng lại, xem đơn bị gián đoạn (gateway trả lỗi khi `order-query` đang dừng) hoặc thiếu đơn; checkout và thanh toán vẫn chạy. Hai điều cần biết:
+
+- Nếu read model **trống trước khi chạy** (ví dụ lần dựng lại trước bị dừng giữa chừng), script không có đơn nào để so và in `REBUILD FAILED: no order to compare`, dù lần phát lại đó đã dựng lại read model. Chạy script thêm một lần.
+- Tốc độ `<r>/s` tính từ lúc `docker compose start order-query`, nên gồm cả thời gian JVM khởi động (trên runner GitHub Actions: 22 message mất 11 s, 706 message mất 12 s). Với topic nhỏ của demo, con số này chủ yếu là thời gian khởi động, **không phải throughput** của việc phát lại.
 
 **Xem dead-letter topic.** Message lỗi nằm ở `<topic>-dlt` (ví dụ `inventory-commands-dlt`), kèm header cho biết topic, offset gốc và exception:
 
@@ -311,7 +332,7 @@ Bật trace và metrics, kèm Grafana, bằng một lệnh:
 TELEMETRY_ENABLED=true docker compose --profile observability up -d --build
 ```
 
-Profile `observability` thêm container `lgtm` (`grafana/otel-lgtm`: Grafana, Tempo cho trace, Prometheus cho metrics, nhận OTLP ở cổng 4318; `mem_limit` 2 GiB, không có volume nên dữ liệu mất khi container được tạo lại). `TELEMETRY_ENABLED=true` cho mười app gửi trace và metrics tới đó. `docker compose up` như cũ (không biến, không profile) không chạy `lgtm` và không gửi gì đi.
+Profile `observability` thêm container `lgtm` (`grafana/otel-lgtm`: Grafana, Tempo cho trace, Prometheus cho metrics, nhận OTLP ở cổng 4318; `mem_limit` 2 GiB, không có volume nên dữ liệu mất khi container được tạo lại). `TELEMETRY_ENABLED=true` cho mười một app gửi trace và metrics tới đó. `docker compose up` như cũ (không biến, không profile) không chạy `lgtm` và không gửi gì đi.
 
 Grafana ở **`http://localhost:3000`**, không cần đăng nhập (chỉ dùng cục bộ), trang chủ là dashboard "Đơn hàng và Saga". Hai dashboard được nạp sẵn trong thư mục "Marketplace" ([observability/dashboards/](observability/dashboards/)):
 
@@ -407,3 +428,4 @@ Mỗi lượt chạy mang tên `Execute plan · <branch> · <plan>`, nên `gh ru
 - **Giai đoạn 5, mốc 5b:** flash sale: đợt sale có ngăn hàng riêng, "Mua ngay" giành suất ở Inventory trước khi tạo đơn (người thua bị từ chối sau một lời gọi, không tạo đơn), hạn thanh toán 5 phút và mở lại suất trong giờ sale; bốn chiến lược giành suất (`redis`, `pg-pessimistic`, `pg-optimistic`, `pg-atomic`) cùng ngữ nghĩa; rate limit tự viết trên Redis ở gateway; khung sale và nút "Mua ngay" ở web ([ADR-006](docs/adr/0006-redis-as-the-flash-sale-gate.md), [journal](docs/journal/phase-5-concurrency-and-load.md)). K2: đúng 10 đơn `PAID` và không bán vượt ở cả bốn chiến lược (5 trong 6 lần chạy; lần còn lại với virtual threads chỉ bán 5, nghi suất bị rơi), nhưng mục tiêu độ trễ của `redis` không đạt trên runner 2 vCPU, nên bảng so sánh chưa cho biết chiến lược nào nhanh hơn. Giao diện web của 5b chờ người kiểm tra bằng mắt.
 - **Giai đoạn 5, mốc 5c — giai đoạn 5 hoàn thành:** monolith thành `catalog-service` với database `catalog` riêng (một migration viết gọn), Spring Modulith và bảng `event_publication` bị bỏ; gateway chỉ định tuyến đường dẫn đã biết, đường dẫn lạ trả `404`. Trên máy 16 nhân: K3 300 vòng, mỗi vòng một bộ đơn; K2 với `redis` đúng 10 đơn `PAID`, không bán vượt, nhưng mục tiêu độ trễ chưa đạt ([journal](docs/journal/phase-5-concurrency-and-load.md)). Giao diện web chờ người kiểm tra bằng mắt.
 - **Giai đoạn 6 — đã xây xong, chờ đo trên máy local:** trace và metrics qua `spring-boot-starter-opentelemetry` (OTLP), bật bằng `TELEMETRY_ENABLED`, Grafana LGTM trong profile `observability`; một trace cho cả hành trình của một đơn nhờ lưu ngữ cảnh trace cùng dòng đang chờ trong database ([ADR-008](docs/adr/0008-traces-across-database-waits.md)); hai dashboard có SLO; breaker cho route Catalog và Cart ở gateway (không phản hồi thì `503`); lời gọi lấy token service có timeout. Dùng chúng để điều tra bốn số liệu bỏ ngỏ ([journal](docs/journal/phase-6-observability-and-resilience.md)): Order bị `kill` chờ khoảng 30 s vì session timeout của consumer Kafka cũ (5 lần, 42,2–43,2 s); request treo khoảng 10 s trên runner là JVM dừng trong Full GC khi container sát `mem_limit` và đã dùng swap; hàng đợi outbox không phải nguyên nhân của p99 `PENDING` → `RESERVED`; độ trễ K2 chưa kết luận. Mọi số đo của giai đoạn này mới có trên runner GitHub Actions (4 lõi, 15 GiB, quá tải khi đo tải), trong đó K2 và một lần K3 trượt; cần đo lại trên máy local trước khi coi giai đoạn 6 là hoàn thành.
+- **Giai đoạn 7, mốc 7a — tách phần đọc đơn:** `order-query-service` dựng read model (đơn, dòng hàng, dòng thời gian) chỉ từ `order-events` và trả lời mọi truy vấn đơn; gateway gửi `GET` tới nó, `POST` tới Order, mỗi bên một breaker; Order bỏ phần đọc; web hiện trang chờ cho đơn vừa đặt mà read model chưa có; `rebuild-order-query.sh` xoá rồi dựng lại read model và so với trước. Order chết vẫn xem được đơn. Trên runner GitHub Actions (4 lõi, 15 GiB, cần đo lại trên máy local): K1, K3, K4, `smoke.sh`, K6 và `REBUILD OK` đạt; K2 đúng 10 `PAID`, chỉ trượt ngưỡng độ trễ như trước; checkout baseline p95 trung vị 33,3 ms trước và 36,4 ms sau (+9%, nằm trong dao động giữa các lần cùng bên), throughput không đổi ([journal](docs/journal/phase-7-cqrs-read-model.md)). "Mua ngay" trên trình duyệt chờ người kiểm tra.

@@ -23,6 +23,7 @@ docker compose logs --tail 100 order      # thay bằng tên service trong Compo
 | `503` dù service phía sau đã sống lại | Circuit breaker còn mở (10 s) | Đợi, hoặc xem [trạng thái breaker](#circuit-breaker) |
 | Grafana không có trace hay metrics | Thiếu `TELEMETRY_ENABLED=true`, hoặc `lgtm` vừa được tạo lại (không có volume) | Lệnh bật ở [README](../../README.md#quan-sát-hệ-thống); log của exporter đã bị hạ mức nên không báo lỗi |
 | `check-dashboards.sh` báo `no series` | Không có traffic trong phút vừa qua | Chạy `smoke.sh` hay `trace-order.sh` rồi chạy lại |
+| Đơn đã đặt mà xem thì `404`, hoặc danh sách thiếu đơn | Order Query chưa nhận event của đơn | Bình thường trong chốc lát; kéo dài thì xem [đơn đã đặt mà xem thì 404](#đơn-đã-đặt-mà-xem-thì-404) |
 | Nhận `200` nhưng giỏ chưa rỗng | Giỏ được xoá sau, qua Kafka | Bình thường trong chốc lát; nếu kéo dài, xem [đơn bị kẹt](#đơn-bị-kẹt) |
 | Không có email | Email đi sau event, hoặc message lỗi | Xem `http://localhost:8025`, rồi log `notification` |
 | Đổi email trên Keycloak nhưng thư vẫn tới địa chỉ cũ | Notification nhớ địa chỉ tới khi khởi động lại | `docker compose restart notification` |
@@ -87,16 +88,47 @@ docker compose exec postgres psql -U payment -d payment -c \
 
 `NEEDS_REVIEW` nghĩa là ví trả lời theo cách Payment không hiểu. Nó không tự thử lại, phải xử lý tay. Đừng huỷ đơn `PAYING` bằng cách sửa database: ví có thể đã trừ tiền.
 
+## Đơn đã đặt mà xem thì 404
+
+Mọi truy vấn đơn do `order-query-service` trả lời từ read model, dựng từ `order-events`; Order không bao giờ trả lời `GET`. Đơn vừa đặt chưa có ở đó trong chốc lát là đúng thiết kế (trang web hiện "Đang ghi nhận đơn…"). Nếu kéo dài:
+
+**1. Order đã gửi event chưa?** Bước 1 ở [Đơn bị kẹt](#đơn-bị-kẹt): dòng của đơn còn nằm trong `outbox` của database `orders` nghĩa là Kafka chết hoặc publisher đứng.
+
+**2. Order Query có theo kịp không?**
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group order-query-service
+docker compose logs --tail 100 order-query
+```
+
+`LAG` khác 0 mà không giảm: service chết, hoặc đang thử lại một lỗi hạ tầng (database `order_query` không kết nối được).
+
+**3. Event của đơn có vào dead-letter topic không?** Event thiếu field bắt buộc bị đưa vào `order-events-dlt`, các đơn khác vẫn được cập nhật. Topic này chung cho mọi bên nghe `order-events` (cart, shipping, notification, order-query); đọc header để biết exception:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic order-events-dlt --from-beginning --property print.headers=true --timeout-ms 10000
+```
+
+**4. Dựng lại read model.** Khi read model nghi là sai (ví dụ sau khi sửa code projection), xoá và đọc lại từ đầu `order-events`:
+
+```bash
+bash scripts/rebuild-order-query.sh   # in REBUILD OK; trong lúc chạy, xem đơn bị gián đoạn
+```
+
+Script in `REBUILD FAILED: no order to compare` khi read model trống trước lúc chạy (không có gì để so); chạy lại một lần nữa. Đừng sửa tay database `order_query` để "vá" đơn: lần dựng lại sau sẽ xoá thay đổi đó, và không ai được quyết định nghiệp vụ dựa trên read model.
+
 ## Circuit breaker
 
 ```bash
-curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway: bốn route order, inventory, catalog, cart
+curl -s localhost:8080/actuator/circuitbreakers | jq   # gateway: năm route order, order-query, inventory, catalog, cart
 curl -s localhost:8084/actuator/circuitbreakers | jq   # order gọi catalog, cart, inventory
 ```
 
 `OPEN` nghĩa là gần đây quá nhiều lời gọi lỗi hoặc chậm, nên lời gọi mới bị từ chối ngay. Sau 10 s nó cho vài lời gọi thử đi qua. Hãy tìm lý do service đích chậm thay vì nới ngưỡng.
 
-Ở gateway, Catalog hay Cart không phản hồi thì trả `503` ("The catalog is not responding…", "The cart is not responding…"); breaker của mỗi route độc lập, nên Catalog mở không chặn Cart và ngược lại. Breaker của Cart không tính `503` của cart-service (cart trả `503` khi chính Catalog chết). Dashboard "Service" (`http://localhost:3000/d/services`) vẽ trạng thái mọi breaker theo thời gian.
+Ở gateway, Catalog hay Cart không phản hồi thì trả `503` ("The catalog is not responding…", "The cart is not responding…"); breaker của mỗi route độc lập, nên Catalog mở không chặn Cart và ngược lại. Breaker của Cart không tính `503` của cart-service (cart trả `503` khi chính Catalog chết). Breaker `order-query` (chỉ `GET` xem đơn) tách khỏi breaker `order` (lệnh), nên phần đọc hỏng không chặn checkout hay thanh toán. Dashboard "Service" (`http://localhost:3000/d/services`) vẽ trạng thái mọi breaker theo thời gian.
 
 ## Sau khi chạy script chaos
 
@@ -118,4 +150,4 @@ Cần làm khi đổi sang nhánh có database mới. `--remove-orphans` dọn c
 
 ## Vẫn chưa ra
 
-Xem "Giới hạn đã biết" trong journal [giai đoạn 4](../journal/phase-4-event-driven-saga.md), [giai đoạn 5](../journal/phase-5-concurrency-and-load.md) và [giai đoạn 6](../journal/phase-6-observability-and-resilience.md): một số hành vi lạ đã được ghi lại, kể cả vài cái chưa rõ nguyên nhân.
+Xem "Giới hạn đã biết" trong journal [giai đoạn 4](../journal/phase-4-event-driven-saga.md), [giai đoạn 5](../journal/phase-5-concurrency-and-load.md), [giai đoạn 6](../journal/phase-6-observability-and-resilience.md) và [giai đoạn 7](../journal/phase-7-cqrs-read-model.md): một số hành vi lạ đã được ghi lại, kể cả vài cái chưa rõ nguyên nhân.
