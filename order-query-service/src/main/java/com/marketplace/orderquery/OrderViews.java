@@ -1,0 +1,127 @@
+package com.marketplace.orderquery;
+
+import com.marketplace.common.web.PageResponse;
+import com.marketplace.orderquery.OrderDtos.LineResponse;
+import com.marketplace.orderquery.OrderDtos.OrderResponse;
+import com.marketplace.orderquery.OrderDtos.OrderSummary;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/** Reads of the order read model. Always newest first; the caller's sort is ignored, as in order-service. */
+@Component
+class OrderViews {
+
+    // order_id breaks ties, so pages of orders created in the same instant never overlap.
+    private static final String NEWEST_FIRST = " ORDER BY created_at DESC, order_id";
+
+    private static final String COLUMNS = """
+            order_id, checkout_id, flash_sale_id, shop_id, shop_name, status, cancel_reason, total,
+            payment_deadline, payment_failure, tracking_code, created_at, updated_at""";
+
+    private final JdbcClient jdbc;
+
+    OrderViews(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    PageResponse<OrderSummary> forBuyer(String buyerId, Pageable page) {
+        List<OrderSummary> content = jdbc.sql("SELECT " + COLUMNS + " FROM orders WHERE buyer_id = :buyerId"
+                        + NEWEST_FIRST + " LIMIT :limit OFFSET :offset")
+                .param("buyerId", buyerId)
+                .param("limit", page.getPageSize())
+                .param("offset", page.getOffset())
+                .query((rs, row) -> summary(rs))
+                .list();
+        long total = jdbc.sql("SELECT count(*) FROM orders WHERE buyer_id = :buyerId")
+                .param("buyerId", buyerId).query(Long.class).single();
+        return PageResponse.from(new PageImpl<>(content, page, total));
+    }
+
+    Optional<OrderResponse> oneForBuyer(UUID orderId, String buyerId) {
+        List<OrderResponse> found = jdbc.sql("SELECT " + COLUMNS + " FROM orders WHERE order_id = :id AND buyer_id = :buyerId")
+                .param("id", orderId)
+                .param("buyerId", buyerId)
+                .query((rs, row) -> detail(rs, List.of()))
+                .list();
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(withLines(found).getFirst());
+    }
+
+    PageResponse<OrderResponse> forSeller(UUID shopId, @Nullable OrderStatus status, String sellerId, Pageable page) {
+        String filter = " WHERE shop_id = :shopId AND seller_id = :sellerId"
+                + (status == null ? "" : " AND status = :status");
+        var select = jdbc.sql("SELECT " + COLUMNS + " FROM orders" + filter + NEWEST_FIRST
+                        + " LIMIT :limit OFFSET :offset")
+                .param("shopId", shopId).param("sellerId", sellerId)
+                .param("limit", page.getPageSize()).param("offset", page.getOffset());
+        var count = jdbc.sql("SELECT count(*) FROM orders" + filter)
+                .param("shopId", shopId).param("sellerId", sellerId);
+        if (status != null) {
+            select = select.param("status", status.name());
+            count = count.param("status", status.name());
+        }
+        List<OrderResponse> orders = select.query((rs, row) -> detail(rs, List.of())).list();
+        long total = count.query(Long.class).single();
+        return PageResponse.from(new PageImpl<>(withLines(orders), page, total));
+    }
+
+    /** One query for the lines of every order in the list, not one per order. */
+    private List<OrderResponse> withLines(List<OrderResponse> orders) {
+        if (orders.isEmpty()) {
+            return orders;
+        }
+        Map<UUID, List<LineResponse>> byOrder = new LinkedHashMap<>();
+        jdbc.sql("""
+                        SELECT order_id, product_id, product_name, unit_price, quantity
+                        FROM order_lines WHERE order_id IN (:ids) ORDER BY order_id, position""")
+                .param("ids", orders.stream().map(OrderResponse::id).toList())
+                .query(rs -> {
+                    int quantity = rs.getInt("quantity");
+                    var unitPrice = rs.getBigDecimal("unit_price");
+                    byOrder.computeIfAbsent(rs.getObject("order_id", UUID.class), id -> new ArrayList<>())
+                            .add(new LineResponse(rs.getObject("product_id", UUID.class),
+                                    rs.getString("product_name"), unitPrice, quantity,
+                                    unitPrice.multiply(java.math.BigDecimal.valueOf(quantity))));
+                });
+        return orders.stream().map(order -> new OrderResponse(order.id(), order.checkoutId(), order.flashSaleId(),
+                order.shopId(), order.shopName(), order.status(), order.cancelReason(), order.total(),
+                order.paymentDeadline(), order.paymentFailure(), order.trackingCode(), order.createdAt(),
+                order.updatedAt(), byOrder.getOrDefault(order.id(), List.of()))).toList();
+    }
+
+    private static OrderSummary summary(ResultSet rs) throws SQLException {
+        return new OrderSummary(rs.getObject("order_id", UUID.class), rs.getObject("checkout_id", UUID.class),
+                rs.getObject("flash_sale_id", UUID.class), rs.getObject("shop_id", UUID.class),
+                rs.getString("shop_name"), rs.getString("status"), rs.getString("cancel_reason"),
+                rs.getBigDecimal("total"), instant(rs, "payment_deadline"), rs.getString("payment_failure"),
+                rs.getString("tracking_code"), instant(rs, "created_at"));
+    }
+
+    private static OrderResponse detail(ResultSet rs, List<LineResponse> lines) throws SQLException {
+        return new OrderResponse(rs.getObject("order_id", UUID.class), rs.getObject("checkout_id", UUID.class),
+                rs.getObject("flash_sale_id", UUID.class), rs.getObject("shop_id", UUID.class),
+                rs.getString("shop_name"), rs.getString("status"), rs.getString("cancel_reason"),
+                rs.getBigDecimal("total"), instant(rs, "payment_deadline"), rs.getString("payment_failure"),
+                rs.getString("tracking_code"), instant(rs, "created_at"), instant(rs, "updated_at"), lines);
+    }
+
+    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
+    }
+}
