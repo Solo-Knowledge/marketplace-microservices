@@ -70,6 +70,8 @@ Message đã có thì chỉ **thêm** field, và bên nhận phải chịu đư�
 
 **Thêm field vào `OrderSnapshot`** (payload của `order-events`) và muốn xem nó qua API: Order Query chỉ có nó khi bạn (1) thêm field vào `OrderEvent` của `order-query-service`, vắng mặt thì để `null`; (2) thêm cột bằng migration mới của `order-query-service` và ghi cột đó trong `OrderProjection`; (3) đọc nó ở `OrderViews` và DTO. Read model chỉ có giá trị đó sau khi đã thêm cột **và** dựng lại (`bash scripts/rebuild-order-query.sh`): không dựng lại thì đơn đã có chỉ nhận giá trị khi có event mới của đơn đó. Event gửi trước khi Order thêm field thì không bao giờ mang nó, nên cột phải cho phép `NULL`. Order Query không bao giờ gọi Order để lấy phần còn thiếu.
 
+**Thêm cột vào `search_text`, hay đổi cách bỏ dấu** (biểu thức `lower(unaccent(normalize(…)))` ở `OrderProjection` và ở `OrderViews`, hai chỗ phải giống hệt nhau): các đơn đã có giữ giá trị cũ, nên **phải dựng lại read model** (`bash scripts/rebuild-order-query.sh`), nếu không tìm kiếm cho kết quả khác nhau giữa đơn cũ và đơn mới. Đổi dạng index hay truy vấn tìm kiếm thì đo lại bằng `bash scripts/measure-order-search.sh` (ADR-009 ghi cách đọc kết quả); đo trên máy khác thì số khác.
+
 Lỗi trong listener được xử lý theo loại: `InvalidMessageException` vào `<topic>-dlt` ngay; lỗi hạ tầng tạm thời (database chết, `TransientFailureException`) thử lại không giới hạn; lỗi khác thử lại 3 lần rồi vào `<topic>-dlt`.
 
 ### Đổi schema

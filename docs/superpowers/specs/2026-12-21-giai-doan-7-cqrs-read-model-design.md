@@ -1,7 +1,7 @@
 # Thiết kế: Giai đoạn 7 — CQRS và read model
 
 - Ngày: 2026-12-21
-- Trạng thái: mốc 7a đã xây xong (2026-12-21), tiêu chí 4 chờ người kiểm tra trên trình duyệt; mốc 7b chưa bắt đầu
+- Trạng thái: mốc 7a và 7b đã xây xong (2026-12-21); giai đoạn 🟨 vì tiêu chí 4 của 7a chờ người kiểm tra trên trình duyệt; số đo trên runner, cần đo lại trên máy local (xem [journal](../../journal/phase-7-cqrs-read-model.md), [ADR-009](../../adr/0009-postgresql-for-the-order-read-model.md))
 - Liên quan: [thiết kế tổng](2026-12-08-marketplace-microservices-design.md) (6.3.2, 7 "Giai đoạn 7"), [thiết kế giai đoạn 4](2026-12-09-giai-doan-4-event-driven-saga-design.md) (4.6, 6.2), [ADR-002](../../adr/0002-service-boundaries-and-sync-calls.md), [ADR-003](../../adr/0003-transactional-outbox.md)
 - Mốc xuất phát: `main` tại `f9a0009`
 

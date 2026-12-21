@@ -105,3 +105,107 @@ File kết quả: `scripts/k6/results/checkout-baseline-phase-7a-before.json` (l
 ### Cần người kiểm tra
 
 - **Tiêu chí 4: "Mua ngay" trên web không bao giờ dừng ở trang 404 khi hệ thống khoẻ — chưa kiểm tra.** Cần người bấm trên trình duyệt: trang chờ "Đang ghi nhận đơn…" tự tải lại (header `Refresh`) và hiện đơn; nhãn trạng thái tự cập nhật vẫn hỏi lại mỗi 3 s khi nhận `204`. Test web (`OrderPageTests`, `FlashSalePageTests`, `CartPageTests`) đã phủ phía server, không thay được việc xem bằng mắt.
+
+## 7b — Dòng thời gian, tổng quan, tìm kiếm
+
+Kế hoạch: [docs/superpowers/plans/2026-12-21-giai-doan-7b-tong-quan-tim-kiem.md](../superpowers/plans/2026-12-21-giai-doan-7b-tong-quan-tim-kiem.md). Quyết định kho lưu: [ADR-009](../adr/0009-postgresql-for-the-order-read-model.md).
+
+### Đã xây
+
+- **Dòng thời gian** trong `GET /api/orders/{id}` (field `timeline[{type, status, cancelReason, paymentFailure, trackingCode, at}]`), hiện ở trang đơn của người mua; khi trạng thái đổi, phần tự cập nhật thêm dòng mới vào danh sách.
+- **Tìm kiếm đơn của shop**: `GET /api/seller/shops/{shopId}/orders` nhận thêm `q` (tối đa 100 ký tự, bỏ dấu, mọi từ phải khớp tên sản phẩm), `from`, `to` (ngày đặt, tính cả hai đầu, giờ `Asia/Ho_Chi_Minh`), `minTotal`, `maxTotal`, kết hợp được với `status`; tham số sai trả `400`. Trang đơn của người bán có form lọc và giữ bộ lọc khi sang trang.
+- **Tổng quan shop**: `GET /api/seller/shops/{shopId}/orders/summary?from=&to=` (số đơn theo trạng thái hiện tại, doanh thu theo ngày trả tiền, năm sản phẩm bán chạy; mặc định 30 ngày, tối đa 366) và trang web `/seller/shops/{id}/overview`, link từ trang shop, đơn và sản phẩm.
+- **Script đo**: `scripts/measure-read-lag.sh` và `scripts/measure-order-search.sh` (database và container riêng, tự dọn); `rebuild-order-query.sh` nhận `REPLAY_TIMEOUT` và in dòng `Replay alone`; `smoke.sh` kiểm tra dòng thời gian, tìm kiếm không dấu và tổng quan.
+- **Dashboard** "Đơn hàng và Saga": panel "Read model: message chưa đọc".
+- **`ORDER_QUERY_CONSUMERS`** (số luồng consumer của Order Query, tối đa 3 vì `order-events` có 3 partition), mặc định đổi từ 1 sang **3** theo số đo bên dưới.
+
+### Đính chính cho 7a
+
+- "Độ trễ đọc chưa được đo" (giới hạn của 7a) nay đã đo: p95 226 và 230 ms trong hai lần (bảng dưới).
+- Tốc độ dựng lại `58/s` của 7a gồm thời gian JVM khởi động; throughput đúng nghĩa là dòng `Replay alone` của 7b.
+
+### Quyết định trong lúc làm
+
+- **Chỉ PostgreSQL, không giữ index nào thêm** ([ADR-009](../adr/0009-postgresql-for-the-order-read-model.md)): trigram không bao giờ được chọn (`idx_scan` 0), index theo ngày trả tiền chỉ giúp tổng quan 30 ngày vốn đã đạt.
+- **Số consumer mặc định 3.** Quy tắc đặt trước: đổi nếu nhanh hơn ít nhất 1,5 lần. Trung bình hai lần mỗi bên cho 1,60 lần, nên đổi. Số đo ồn (xem dưới).
+- **Doanh thu theo ngày trả tiền** (`paid_at`), không theo ngày đặt. Danh sách đơn lọc theo ngày đặt, nên hai con số có thể lệch (xem [troubleshooting](../guides/troubleshooting.md)).
+- **Search bỏ dấu ở database**: từ trong `q` được bỏ dấu bằng đúng biểu thức đã ghi `search_text`, để hai bên không lệch nhau; ký tự `%`, `_`, `\` trong `q` là chữ thường.
+
+### Số liệu
+
+Mọi số liệu trong mục này: **đo trên runner GitHub Actions, 4 CPU, 15 GB RAM, chạy lần lượt (không xen kẽ)**, ngày 2026-12-21. Trên runner, load 1 phút lúc bắt đầu mỗi bên của baseline là 14 đến 18 (JVM vừa khởi động). Không có số nào đo trên máy local; **cần đo lại trên máy local**. Nợ số đo của giai đoạn 6 và 7a **chưa trả** vì lý do đó.
+
+#### Năm phép đo của mục 9 trong spec
+
+| Đo | Mục tiêu | Kết quả | Đạt hay trượt |
+|---|---|---|---|
+| Độ trễ đọc (50 checkout lúc không tải, tài khoản `buyer2`, `measure-read-lag.sh`) | p95 < 1 s | Lần Task 6: p50 209 ms, p95 226 ms, max 227 ms. Lần cuối (code cuối): `READ LAG: n=50 p50=211ms p95=230ms max=275ms`. Một lần `GET` thành công mất trung vị 10 đến 11 ms (đó là độ phân giải). Chạy thử 5 lần: p50 171, p95 320 ms | **Đạt** |
+| Dựng lại (`rebuild-order-query.sh`, `order` đã dừng, topic `order-events` 84.962 message, 3 partition, 42.482 đơn) | chỉ ghi nhận | Dòng `Replay alone`: 1 consumer 102,89 s (825/s) và 101,67 s (835/s); 3 consumer 53,96 s (1574/s) và 73,73 s (1152/s). Trung bình 102,3 s với 1 và 63,8 s với 3: nhanh hơn 1,60 lần (từng cặp: 1,88 và 1,40). `REBUILD OK` toàn bộ: 116 s và 115 s (1 consumer), 69 s và 92 s (3 consumer), 42.481 đơn được so, 0 đổi trong lúc chạy | Ghi nhận; mặc định thành 3 |
+| Tìm kiếm (1.000.000 đơn, shop lớn 100.000 đơn, 100 lượt sau 5 lượt làm nóng) | p95 < 200 ms ở shop lớn | Bộ V1: p95 từ 29,8 đến 161,3 ms (Task 6) và từ 40,6 đến 181,3 ms (lần cuối); dòng cao nhất là "hai từ". Chi tiết trong [ADR-009](../adr/0009-postgresql-for-the-order-read-model.md) | **Đạt**, lề hẹp ở lần cuối (181,3 ms) |
+| Tổng quan 30 ngày (cùng dữ liệu, shop lớn) | p95 < 500 ms | 189,8 ms (Task 6), 221,2 ms (lần cuối) | **Đạt** |
+| Tổng quan 366 ngày (cùng dữ liệu, shop lớn) | p95 < 500 ms | 1057,7 ms (Task 6), 1079,0 ms (lần cuối); p50 khoảng 735 đến 746 ms | **TRƯỢT** (hơn gấp đôi mục tiêu) |
+| Checkout baseline trước và sau giai đoạn 7 | không chậm đi rõ rệt | Xem bảng dưới: p95 trung vị 53,3 ms trước, 62,1 ms sau (khoảng +16%), p50 18,1 sang 21,6 ms | **Không đạt rõ ràng**: chậm hơn, nguyên nhân chưa chẩn đoán |
+
+Mục tiêu của spec là đề xuất; trượt được ghi lại, không sửa số. Shop nhỏ (1.000 đơn): mọi dòng p95 dưới 20 ms (V1: 5,6 đến 17,6 ms).
+
+#### Tìm kiếm và tổng quan (`measure-order-search.sh`, 1.000.000 đơn)
+
+Điều kiện: bảng `orders` cùng index 382 MB; database `order_query_bench` riêng; container tạm của service giới hạn 384 MB, listener tắt; ba bộ index lần lượt. Lần Task 6: load 1,60 2,28 2,88 khi xong; lần cuối: load 2,15 2,58 4,94, mất khoảng 10 phút. Bảng p95 từng dòng, `idx_scan` và lý do bỏ index ở ADR-009. Tóm tắt p95 ở shop lớn, bộ V1:
+
+| Truy vấn | Task 6 (ms) | Lần cuối (ms) |
+|---|---|---|
+| không lọc | 29,8 | 40,6 |
+| từ hiếm ("hiem7731", 10 đơn) | 157,8 | 152,6 |
+| từ phổ biến ("ao", 48.780 đơn) | 94,4 | 68,5 |
+| không khớp | 157,9 | 143,8 |
+| hai từ | 161,3 | 181,3 |
+| tổng quan 30 ngày | 189,8 | 221,2 |
+| tổng quan 366 ngày | 1057,7 | 1079,0 |
+
+Chưa phân tích bằng `EXPLAIN` vì sao tổng quan 366 ngày chậm; truy vấn gộp khoảng 80.000 đơn đã trả tiền và nối dòng hàng.
+
+#### Checkout baseline trước và sau giai đoạn 7
+
+Điều kiện: "trước" là `f9a0009` (worktree, project Compose `mp7before`), "sau" là nhánh `phase-7b` tại `afb5e24` (project `mp7after`); **không xen kẽ** (một bên chạy xong hết rồi mới tới bên kia, vì hai stack không cùng vừa RAM); `SHIPPING_DISPATCH_DELAY=2s`, `SHIPPING_DELIVERY_DELAY=2s`; mỗi bên volume trống, một lần làm nóng bỏ đi, rồi ba lần `run-baseline.sh` (20 người mua), lưu lần có p95 ở giữa. Lần `seed-demo.sh` đầu trượt `503` ở cả hai bên vì Inventory chưa sẵn sàng; bên "sau" bốn request đầu (setup trượt) bị bỏ và chạy lại sau 60 s chờ; bên "trước" không chạy lại seed, k6 tự tạo dữ liệu.
+
+| Lần | Bên | p50 (ms) | p95 (ms) | p99 (ms) | Lỗi HTTP | Vòng/s |
+|---|---|---|---|---|---|---|
+| làm nóng | trước | 69,69 | 204,23 | 270,49 | 0% | 30,7 |
+| 1 | trước | 20,64 | 58,14 | 79,07 | 0% | 69,3 |
+| 2 | trước | 18,76 | 53,13 | 70,17 | 0% | 74,4 |
+| 3 (lưu) | trước | 18,11 | 53,30 | 70,86 | 0,005% (3 request) | 71,1 |
+| làm nóng | sau | 70,76 | 214,07 | 291,90 | 0% (7 trong 22.240 kiểm tra trượt) | 30,3 |
+| 1 (lưu) | sau | 21,58 | 62,06 | 84,63 | 0% | 69,5 |
+| 2 | sau | 20,85 | 58,80 | 79,20 | 0% | 71,6 |
+| 3 | sau | 21,94 | 62,14 | 85,63 | 2,26% (113 kiểm tra trượt, một lần đứng 6,19 s, ngưỡng k6 trượt) | 62,4 |
+
+Trung vị p95: 53,30 ms trước, 62,06 ms sau (khoảng +16%); p50 18,1 sang 21,6 ms (khoảng +19%). **Chưa giải thích được.** Có thể là nhiễu (các lần "sau" 58,8 đến 62,1 ms, "trước" 53,1 đến 58,1 ms, cộng một lần "sau" có đợt lỗi), có thể là chi phí của JVM Order Query nay làm thêm việc (dòng thời gian, `search_text`) trên máy 4 CPU; không điều tra, và vì hai bên chạy lần lượt nên không loại được nhiễu theo thời điểm. Đợt lỗi 2,26% của "sau" lần 3 cũng chưa chẩn đoán. Các file lưu: `scripts/k6/results/checkout-baseline-phase-7b-before.json` (lần 3) và `checkout-baseline-phase-7b-after.json` (lần 1). Các lần còn lại không lưu trong repo. Không so với baseline của 7a (53,3 và 62,1 ms ở đây, so với 33,3 và 36,4 ms ở 7a): lần này máy khác tải và đang khởi động (load 14 đến 18).
+
+#### Kiểm tra cuối với code cuối cùng (stack `mp7b`, volume mới, đo trên runner)
+
+`smoke.sh`: `SMOKE OK`. `rebuild-order-query.sh`: `REBUILD OK: 22 messages in 15s (1/s), 5 orders compared, 0 changed meanwhile` (`Replay alone: 22 messages in 0.1s (215/s), consumers=3`; 22 message là mẫu quá nhỏ, không phải throughput). `k6-duplicate-replay.sh`: `Snapshots are identical`, `K6 OK`. `demo-outage-recovery.sh`: `DEMO OK`. K1–K4 không chạy lại: 7b không đụng tới đường ghi. `./mvnw -B verify` (với mặc định consumer 3) trên cùng runner: `BUILD SUCCESS`, order-query-service 50 test, web 121 test, không test nào đỏ.
+
+### Giới hạn đã biết
+
+- **Sau khi người mua huỷ đơn, dòng `Đã huỷ` của dòng thời gian chỉ hiện khi tải lại trang**: huỷ xong thì trang ngừng hỏi trạng thái (phần tự cập nhật dừng ở trạng thái cuối), nên không có lượt hỏi nào nhận event huỷ.
+- **Doanh thu tính theo ngày trả tiền, danh sách đơn lọc theo ngày đặt.** Đơn huỷ sau khi đã có `paid_at` (đường dữ liệu bất thường, vì đơn đã trả tiền không bị huỷ) vẫn được tính vào doanh thu theo `paid_at`.
+- **Tổng quan 366 ngày chậm** ở shop 100.000 đơn (p95 hơn một giây, trượt mục tiêu); cách sửa có thể là bảng cộng dồn theo ngày, **chưa thử**.
+- **Không xếp hạng, không sửa lỗi gõ**; `count(*)` của tìm kiếm lớn dần theo số đơn của shop; chỉ đo tới 100.000 đơn một shop (ADR-009).
+- **Dựng lại thì gián đoạn phần đọc** (như 7a). Với 84.962 message, 69 đến 116 s tuỳ số consumer và lần chạy.
+- **`ORDER_QUERY_CONSUMERS` mặc định 3** (bằng số partition). Số đo dựng lại ồn (lần 3 consumer thứ hai 73,73 s so với 53,96 s); chưa kiểm chứng trên máy local.
+- **Đo trên runner, chưa trên máy local**: nợ số đo của giai đoạn 6 và 7a chưa trả.
+- Baseline "sau" chậm hơn "trước" khoảng 16% và chưa biết vì sao; K1–K4 không chạy lại trong 7b.
+
+### Cần người kiểm tra
+
+Chưa ai xem các mục này trên trình duyệt; test MockMvc không thay được.
+
+- **"Mua ngay" không dừng ở trang 404** (tiêu chí 4 của 7a, vẫn mở).
+- **Dòng thời gian tự dài thêm** khi đơn đổi trạng thái (trang đơn của người mua, HTMX).
+- **Trang tổng quan ở màn hình hẹp**: dòng ngày (flex-wrap, thanh `<progress>` rộng tối thiểu 8rem) và dòng liên kết trạng thái.
+- **Tìm không dấu rồi sang trang 2**: bộ lọc giữ nguyên.
+- **Bố cục lưới 2x3 của form lọc** ở trang đơn của người bán.
+- **Hiển thị `<progress>` và ô chọn ngày** (Pico CSS) ở trang tổng quan.
+- Dashboard "Đơn hàng và Saga": panel "Read model: message chưa đọc" (đã có kiểm tra tự động `check-dashboards.sh`, chưa ai xem bằng mắt).
+
+Giai đoạn 7 vì vậy là 🟨, chưa ✅.

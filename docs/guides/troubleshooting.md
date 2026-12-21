@@ -24,6 +24,8 @@ docker compose logs --tail 100 order      # thay bằng tên service trong Compo
 | Grafana không có trace hay metrics | Thiếu `TELEMETRY_ENABLED=true`, hoặc `lgtm` vừa được tạo lại (không có volume) | Lệnh bật ở [README](../../README.md#quan-sát-hệ-thống); log của exporter đã bị hạ mức nên không báo lỗi |
 | `check-dashboards.sh` báo `no series` | Không có traffic trong phút vừa qua | Chạy `smoke.sh` hay `trace-order.sh` rồi chạy lại |
 | Đơn đã đặt mà xem thì `404`, hoặc danh sách thiếu đơn | Order Query chưa nhận event của đơn | Bình thường trong chốc lát; kéo dài thì xem [đơn đã đặt mà xem thì 404](#đơn-đã-đặt-mà-xem-thì-404) |
+| Tổng quan của shop lệch với danh sách đơn | Tổng quan tính doanh thu theo **ngày trả tiền** (`paid_at`), danh sách lọc theo **ngày đặt**; một đơn đặt hôm qua, trả hôm nay nằm ở hai ngày khác nhau. Số đơn theo trạng thái thì không theo ngày | Đối chiếu cùng một ngày theo đúng loại ngày; đơn huỷ sau `paid_at` (bất thường) vẫn nằm trong doanh thu |
+| Dòng `Đã huỷ` chưa hiện ở trang đơn sau khi người mua huỷ | Huỷ xong thì trang ngừng hỏi trạng thái | Tải lại trang |
 | Nhận `200` nhưng giỏ chưa rỗng | Giỏ được xoá sau, qua Kafka | Bình thường trong chốc lát; nếu kéo dài, xem [đơn bị kẹt](#đơn-bị-kẹt) |
 | Không có email | Email đi sau event, hoặc message lỗi | Xem `http://localhost:8025`, rồi log `notification` |
 | Đổi email trên Keycloak nhưng thư vẫn tới địa chỉ cũ | Notification nhớ địa chỉ tới khi khởi động lại | `docker compose restart notification` |
