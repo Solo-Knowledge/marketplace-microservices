@@ -33,7 +33,8 @@ import org.wiremock.spring.InjectWireMock;
         TestcontainersConfiguration.NO_REDIS_USER, TestcontainersConfiguration.NO_REDIS_PASSWORD})
 @EnableWireMock({
         @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL"),
-        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
+        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL"),
+        @ConfigureWireMock(name = "orderQuery", baseUrlProperties = "ORDER_QUERY_URL")})
 @Import(TestcontainersConfiguration.class)
 class RateLimitTests {
 
@@ -44,6 +45,9 @@ class RateLimitTests {
 
     @InjectWireMock("order")
     WireMockServer order;
+
+    @InjectWireMock("orderQuery")
+    WireMockServer orderQuery;
 
     @InjectWireMock("catalog")
     WireMockServer catalog;
@@ -59,7 +63,8 @@ class RateLimitTests {
         order.resetAll();
         catalog.resetAll();
         order.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
-        order.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order\"}")));
+        orderQuery.resetAll();
+        orderQuery.stubFor(get(anyUrl()).willReturn(okJson("{\"from\":\"order-query\"}")));
         catalog.stubFor(post(anyUrl()).willReturn(okJson("{\"from\":\"catalog\"}")));
         // Warms up the route, the proxy and the Redis connection, so the timed bursts below run fast.
         for (int i = 0; i < 3; i++) {

@@ -39,6 +39,11 @@ class FallbackController {
                 .body(problem);
     }
 
+    @RequestMapping("/fallback/order-query")
+    ResponseEntity<ProblemDetail> orderQuery() {
+        return unavailable("Orders cannot be shown right now, try again later");
+    }
+
     private static ResponseEntity<ProblemDetail> unavailable(String detail) {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, detail);
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

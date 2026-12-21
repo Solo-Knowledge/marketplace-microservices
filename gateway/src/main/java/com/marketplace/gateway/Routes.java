@@ -5,6 +5,7 @@ import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFu
 import static org.springframework.cloud.gateway.server.mvc.filter.CircuitBreakerFilterFunctions.circuitBreaker;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.method;
 import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.path;
 
 import java.net.http.HttpTimeoutException;
@@ -17,6 +18,7 @@ import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.Res
 import org.springframework.web.client.RestClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -36,6 +38,7 @@ class Routes {
     static final String CART_BREAKER = "cart";
     static final String INVENTORY_BREAKER = "inventory";
     static final String ORDER_BREAKER = "order";
+    static final String ORDER_QUERY_BREAKER = "order-query";
 
     @Bean
     RouteProxy catalogProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
@@ -78,6 +81,16 @@ class Routes {
     }
 
     @Bean
+    RouteProxy orderQueryProxy(RestClient.Builder restClients, GatewayMvcProperties properties,
+            ObjectProvider<RequestHttpHeadersFilter> requestFilters,
+            ObjectProvider<ResponseHttpHeadersFilter> responseFilters,
+            @Value("${marketplace.gateway.order-query.connect-timeout:1s}") Duration connectTimeout,
+            @Value("${marketplace.gateway.order-query.read-timeout}") Duration readTimeout) {
+        return new RouteProxy("order-query", connectTimeout, readTimeout, restClients, properties, requestFilters,
+                responseFilters);
+    }
+
+    @Bean
     RouterFunction<ServerResponse> inventoryRoute(RouteProxy inventoryProxy,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
             @Value("${marketplace.gateway.inventory.breaker-enabled}") boolean breakerEnabled) {
@@ -93,14 +106,14 @@ class Routes {
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
 
-    // Only the order paths are listed: the catalog owns the other /api/seller/shops path.
+    // Commands only (POST): reads go to the order-query route. The catalog owns the other /api/seller/shops path.
     @Bean
     RouterFunction<ServerResponse> orderRoute(RouteProxy orderProxy, ObjectProvider<RateLimitFilter> rateLimit,
             @Value("${marketplace.gateway.order.url}") String orderUrl,
             @Value("${marketplace.gateway.order.breaker-enabled}") boolean breakerEnabled) {
         var builder = route("order")
-                .route(path("/api/checkout", "/api/orders", "/api/orders/**", "/api/seller/shops/*/orders",
-                        "/api/flash-sales/*/orders"), orderProxy)
+                .route(method(HttpMethod.POST).and(path("/api/checkout", "/api/orders/**",
+                        "/api/flash-sales/*/orders")), orderProxy)
                 .before(uri(orderUrl));
         // Added first, so it runs outside the breaker: a request turned away never counts as a call.
         rateLimit.ifAvailable(builder::filter);
@@ -111,6 +124,24 @@ class Routes {
             builder.filter(circuitBreaker(config -> config.setId(ORDER_BREAKER)
                     .setFallbackUri("forward:/fallback/order")
                     .setStatusCodes("502", "504")));
+        }
+        return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
+    }
+
+    // Reads only (GET), with its own breaker so a failing read side never blocks commands. No rate limit on reads.
+    @Bean
+    RouterFunction<ServerResponse> orderQueryRoute(RouteProxy orderQueryProxy,
+            @Value("${marketplace.gateway.order-query.url}") String orderQueryUrl,
+            @Value("${marketplace.gateway.order-query.breaker-enabled}") boolean breakerEnabled) {
+        var builder = route("order-query")
+                .route(method(HttpMethod.GET).and(path("/api/orders", "/api/orders/**", "/api/seller/shops/*/orders",
+                        "/api/seller/shops/*/orders/**")), orderQueryProxy)
+                .before(uri(orderQueryUrl));
+        if (breakerEnabled) {
+            // The read side calls no other service, so any 5xx is order-query itself failing.
+            builder.filter(circuitBreaker(config -> config.setId(ORDER_QUERY_BREAKER)
+                    .setFallbackUri("forward:/fallback/order-query")
+                    .setStatusCodes("500", "502", "503", "504")));
         }
         return builder.onError(ResourceAccessException.class, Routes::upstreamFailed).build();
     }
@@ -155,6 +186,7 @@ class Routes {
     RouterFunction<ServerResponse> apiDocsRoutes(@Value("${marketplace.gateway.catalog.url}") String catalogUrl,
             @Value("${marketplace.gateway.inventory.url}") String inventoryUrl,
             @Value("${marketplace.gateway.order.url}") String orderUrl,
+            @Value("${marketplace.gateway.order-query.url}") String orderQueryUrl,
             @Value("${marketplace.gateway.cart.url}") String cartUrl) {
         return route("catalog-api-docs")
                 .route(path("/v3/api-docs/catalog"), http())
@@ -169,6 +201,11 @@ class Routes {
                 .and(route("order-api-docs")
                         .route(path("/v3/api-docs/order"), http())
                         .before(uri(orderUrl))
+                        .before(setPath("/v3/api-docs"))
+                        .build())
+                .and(route("order-query-api-docs")
+                        .route(path("/v3/api-docs/order-query"), http())
+                        .before(uri(orderQueryUrl))
                         .before(setPath("/v3/api-docs"))
                         .build())
                 .and(route("cart-api-docs")

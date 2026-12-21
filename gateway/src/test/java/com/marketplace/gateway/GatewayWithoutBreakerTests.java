@@ -22,12 +22,13 @@ import org.wiremock.spring.InjectWireMock;
 
 /** Levels 1 and 2 of the K5 ladder: no breaker on any route, only its timeout. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
+        "GATEWAY_INVENTORY_TIMEOUT=300ms", "GATEWAY_ORDER_TIMEOUT=300ms", "GATEWAY_ORDER_QUERY_TIMEOUT=300ms", "GATEWAY_BREAKER_ENABLED=false"})
 @EnableWireMock({
         @ConfigureWireMock(name = "catalog", baseUrlProperties = "CATALOG_URL",
                 configurationCustomizers = GatewayRoutingTests.Http1Only.class),
         @ConfigureWireMock(name = "inventory", baseUrlProperties = "INVENTORY_URL"),
-        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL")})
+        @ConfigureWireMock(name = "order", baseUrlProperties = "ORDER_URL"),
+        @ConfigureWireMock(name = "orderQuery", baseUrlProperties = "ORDER_QUERY_URL")})
 class GatewayWithoutBreakerTests {
 
     @LocalServerPort
@@ -39,12 +40,12 @@ class GatewayWithoutBreakerTests {
     @InjectWireMock("inventory")
     WireMockServer inventory;
 
-    @InjectWireMock("order")
-    WireMockServer order;
+    @InjectWireMock("orderQuery")
+    WireMockServer orderQuery;
 
     @Test
     void slowOrderService_withoutBreaker_returns504AfterTimeout() throws Exception {
-        order.stubFor(get(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
+        orderQuery.stubFor(get(urlMatching("/api/orders/.*")).willReturn(okJson("{}").withFixedDelay(1000)));
         var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
         long started = System.nanoTime();
