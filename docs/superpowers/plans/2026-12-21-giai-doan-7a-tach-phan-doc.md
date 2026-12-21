@@ -455,7 +455,7 @@ Từ Task 3 đến hết Task 5, gateway trỏ tới một service chưa có tro
 - Create: `docs/journal/phase-7-cqrs-read-model.md`, `scripts/k6/results/checkout-baseline-phase-7a-{before,after}.json`
 - Modify: `README.md`, `CLAUDE.md`, `docs/guides/{architecture,development,troubleshooting}.md`, mục 9 của thiết kế tổng, thiết kế giai đoạn 7 (mục 4 và trạng thái)
 
-- [ ] **Step 1: Baseline trước và sau, cùng máy, cùng buổi.** "Trước" chạy từ worktree tại `f9a0009` với `COMPOSE_PROJECT_NAME=mp7before`, "sau" từ nhánh này với `mp7after`; hai project có volume riêng, chạy lần lượt. Mỗi bên: `up -d --build`, `seed-demo.sh`, một lần làm nóng bỏ đi, rồi ba lần `run-baseline.sh`; lưu lần có p95 ở giữa. Ghi `nproc`, `free -g` và load trước mỗi lần. Xong thì `down -v` **hai project này** và xoá worktree.
+- [ ] **Step 1: Baseline trước và sau, cùng máy, cùng buổi.** "Trước" chạy từ worktree tại `f9a0009` với `COMPOSE_PROJECT_NAME=mp7before`, "sau" từ nhánh này với `mp7after`; hai project có volume riêng, chạy lần lượt. Mỗi bên: `up -d --build`, `seed-demo.sh`, một lần làm nóng bỏ đi, rồi ba lần `run-baseline.sh`; lưu lần có p95 ở giữa. Ghi `nproc`, `free -g` và load trước mỗi lần. Xong thì `down -v` **hai project này** và xoá worktree. Chạy trên runner GitHub Actions thì cả hai bên phải đo trong cùng một job (nếu `f9a0009` chưa có thì `git fetch` nó), và journal ghi rõ số đo từ runner, cần đo lại trên máy local.
 
 - [ ] **Step 2: K1–K4 trên stack `mp7a` dựng lại từ volume mới.** K1, K3, K4: `OK`. K2: đúng 10 đơn `PAID`, không bán vượt; ngưỡng độ trễ của K2 đã trượt từ trước giai đoạn này nên chỉ ghi lại. Kết quả nào kém hơn journal giai đoạn 5, 6 thì tìm nguyên nhân trước khi đi tiếp: K2 giờ hỏi trạng thái ở Order Query.
 
@@ -472,4 +472,4 @@ Từ Task 3 đến hết Task 5, gateway trỏ tới một service chưa có tro
 
 - [ ] **Step 5: Kiểm tra lần cuối và commit.** Run: `./mvnw -B verify`. Expected: `BUILD SUCCESS`. Commit: `docs: phase 7a, order reads served by order-query`.
 
-- [ ] **Step 6: PR.** Đẩy nhánh `phase-7` và mở PR vào `main`, tiêu đề `Giai đoạn 7a — Tách phần đọc đơn`. Khi chạy bằng workflow `Execute plan` thì bỏ qua bước này: runner tự làm. CI đang tắt trong lúc chạy plan, nên trước khi merge phải chạy tay `gh workflow run CI --ref phase-7`.
+- [ ] **Step 6: PR.** Đẩy nhánh `phase-7a` và mở PR vào `main`, tiêu đề `Giai đoạn 7a — Tách phần đọc đơn`. Khi chạy bằng workflow `Execute plan` thì bỏ qua bước này: runner tự làm. CI đang tắt trong lúc chạy plan, nên trước khi merge phải chạy tay `gh workflow run CI --ref phase-7a`.
