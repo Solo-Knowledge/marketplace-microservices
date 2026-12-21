@@ -95,6 +95,27 @@ public final class ApiJson {
                 .formatted(status, detail, code);
     }
 
+    /** A shop summary: {@code days} are {@code date, total, paidOrders} triples, {@code topProducts} entries from {@link #topProductJson}. */
+    public static String summaryJson(String from, String to, String total, long paidOrders, String days,
+            String... topProducts) {
+        return """
+                {"from":"%s","to":"%s",
+                 "statusCounts":{"PENDING":0,"RESERVED":3,"PAYING":0,"PAID":5,"SELLER_CONFIRMED":0,"SHIPPING":2,"DELIVERED":7,"CANCELLED":1},
+                 "revenue":{"total":%s,"paidOrders":%d,"byDay":[%s]},
+                 "topProducts":[%s]}"""
+                .formatted(from, to, total, paidOrders, days, String.join(",", topProducts));
+    }
+
+    public static String dayJson(String date, String total, long paidOrders) {
+        return "{\"date\":\"%s\",\"total\":%s,\"paidOrders\":%d}".formatted(date, total, paidOrders);
+    }
+
+    public static String topProductJson(String name, long quantity, String revenue) {
+        return """
+                {"productId":"%s","productName":"%s","quantity":%d,"revenue":%s}"""
+                .formatted(UUID.randomUUID(), name, quantity, revenue);
+    }
+
     private static String quoted(String value) {
         return value == null ? "null" : "\"" + value + "\"";
     }

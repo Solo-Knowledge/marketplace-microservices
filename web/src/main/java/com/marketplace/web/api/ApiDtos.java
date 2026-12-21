@@ -2,7 +2,9 @@ package com.marketplace.web.api;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -95,6 +97,20 @@ public final class ApiDtos {
             @Nullable String cancelReason, BigDecimal total, @Nullable String paymentDeadline,
             @Nullable String paymentFailure, @Nullable String trackingCode, Instant createdAt, Instant updatedAt,
             List<OrderLine> lines, @Nullable List<TimelineEntry> timeline) {
+    }
+
+    /** {@code statusCounts} covers every order of the shop; revenue and topProducts only the range. */
+    public record ShopSummary(LocalDate from, LocalDate to, Map<String, Long> statusCounts, Revenue revenue,
+            List<TopProduct> topProducts) {
+    }
+
+    public record Revenue(BigDecimal total, long paidOrders, List<Day> byDay) {
+    }
+
+    public record Day(LocalDate date, BigDecimal total, long paidOrders) {
+    }
+
+    public record TopProduct(UUID productId, String productName, long quantity, BigDecimal revenue) {
     }
 
     /**
