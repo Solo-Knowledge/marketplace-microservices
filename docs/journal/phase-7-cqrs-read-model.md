@@ -141,7 +141,7 @@ Mọi số liệu trong mục này: **đo trên runner GitHub Actions, 4 CPU, 15
 |---|---|---|---|
 | Độ trễ đọc (50 checkout lúc không tải, tài khoản `buyer2`, `measure-read-lag.sh`) | p95 < 1 s | Lần Task 6: p50 209 ms, p95 226 ms, max 227 ms. Lần cuối (code cuối): `READ LAG: n=50 p50=211ms p95=230ms max=275ms`. Một lần `GET` thành công mất trung vị 10 đến 11 ms (đó là độ phân giải). Chạy thử 5 lần: p50 171, p95 320 ms | **Đạt** |
 | Dựng lại (`rebuild-order-query.sh`, `order` đã dừng, topic `order-events` 84.962 message, 3 partition, 42.482 đơn) | chỉ ghi nhận | Dòng `Replay alone`: 1 consumer 102,89 s (825/s) và 101,67 s (835/s); 3 consumer 53,96 s (1574/s) và 73,73 s (1152/s). Trung bình 102,3 s với 1 và 63,8 s với 3: nhanh hơn 1,60 lần (từng cặp: 1,88 và 1,40). `REBUILD OK` toàn bộ: 116 s và 115 s (1 consumer), 69 s và 92 s (3 consumer), 42.481 đơn được so, 0 đổi trong lúc chạy | Ghi nhận; mặc định thành 3 |
-| Tìm kiếm (1.000.000 đơn, shop lớn 100.000 đơn, 100 lượt sau 5 lượt làm nóng) | p95 < 200 ms ở shop lớn | Bộ V1: p95 từ 29,8 đến 161,3 ms (Task 6) và từ 40,6 đến 181,3 ms (lần cuối); dòng cao nhất là "hai từ". Chi tiết trong [ADR-009](../adr/0009-postgresql-for-the-order-read-model.md) | **Đạt**, lề hẹp ở lần cuối (181,3 ms) |
+| Tìm kiếm (1.000.000 đơn, shop lớn 100.000 đơn, 100 lượt sau 5 lượt làm nóng) | p95 < 200 ms ở shop lớn | Bộ V1: p95 từ 94,4 đến 161,3 ms (Task 6) và từ 68,5 đến 181,3 ms (lần cuối), chưa kể dòng không lọc; dòng cao nhất là "hai từ". Chi tiết trong [ADR-009](../adr/0009-postgresql-for-the-order-read-model.md) | **Đạt**, lề hẹp ở lần cuối (181,3 ms) |
 | Tổng quan 30 ngày (cùng dữ liệu, shop lớn) | p95 < 500 ms | 189,8 ms (Task 6), 221,2 ms (lần cuối) | **Đạt** |
 | Tổng quan 366 ngày (cùng dữ liệu, shop lớn) | p95 < 500 ms | 1057,7 ms (Task 6), 1079,0 ms (lần cuối); p50 khoảng 735 đến 746 ms | **TRƯỢT** (hơn gấp đôi mục tiêu) |
 | Checkout baseline trước và sau giai đoạn 7 | không chậm đi rõ rệt | Xem bảng dưới: p95 trung vị 53,3 ms trước, 62,1 ms sau (khoảng +16%), p50 18,1 sang 21,6 ms | **Không đạt rõ ràng**: chậm hơn, nguyên nhân chưa chẩn đoán |
@@ -195,6 +195,7 @@ Trung vị p95: 53,30 ms trước, 62,06 ms sau (khoảng +16%); p50 18,1 sang 2
 - **`ORDER_QUERY_CONSUMERS` mặc định 3** (bằng số partition). Số đo dựng lại ồn (lần 3 consumer thứ hai 73,73 s so với 53,96 s); chưa kiểm chứng trên máy local.
 - **Đo trên runner, chưa trên máy local**: nợ số đo của giai đoạn 6 và 7a chưa trả.
 - Baseline "sau" chậm hơn "trước" khoảng 16% và chưa biết vì sao; K1–K4 không chạy lại trong 7b.
+- **Lần thanh toán lỗi thứ hai liên tiếp với cùng lý do chỉ hiện trên dòng thời gian sau khi tải lại**: lượt hỏi trạng thái chỉ gửi lại dòng thời gian khi trạng thái hoặc lý do lỗi thanh toán đổi.
 
 ### Cần người kiểm tra
 

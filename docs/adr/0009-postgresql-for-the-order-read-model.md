@@ -61,7 +61,7 @@ Quy tắc đặt trước khi đo: giữ một index khi nó biến một dòng 
 - **`paid`: bỏ.** Nó được dùng (`idx_scan` 413 đến 417) nhưng chỉ cho tổng quan 30 ngày (189,8 xuống 134,7 ms, 144,6 ở lần cuối, giảm khoảng 29% và 35%), vốn đã đạt mục tiêu 500 ms khi chưa có nó. Dòng duy nhất trượt, tổng quan 366 ngày, gần như không đổi (1057,7 sang 994,8; 1079,0 sang 1021,2). Không dòng nào giảm một nửa.
 - **Index của V1: giữ.** `idx_orders_seller_shop` (102 MB) có `idx_scan` khoảng 3.000 đến 3.400 ở mọi bộ, là thứ làm cho một shop chỉ còn 100.000 dòng. `idx_orders_buyer` (72 MB) có `idx_scan` 0 trong lượt đo này; script đo chỉ gọi truy vấn của người bán (chưa kiểm chứng đây là toàn bộ lý do). Nó phục vụ `GET /api/orders` của người mua, và được giữ vì lý do đó chứ không phải vì số đo này; chưa đo truy vấn của người mua ở cỡ này.
 
-Kết quả: không có `V2__*.sql`, không đổi schema. Giả định ở mục Context **đạt** cho tìm kiếm: mọi dòng tìm kiếm ở shop 100.000 đơn có p95 từ 143,8 đến 181,3 ms, dưới 200 ms, dù lần cuối "hai từ" chỉ còn lề 19 ms.
+Kết quả: không có `V2__*.sql`, không đổi schema. Giả định ở mục Context **đạt** cho tìm kiếm: mọi dòng tìm kiếm ở shop 100.000 đơn có p95 từ 68,5 đến 181,3 ms (lần cuối; lần Task 6 từ 94,4 đến 161,3 ms), dưới 200 ms, dù lần cuối "hai từ" chỉ còn lề 19 ms.
 
 ### Tổng quan 366 ngày trượt, và đó không phải chuyện tìm kiếm
 

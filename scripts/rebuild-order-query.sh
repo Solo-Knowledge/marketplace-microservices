@@ -115,7 +115,7 @@ fi
 # processed_messages was truncated, so its time span covers the replay alone, without the JVM start.
 IFS='|' read -r replayed span <<<"$(sql order_query "SELECT count(*), COALESCE(EXTRACT(EPOCH FROM max(processed_at) - min(processed_at)), 0) FROM processed_messages")"
 consumers=$(docker compose exec -T order-query printenv ORDER_QUERY_CONSUMERS 2>/dev/null | tr -d '\r' || true)
-consumers=${consumers:-1}
+consumers=${consumers:-?}
 if [[ $(jq -n "${span:-0} > 0") == true ]]; then
     replay_rate="$(jq -n "(($replayed / $span) | floor)")/s"
     span_text=$(jq -rn "(($span * 100 | round) / 100)")
