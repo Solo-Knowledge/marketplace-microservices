@@ -1,0 +1,121 @@
+{{- range $name, $app := .Values.apps }}
+{{- $labels := include "marketplace.labels" $name }}
+{{- $selector := include "marketplace.selector" $name }}
+{{- if $app.secretEnv }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-secrets
+  labels: {{- $labels | nindent 4 }}
+type: Opaque
+stringData:
+  {{- range $key, $value := $app.secretEnv }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  type: {{ if $app.expose }}LoadBalancer{{ else }}ClusterIP{{ end }}
+  selector: {{- $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $app.port }}
+      targetPort: {{ $app.port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  {{- /* With an autoscaler, leaving replicas unset lets the HPA keep the count across upgrades. */}}
+  {{- if not $app.hpa.enabled }}
+  replicas: {{ $app.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      {{- if $app.waitFor }}
+      {{- include "marketplace.waitFor" $app.waitFor | nindent 6 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: marketplace/{{ $app.module }}:{{ $.Values.imageTag }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: {{ $app.port }}
+          env:
+            {{- range $key, $value := $app.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range $key, $_ := $app.secretEnv }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}-secrets
+                  key: {{ $key }}
+            {{- end }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id=$(POD_NAME)
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ $app.port }}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ $app.port }}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: {{ $app.port }}
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: {{ $.Values.appCpuRequest }}
+              memory: {{ $app.resources.memory }}
+            limits:
+              memory: {{ $app.resources.memory }}
+{{- if $app.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $app.hpa.minReplicas }}
+  maxReplicas: {{ $app.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $app.hpa.cpuUtilization }}
+{{- end }}
+---
+{{- end }}

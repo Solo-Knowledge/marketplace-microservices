@@ -98,4 +98,4 @@ fi
 step "helm upgrade --install marketplace (image tag $tag)"
 # shellcheck disable=SC2086
 helm upgrade --install marketplace deploy/helm/marketplace --kube-context "$CONTEXT" \
-    --namespace "$NAMESPACE" --set "imageTag=$tag" ${HELM_EXTRA_ARGS:-}
+    --namespace "$NAMESPACE" --set "imageTag=$tag" --wait --timeout 15m ${HELM_EXTRA_ARGS:-}

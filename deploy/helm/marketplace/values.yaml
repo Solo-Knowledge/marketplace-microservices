@@ -37,3 +37,290 @@ keycloak:
 mailpit:
   image: axllent/mailpit:v1.27.10
   memory: 64Mi
+
+# Set by scripts/k3d-up.sh (git commit, plus a hash of uncommitted changes); the images are
+# marketplace/<module>:<imageTag>, built from the Dockerfile and imported into k3d.
+imageTag: dev
+appCpuRequest: 200m
+
+# One entry per application, keyed by the service name in compose.yaml. env and secretEnv are
+# the Compose environment (${X:-d} resolved to d), with passwords and keys in secretEnv.
+# hpa.enabled: false everywhere. Inventory has the values for the autoscaler: its Kafka consumers
+# do not go faster with more than 3 replicas, because the topics have only 3 partitions.
+apps:
+  cart:
+    module: cart-service
+    port: 8088
+    expose: true
+    replicas: 1
+    resources:
+      memory: 320Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - keycloak:8080
+      - redis:6379
+    env:
+      CATALOG_URL: http://catalog:8089
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      OTLP_URL: http://lgtm.monitoring:4318
+      REDIS_HOST: redis
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      REDIS_PASSWORD: cart-dev-secret
+  catalog:
+    module: catalog-service
+    port: 8089
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - keycloak:8080
+      - postgres:5432
+    env:
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      OTLP_URL: http://lgtm.monitoring:4318
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog
+      SPRING_THREADS_VIRTUAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      CATALOG_DB_PASSWORD: catalog
+  gateway:
+    module: gateway
+    port: 8080
+    expose: true
+    replicas: 1
+    resources:
+      memory: 320Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - redis:6379
+    env:
+      CART_URL: http://cart:8088
+      CATALOG_URL: http://catalog:8089
+      GATEWAY_BREAKER_ENABLED: "true"
+      GATEWAY_CART_TIMEOUT: 5s
+      GATEWAY_CATALOG_TIMEOUT: 2s
+      GATEWAY_DEFAULT_TIMEOUT: 10s
+      GATEWAY_INVENTORY_TIMEOUT: 2s
+      GATEWAY_ORDER_QUERY_TIMEOUT: 2s
+      GATEWAY_ORDER_TIMEOUT: 10s
+      GATEWAY_RATE_LIMIT_BURST: "10"
+      GATEWAY_RATE_LIMIT_ENABLED: "true"
+      GATEWAY_RATE_LIMIT_PER_SECOND: "5"
+      INVENTORY_URL: http://inventory:8082
+      ORDER_QUERY_URL: http://order-query:8090
+      ORDER_URL: http://order:8084
+      OTLP_URL: http://lgtm.monitoring:4318
+      REDIS_HOST: redis
+      SPRING_THREADS_VIRTUAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      REDIS_PASSWORD: gateway-dev-secret
+  inventory:
+    module: inventory-service
+    port: 8082
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 3
+      cpuUtilization: 70
+    waitFor:
+      - kafka:9092
+      - keycloak:8080
+      - postgres:5432
+      - redis:6379
+    env:
+      CATALOG_URL: http://catalog:8089
+      FLASH_SALE_CLAIM_LEASE: 30s
+      FLASH_SALE_CLAIM_STRATEGY: redis
+      INVENTORY_RESERVATION_TTL: 24h
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      OTLP_URL: http://lgtm.monitoring:4318
+      OUTBOX_POLL_INTERVAL: 200ms
+      REDIS_HOST: redis
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory
+      SPRING_THREADS_VIRTUAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      INVENTORY_DB_PASSWORD: inventory
+      REDIS_PASSWORD: inventory-dev-secret
+  notification:
+    module: notification-service
+    port: 8087
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - keycloak:8080
+      - postgres:5432
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      KEYCLOAK_URL: http://keycloak:8080
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      OTLP_URL: http://lgtm.monitoring:4318
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      NOTIFICATION_CLIENT_SECRET: notification-dev-secret
+      NOTIFICATION_DB_PASSWORD: notification
+  order:
+    module: order-service
+    port: 8084
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - keycloak:8080
+      - postgres:5432
+    env:
+      CART_URL: http://cart:8088
+      CATALOG_URL: http://catalog:8089
+      INVENTORY_URL: http://inventory:8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/marketplace/protocol/openid-connect/token
+      ORDER_FLASH_SALE_PAYMENT_DEADLINE: 5m
+      ORDER_PAYMENT_DEADLINE: 15m
+      OTLP_URL: http://lgtm.monitoring:4318
+      OUTBOX_POLL_INTERVAL: 200ms
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
+      SPRING_THREADS_VIRTUAL_ENABLED: "false"
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      ORDERS_DB_PASSWORD: orders
+  order-query:
+    module: order-query-service
+    port: 8090
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - postgres:5432
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/marketplace/protocol/openid-connect/certs
+      ORDER_QUERY_CONSUMERS: "3"
+      OTLP_URL: http://lgtm.monitoring:4318
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_query
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      ORDER_QUERY_DB_PASSWORD: order_query
+  payment:
+    module: payment-service
+    port: 8083
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - keycloak:8080
+      - postgres:5432
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTLP_URL: http://lgtm.monitoring:4318
+      OUTBOX_POLL_INTERVAL: 200ms
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+      WALLET_URL: http://wallet-provider:8085
+    secretEnv:
+      PAYMENT_DB_PASSWORD: payment
+      WALLET_API_KEY: wallet-dev-key
+  shipping:
+    module: shipping-service
+    port: 8086
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - kafka:9092
+      - postgres:5432
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTLP_URL: http://lgtm.monitoring:4318
+      OUTBOX_POLL_INTERVAL: 200ms
+      SHIPPING_DELIVERY_DELAY: 60s
+      SHIPPING_DISPATCH_DELAY: 30s
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shipping
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      SHIPPING_DB_PASSWORD: shipping
+  wallet-provider:
+    module: wallet-provider
+    port: 8085
+    expose: true
+    replicas: 1
+    resources:
+      memory: 320Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - postgres:5432
+    env:
+      OTLP_URL: http://lgtm.monitoring:4318
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv:
+      WALLET_API_KEY: wallet-dev-key
+      WALLET_DB_PASSWORD: wallet
+  web:
+    module: web
+    port: 8081
+    expose: true
+    replicas: 1
+    resources:
+      memory: 384Mi
+    hpa:
+      enabled: false
+    waitFor:
+      - keycloak:8080
+    env:
+      MARKETPLACE_API_URL: http://gateway:8080
+      MARKETPLACE_KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      OTLP_URL: http://lgtm.monitoring:4318
+      TELEMETRY_ENABLED: "true"
+      TRACING_SAMPLING: "1.0"
+    secretEnv: {}
