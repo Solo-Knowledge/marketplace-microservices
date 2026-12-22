@@ -1,0 +1,6 @@
+apiVersion: v2
+name: marketplace
+description: The marketplace system (shared infrastructure and apps) for k3d
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

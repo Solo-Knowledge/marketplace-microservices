@@ -1,0 +1,39 @@
+# Same images and development defaults as compose.yaml. Passwords are public dev values: override
+# them with --set or HELM_EXTRA_ARGS.
+infra:
+  cpuRequest: 250m
+
+postgres:
+  image: postgres:18-alpine
+  memory: 1Gi # compose sets no limit; starting value
+  storage: 2Gi
+  adminPassword: marketplace
+  dbPasswords:
+    CATALOG_DB_PASSWORD: catalog
+    INVENTORY_DB_PASSWORD: inventory
+    PAYMENT_DB_PASSWORD: payment
+    ORDERS_DB_PASSWORD: orders
+    WALLET_DB_PASSWORD: wallet
+    SHIPPING_DB_PASSWORD: shipping
+    NOTIFICATION_DB_PASSWORD: notification
+    ORDER_QUERY_DB_PASSWORD: order_query
+
+redis:
+  image: redis:8.12.2-alpine
+  memory: 256Mi
+  storage: 1Gi
+
+kafka:
+  image: apache/kafka:4.4.0
+  memory: 768Mi
+  storage: 2Gi
+  heapOpts: -Xmx384m -Xms384m
+
+keycloak:
+  image: quay.io/keycloak/keycloak:26.8.2
+  memory: 768Mi
+  adminPassword: admin
+
+mailpit:
+  image: axllent/mailpit:v1.27.10
+  memory: 64Mi

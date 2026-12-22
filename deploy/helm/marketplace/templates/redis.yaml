@@ -1,0 +1,90 @@
+# Cart storage, the flash sale gate and the rate limit. Users come from redis/users.acl (ConfigMap
+# redis-acl); AOF keeps the carts across restarts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels: {{- include "marketplace.labels" "redis" | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector: {{- include "marketplace.selector" "redis" | nindent 4 }}
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  labels: {{- include "marketplace.labels" "redis" | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "marketplace.selector" "redis" | nindent 4 }}
+  ports:
+    - name: redis
+      port: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels: {{- include "marketplace.labels" "redis" | nindent 4 }}
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels: {{- include "marketplace.selector" "redis" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "marketplace.labels" "redis" | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          command:
+            - redis-server
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
+            - --maxmemory
+            - 200mb
+            - --maxmemory-policy
+            - noeviction
+            - --aclfile
+            - /usr/local/etc/redis/users.acl
+          ports:
+            - containerPort: 6379
+          volumeMounts:
+            - name: acl
+              mountPath: /usr/local/etc/redis
+              readOnly: true
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "--user", "healthcheck", "--pass", "x", "--no-auth-warning", "ping"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 10
+          resources:
+            requests:
+              cpu: {{ .Values.infra.cpuRequest }}
+              memory: {{ .Values.redis.memory }}
+            limits:
+              memory: {{ .Values.redis.memory }}
+      volumes:
+        - name: acl
+          configMap:
+            name: redis-acl
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}
