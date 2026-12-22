@@ -258,6 +258,14 @@ class WalletApiTests {
         assertThat(topUp(b, "10").getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void healthProbes_withoutKey_areNotRejected_otherHealthPathsAre() {
+        for (String probe : new String[] {"/actuator/health/liveness", "/actuator/health/readiness"}) {
+            assertThat(mvc.get().uri(probe).exchange().getResponse().getStatus()).as(probe).isNotEqualTo(401);
+        }
+        assertThat(mvc.get().uri("/actuator/health/foo").exchange().getResponse().getStatus()).isEqualTo(401);
+    }
+
     private interface Call {
         MockHttpServletResponse run(int i);
     }
