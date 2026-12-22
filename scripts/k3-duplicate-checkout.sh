@@ -15,6 +15,7 @@ BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 FAIL_PREFIX="K3 FAILED"
 source scripts/lib.sh
+require_compose
 
 RESULT="${RESULT:-k3-duplicate-checkout-phase-5a}"
 BUYERS=15

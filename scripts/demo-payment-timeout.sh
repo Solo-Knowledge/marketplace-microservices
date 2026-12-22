@@ -18,6 +18,7 @@ ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 PAYMENT_URL="${PAYMENT_URL:-http://localhost:8083}"
 FAIL_PREFIX="M1 FAILED"
 source scripts/lib.sh
+require_compose
 
 restore() {
     (toxic_clear wallet) || true

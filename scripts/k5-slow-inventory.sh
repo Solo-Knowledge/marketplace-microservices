@@ -20,6 +20,7 @@ CATALOG_URL="${CATALOG_URL:-http://localhost:8089}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 FAIL_PREFIX="K5 FAILED"
 source scripts/lib.sh
+require_compose
 
 [[ $LEVEL == 3 ]] || fail "only level 3 remains in phase 4a (got $LEVEL)"
 echo "Level 3: platform threads, inventory timeout 2s, breakers, bulkhead and retry"

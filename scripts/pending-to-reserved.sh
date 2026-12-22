@@ -13,6 +13,7 @@ BASE_URL="${BASE_URL:-http://localhost:8080}"
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 FAIL_PREFIX="MEASURE FAILED"
 source scripts/lib.sh
+require_compose
 
 report() {
     local shop=$1 minutes=$2

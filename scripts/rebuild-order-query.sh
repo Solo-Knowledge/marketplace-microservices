@@ -18,6 +18,7 @@ KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 ORDER_QUERY_URL="${ORDER_QUERY_URL:-http://localhost:8090}"
 FAIL_PREFIX="REBUILD FAILED"
 source scripts/lib.sh
+require_compose
 
 GROUP=order-query-service
 TOPIC=order-events

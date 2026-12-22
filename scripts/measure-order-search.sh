@@ -15,6 +15,7 @@ BENCH_URL="${BENCH_URL:-http://localhost:8091}"
 FAIL_PREFIX="MEASURE FAILED"
 BASE_URL="$BENCH_URL"
 source scripts/lib.sh
+require_compose
 
 ORDERS=${1:-1000000}
 WARMUP=5

@@ -17,6 +17,7 @@ ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 ORDER_QUERY_URL="${ORDER_QUERY_URL:-http://localhost:8090}"
 FAIL_PREFIX="DEMO FAILED"
 source scripts/lib.sh
+require_compose
 
 # Whatever the demo stops is started again, also when a check fails half way.
 restore() {

@@ -25,6 +25,7 @@ ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 INVENTORY_URL="${INVENTORY_URL:-http://localhost:8082}"
 FAIL_PREFIX="K2 FAILED"
 source scripts/lib.sh
+require_compose
 
 strategy="${1:-redis}"
 case $strategy in
