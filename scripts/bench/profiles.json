@@ -1,0 +1,10 @@
+{
+  "s1": {
+    "probe": {"warmupVus": 5, "warmupSeconds": 60, "startVus": 5, "stepVus": 5, "steps": 3, "rampSeconds": 15, "holdSeconds": 60},
+    "full": {"warmupVus": 50, "warmupSeconds": 120, "startVus": 50, "stepVus": 50, "steps": 20, "rampSeconds": 15, "holdSeconds": 120}
+  },
+  "s2": {
+    "probe": {"waves": [20, 40], "quota": 10, "saleSeconds": 45, "gapSeconds": 20, "retryEverySeconds": 1},
+    "full": {"waves": [200, 400, 800, 1200, 1600, 2000], "quota": 50, "saleSeconds": 90, "gapSeconds": 30, "retryEverySeconds": 1}
+  }
+}
