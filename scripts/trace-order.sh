@@ -50,13 +50,15 @@ place_order() {
     echo "$order"
 }
 
+trace_file="$(mktemp)"
 order_id=${1:-}
 if on_k3d; then
     observability_up
 fi
 if [[ -z $order_id ]]; then
     if on_k3d; then
-        trap 'k3d_restore' EXIT
+        # the one EXIT trap of this script, installed only when there is something to restore
+        trap 'rm -f "$BODY" "$trace_file"; k3d_restore' EXIT
         k3d_upgrade --set apps.shipping.env.SHIPPING_DISPATCH_DELAY=2s --set apps.shipping.env.SHIPPING_DELIVERY_DELAY=2s
         wait_healthy "http://localhost:8086"
     fi
@@ -65,8 +67,9 @@ fi
 trace_id=$(trace_id_of "$order_id")
 echo "Order $order_id is trace $trace_id"
 
-trace_file="$(mktemp)"
-trap 'rm -f "$BODY" "$trace_file"; if on_k3d; then k3d_restore; fi' EXIT
+if [[ -z $(trap -p EXIT | grep k3d_restore) ]]; then
+    trap 'rm -f "$BODY" "$trace_file"' EXIT
+fi
 # Tempo has answered with "batches" and with "resourceSpans" over the versions; read both.
 spans='(.batches // .resourceSpans // .trace.resourceSpans // [])[]
     | (.resource.attributes[]? | select(.key == "service.name") | .value.stringValue) as $service

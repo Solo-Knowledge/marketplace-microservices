@@ -43,6 +43,14 @@ mailpit:
 imageTag: dev
 appCpuRequest: 200m
 
+# Rolling update of the apps. Kubernetes' own default is 25%/25%, which surges one extra pod; the single
+# k3d node has almost no CPU requests left for it (98% allocated), so a rollout would stay Pending.
+# Here a pod is replaced in place (dev setting, a short gap per rollout). On a bigger cluster use
+# --set rollout.maxSurge=25% --set rollout.maxUnavailable=25%.
+rollout:
+  maxSurge: 0
+  maxUnavailable: 1
+
 # One entry per application, keyed by the service name in compose.yaml. env and secretEnv are
 # the Compose environment (${X:-d} resolved to d), with passwords and keys in secretEnv.
 # hpa.enabled: false everywhere. Inventory has the values for the autoscaler: its Kafka consumers
