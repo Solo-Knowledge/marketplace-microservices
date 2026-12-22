@@ -1,0 +1,4 @@
+{"t": 1797950010, "load1": 1.5, "k6CpuCores": 0.10, "k6MemMiB": 60.0, "monitoringMiB": 1000.0}
+{"t": 1797950100, "load1": 2.5, "k6CpuCores": 0.20, "k6MemMiB": 70.0, "monitoringMiB": 1050.0}
+{"t": 1797950140, "load1": 3.5, "k6CpuCores": 0.30, "k6MemMiB": 75.0, "monitoringMiB": 1100.0}
+{"t": 1797950200, "load1": 4.5, "k6CpuCores": 0.40, "k6MemMiB": 80.0, "monitoringMiB": 1150.0}

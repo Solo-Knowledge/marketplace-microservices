@@ -1,0 +1,484 @@
+{
+ "meta": {
+  "run_id": "20261222-101500-s1-layer1-run1",
+  "scenario": "s1",
+  "layer": "layer1",
+  "profile": "probe",
+  "profileParams": {
+   "warmupVus": 5,
+   "warmupSeconds": 60,
+   "startVus": 5,
+   "stepVus": 5,
+   "steps": 3,
+   "rampSeconds": 15,
+   "holdSeconds": 60
+  },
+  "start": 1797950000,
+  "end": 1797950305,
+  "commit": "7bcfe71",
+  "date": "2026-12-22",
+  "imageTag": "local",
+  "nproc": 16,
+  "memTotalMiB": 15360,
+  "load": {
+   "before": "1.20 1.10 0.90",
+   "after": "3.40 2.80 1.90"
+  },
+  "versions": {
+   "k3d": "v5.8.3",
+   "k3s": "v1.33.1-k3s1",
+   "k6": "2.4.0"
+  },
+  "deployments": [
+   {
+    "name": "order",
+    "kind": "deployment",
+    "replicas": 1,
+    "requests": {
+     "cpu": "500m",
+     "memory": "512Mi"
+    },
+    "limits": {
+     "cpu": "1",
+     "memory": "512Mi"
+    }
+   },
+   {
+    "name": "catalog",
+    "kind": "deployment",
+    "replicas": 1,
+    "requests": {
+     "cpu": "500m",
+     "memory": "384Mi"
+    },
+    "limits": {
+     "cpu": "1",
+     "memory": "384Mi"
+    }
+   },
+   {
+    "name": "postgres",
+    "kind": "statefulset",
+    "replicas": 1,
+    "requests": {
+     "cpu": "250m",
+     "memory": "512Mi"
+    },
+    "limits": {
+     "memory": "1Gi"
+    }
+   }
+  ],
+  "hpa": [],
+  "state": {
+   "products": 200,
+   "stockPerProduct": 1000000,
+   "buyers": 15,
+   "orders": 0,
+   "helmRevision": 1,
+   "imageTag": "local"
+  },
+  "stopReason": "slo",
+  "measured": {
+   "load1": {
+    "avg": 3.1,
+    "max": 4.2
+   },
+   "k6Cpu": {
+    "avg": 0.25,
+    "max": 0.6
+   },
+   "k6MemMiB": {
+    "avg": 80.0,
+    "max": 95.0
+   },
+   "monitoringMiB": {
+    "avg": 1100.0,
+    "max": 1250.0
+   }
+  }
+ },
+ "steps": [
+  {
+   "step": 0,
+   "vus": 5,
+   "rampStart": 1797950000,
+   "start": 1797950015,
+   "end": 1797950075,
+   "finished": true,
+   "verdict": "warmup",
+   "failed": [],
+   "values": null,
+   "rps_total": 2.0,
+   "rps": {
+    "browse": 1.2,
+    "cart": 0.3,
+    "buy": 0.3,
+    "buy_poll": 0.2
+   },
+   "p95": {
+    "browse": 5.0,
+    "cart": 11.0,
+    "buy": 20.0
+   },
+   "checkoutP95Ms": 40.0,
+   "machine": {
+    "load1Avg": 2.0,
+    "k6CpuAvg": 0.1,
+    "k6CpuMax": 0.2
+   }
+  },
+  {
+   "step": 1,
+   "vus": 5,
+   "rampStart": 1797950075,
+   "start": 1797950090,
+   "end": 1797950150,
+   "finished": true,
+   "verdict": "pass",
+   "failed": [],
+   "values": {
+    "checkout_non5xx": 1.0,
+    "checkout_under250ms": 1.0,
+    "reservation_under1s": 1.0,
+    "http_error_rate": 0.0,
+    "browse_under250ms": 1.0
+   },
+   "rps_total": 2.1,
+   "rps": {
+    "browse": 1.26,
+    "cart": 0.32,
+    "buy": 0.32,
+    "buy_poll": 0.21
+   },
+   "p95": {
+    "browse": 4.0,
+    "cart": 11.0,
+    "buy": 22.0
+   },
+   "checkoutP95Ms": 45.0,
+   "machine": {
+    "load1Avg": 3.0,
+    "k6CpuAvg": 0.2,
+    "k6CpuMax": 0.4
+   }
+  },
+  {
+   "step": 2,
+   "vus": 10,
+   "rampStart": 1797950150,
+   "start": 1797950165,
+   "end": 1797950225,
+   "finished": true,
+   "verdict": "pass",
+   "failed": [],
+   "values": {
+    "checkout_non5xx": 0.998,
+    "checkout_under250ms": 0.97,
+    "reservation_under1s": 0.99,
+    "http_error_rate": 0.004,
+    "browse_under250ms": 0.99
+   },
+   "rps_total": 4.3,
+   "rps": {
+    "browse": 2.58,
+    "cart": 0.64,
+    "buy": 0.64,
+    "buy_poll": 0.43
+   },
+   "p95": {
+    "browse": 6.0,
+    "cart": 13.0,
+    "buy": 30.0
+   },
+   "checkoutP95Ms": 120.0,
+   "machine": {
+    "load1Avg": 4.0,
+    "k6CpuAvg": 0.30000000000000004,
+    "k6CpuMax": 0.6000000000000001
+   }
+  },
+  {
+   "step": 3,
+   "vus": 15,
+   "rampStart": 1797950225,
+   "start": 1797950240,
+   "end": 1797950300,
+   "finished": true,
+   "verdict": "fail",
+   "failed": [
+    "checkout_under250ms"
+   ],
+   "values": {
+    "checkout_non5xx": 0.996,
+    "checkout_under250ms": 0.91,
+    "reservation_under1s": 0.97,
+    "http_error_rate": 0.008,
+    "browse_under250ms": 0.96
+   },
+   "rps_total": 6.2,
+   "rps": {
+    "browse": 3.72,
+    "cart": 0.93,
+    "buy": 0.93,
+    "buy_poll": 0.62
+   },
+   "p95": {
+    "browse": 9.0,
+    "cart": 18.0,
+    "buy": 260.0
+   },
+   "checkoutP95Ms": 310.0,
+   "machine": {
+    "load1Avg": 5.0,
+    "k6CpuAvg": 0.4,
+    "k6CpuMax": 0.8
+   }
+  }
+ ],
+ "services": {
+  "order": {
+   "kind": "app",
+   "steps": [
+    {
+     "step": 0,
+     "rps": 1.5,
+     "p95Ms": 20.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.1,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.0,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": 0,
+     "lagEnd": 0,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 1,
+     "rps": 3.0,
+     "p95Ms": 40.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.2,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.01,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": 0,
+     "lagEnd": 0,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 2,
+     "rps": 4.5,
+     "p95Ms": 60.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.6,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.05,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0.2,
+     "lagStart": 0,
+     "lagEnd": 2,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 3,
+     "rps": 6.0,
+     "p95Ms": 80.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.95,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.3,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0.5,
+     "lagStart": 2,
+     "lagEnd": 5,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    }
+   ]
+  },
+  "catalog": {
+   "kind": "app",
+   "steps": [
+    {
+     "step": 0,
+     "rps": 1.5,
+     "p95Ms": 20.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.05,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.0,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 1,
+     "rps": 3.0,
+     "p95Ms": 40.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.1,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.0,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 2,
+     "rps": 4.5,
+     "p95Ms": 60.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.2,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.0,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 3,
+     "rps": 6.0,
+     "p95Ms": 80.0,
+     "err5xx": 0.0,
+     "cpuCores": 0.3,
+     "cpuLimitCores": 1.0,
+     "throttle": 0.0,
+     "memBytes": 419430400,
+     "memLimitBytes": 536870912,
+     "hikariPending": 0,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    }
+   ]
+  },
+  "postgres": {
+   "kind": "infra",
+   "steps": [
+    {
+     "step": 0,
+     "rps": null,
+     "p95Ms": null,
+     "err5xx": null,
+     "cpuCores": 0.2,
+     "cpuLimitCores": null,
+     "throttle": null,
+     "memBytes": 419430400,
+     "memLimitBytes": null,
+     "hikariPending": null,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 1,
+     "rps": null,
+     "p95Ms": null,
+     "err5xx": null,
+     "cpuCores": 0.3,
+     "cpuLimitCores": null,
+     "throttle": null,
+     "memBytes": 419430400,
+     "memLimitBytes": null,
+     "hikariPending": null,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 2,
+     "rps": null,
+     "p95Ms": null,
+     "err5xx": null,
+     "cpuCores": 0.5,
+     "cpuLimitCores": null,
+     "throttle": null,
+     "memBytes": 419430400,
+     "memLimitBytes": null,
+     "hikariPending": null,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    },
+    {
+     "step": 3,
+     "rps": null,
+     "p95Ms": null,
+     "err5xx": null,
+     "cpuCores": 0.7,
+     "cpuLimitCores": null,
+     "throttle": null,
+     "memBytes": 419430400,
+     "memLimitBytes": null,
+     "hikariPending": null,
+     "lagStart": null,
+     "lagEnd": null,
+     "restarts": 0,
+     "oomKills": 0,
+     "replicas": 1
+    }
+   ]
+  }
+ },
+ "series": {},
+ "k6": {
+  "checkouts_ok": 106,
+  "checkouts_attempted": 114,
+  "orders_paid": 106,
+  "http_reqs": 3366,
+  "http_req_failed": 0.004,
+  "buy_journey_p95": 2065.5
+ },
+ "correctness": {
+  "ok": true,
+  "checks": [
+   {
+    "name": "stock-conserved",
+    "ok": true,
+    "detail": "200 products"
+   },
+   {
+    "name": "one-order-per-checkout",
+    "ok": true,
+    "detail": "106 checkouts"
+   }
+  ]
+ }
+}

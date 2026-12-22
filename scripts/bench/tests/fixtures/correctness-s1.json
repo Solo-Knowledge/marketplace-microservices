@@ -1,0 +1,4 @@
+[
+  {"name": "stock-conserved", "ok": true, "detail": "200 products"},
+  {"name": "one-order-per-checkout", "ok": true, "detail": "106 checkouts"}
+]
