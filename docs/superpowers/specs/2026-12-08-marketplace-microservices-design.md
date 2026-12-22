@@ -2,6 +2,7 @@
 
 - Ngày: 2026-12-08
 - Cập nhật: 2026-12-09 — chốt nghiệp vụ thanh toán, outbox và việc tách Order cho giai đoạn 4 (mục 2, 3, 6.2, 6.2.1, 6.3–6.3.4, 6.8, 7, 9 và mục mới 10)
+- Cập nhật: 2026-12-22 — giai đoạn 8 thêm monitor realtime và benchmark sức chịu tải, tách thành 8a/8b/8c (mục 6.6, 7, 9); chi tiết ở [thiết kế monitor và benchmark](2026-12-22-giai-doan-8-monitor-va-benchmark-design.md)
 - Trạng thái: đã duyệt (2026-12-09)
 
 ## 1. Mục đích và lý do
@@ -211,7 +212,7 @@ Micrometer + **OpenTelemetry** → stack Grafana (Prometheus/Tempo/Loki, có th�
 
 ### 6.6 Triển khai
 - Giai đoạn 1–7: Docker Compose, một lệnh để chạy toàn bộ.
-- Giai đoạn 8: Kubernetes cục bộ (k3d), Helm chart, readiness/liveness probe, HPA.
+- Giai đoạn 8: Kubernetes cục bộ (k3d), Helm chart, readiness/liveness probe, HPA; monitor realtime và benchmark sức chịu tải chạy trên k3d (thêm 2026-12-22).
 - CI: GitHub Actions (build, test, build image) từ giai đoạn 1.
 
 ### 6.7 Tài liệu trong repo
@@ -267,12 +268,15 @@ Thời lượng ước tính với ~30 giờ/tuần. Mỗi giai đoạn có: **c
 - **Xây:** **Order Query** service — lịch sử đơn cho người mua, dashboard đơn cho người bán, dựng từ event Kafka; khả năng replay để dựng lại read model.
 - **Hoàn thành khi:** truy vấn đơn không chạm vào DB của Order service; xoá read model và dựng lại được từ event; ADR chọn kho lưu read model.
 
-### Giai đoạn 8 — Kubernetes, contract test & hoàn thiện portfolio (3 tuần)
-- **Công nghệ:** Kubernetes (Deployment, Service, ConfigMap, Secret, probe, HPA), Helm, contract testing, build image (Buildpacks hoặc Jib).
-- **Xây:** Helm chart cho toàn hệ thống chạy trên k3d; contract test giữa các service; CI build và đẩy image; hoàn thiện README, sơ đồ C4, video/GIF demo.
-- **Hoàn thành khi:** một lệnh dựng toàn bộ hệ thống trên k3d; HPA scale Inventory khi chạy flash sale; README đủ để người lạ hiểu và chạy trong 10 phút.
+### Giai đoạn 8 — Kubernetes, monitor, benchmark & hoàn thiện portfolio (7 tuần)
+*Cập nhật 2026-12-22: thêm monitor realtime và benchmark sức chịu tải, tách thành ba mốc. Thiết kế: [monitor và benchmark](2026-12-22-giai-doan-8-monitor-va-benchmark-design.md).*
+- **Công nghệ:** Kubernetes (Deployment, Service, ConfigMap, Secret, probe, HPA), Helm, `kube-state-metrics`, k6 ghi số liệu vào Prometheus, contract testing, build image (Buildpacks hoặc Jib).
+- **8a — Kubernetes, Helm và monitor (3 tuần):** Helm chart cho toàn hệ thống trên k3d, mỗi pod có `requests`/`limits`; Grafana LGTM trên k3d cùng số liệu của Kubernetes (pod, CPU/RAM so với limit, restart, OOM, HPA); dashboard "Hệ thống" làm mới mỗi 5–10 s.
+- **8b — Benchmark và report (2 tuần):** kịch bản S1 (hành trình trộn của người mua, tăng tải theo bậc tới khi vỡ SLO) và S2 (flash sale phóng to tới khi HPA scale Inventory); đo hai lớp (1 replica cố định, rồi HPA bật), mỗi lớp 3 lần; report Markdown tự sinh từ số liệu monitor trong lúc chạy.
+- **8c — Contract test, CI và hoàn thiện (2 tuần):** contract test giữa các service; CI build và đẩy image; hoàn thiện README, sơ đồ C4, video/GIF demo, kết quả benchmark.
+- **Hoàn thành khi:** một lệnh dựng toàn bộ hệ thống trên k3d; dashboard "Hệ thống" cho thấy hiện trạng realtime của mọi service; report trả lời được hệ thống chịu bao nhiêu user đồng thời và mỗi service xử lý được bao nhiêu, kèm điều kiện đo; HPA scale Inventory khi chạy flash sale; README đủ để người lạ hiểu và chạy trong 10 phút.
 
-**Tổng:** khoảng 22–25 tuần (5–6 tháng).
+**Tổng:** khoảng 26–29 tuần (6–7 tháng), tính cả 4 tuần thêm cho giai đoạn 8 (2026-12-22).
 
 ## 8. Để lại cho người triển khai / lập kế hoạch
 - Chốt phiên bản cụ thể (Spring Boot 4.1.x patch, Testcontainers, Kafka image) khi khởi tạo.
@@ -294,7 +298,7 @@ Cập nhật ngày 2026-12-21. **Đã xong 5/8 giai đoạn**; giai đoạn 4 g�
 | 5. Đồng thời & tải cao | ✅ Hoàn thành | [Thiết kế](2026-12-12-giai-doan-5-dong-thoi-va-tai-cao-design.md), [ADR-006](../../adr/0006-redis-as-the-flash-sale-gate.md), [ADR-007](../../adr/0007-what-counts-as-a-duplicate-checkout.md), [journal](../../journal/phase-5-concurrency-and-load.md). 5a: Redis, `cart-service` (giỏ có số phiên bản), checkout chống trùng, K3. 5b: flash sale (đợt sale có ngăn hàng riêng, "Mua ngay" giành suất trước khi tạo đơn, bốn chiến lược giành suất), rate limit ở gateway, bảng so sánh K2 năm dòng; mục tiêu độ trễ của `redis` chưa đạt trên runner 2 vCPU. 5c: Catalog thành `catalog-service`, monolith bị xoá. Kiểm tra trên trình duyệt chờ người kiểm tra |
 | 6. Observability & chịu lỗi | 🟨 Đã xây xong, chờ đo trên máy local | [Thiết kế](2026-12-19-giai-doan-6-observability-chiu-loi-design.md), [ADR-008](../../adr/0008-traces-across-database-waits.md), [journal](../../journal/phase-6-observability-and-resilience.md). Một trace cho cả hành trình của đơn (ngữ cảnh trace lưu cùng dòng đang chờ trong database), Grafana LGTM trong profile `observability` sau công tắc `TELEMETRY_ENABLED`, hai dashboard có SLO, breaker cho route Catalog và Cart, timeout cho lời gọi lấy token service. Số đo (chi phí telemetry, K1–K6, D1–D4) chỉ có trên runner 4 lõi đã quá tải, K2 và một lần K3 trượt; cần đo lại trên máy local. Kiểm tra dashboard, trace và giao diện web trên trình duyệt chờ người kiểm tra |
 | 7. CQRS & read model | 🟨 7a và 7b đã xây xong, chờ người kiểm tra trên trình duyệt và đo lại trên máy local | [Thiết kế](2026-12-21-giai-doan-7-cqrs-read-model-design.md), [journal](../../journal/phase-7-cqrs-read-model.md). 7a: `order-query-service` dựng read model chỉ từ `order-events` và trả lời mọi truy vấn đơn; gateway chia `GET`/`POST`; Order bỏ phần đọc; web hiện trang chờ cho đơn vừa đặt; `rebuild-order-query.sh`. Số đo chỉ có trên runner GitHub Actions (4 lõi, 15 GiB). "Mua ngay" trên trình duyệt chờ người kiểm tra. 7b: dòng thời gian, tìm kiếm đơn và tổng quan cho người bán, read model ở lại PostgreSQL ([ADR-009](../../adr/0009-postgresql-for-the-order-read-model.md)); tổng quan 366 ngày ở shop 100.000 đơn trượt mục tiêu (p95 1057,7 và 1079,0 ms so với 500 ms); checkout baseline sau chậm hơn trước khoảng 16%, chưa rõ nguyên nhân; giao diện 7b chờ người kiểm tra |
-| 8. Kubernetes, contract test & hoàn thiện | ⬜ Chưa bắt đầu | |
+| 8. Kubernetes, monitor, benchmark & hoàn thiện | ⬜ Chưa bắt đầu | Ba mốc 8a (Kubernetes, Helm, monitor), 8b (benchmark, report), 8c (contract test, CI, README). [Thiết kế monitor và benchmark](2026-12-22-giai-doan-8-monitor-va-benchmark-design.md) đã duyệt (2026-12-22); phần Kubernetes của 8a chưa có thiết kế |
 
 ### Tiêu chí hoàn thành giai đoạn 2
 
