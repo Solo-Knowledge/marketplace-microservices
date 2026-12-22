@@ -41,7 +41,7 @@ File mẫu: `deploy/helm/marketplace/values-bench-example.yaml` (không sửa te
 
 Từng pod (Mi): `lgtm` 824, `keycloak` 572, `kafka-0` 411, `order` 393, `inventory` 383, `payment` 322, `shipping` 301, `catalog` 297, `notification` 286, `cart` 285, `gateway` 270, `order-query` 263, `postgres-0` 220, `wallet-provider` 209, `web` 187, `collector` 104, `kube-state-metrics` 27, `metrics-server` 20, `coredns` 15, `local-path-provisioner` 10, `mailpit` 8, `redis-0` 4. Các pod `svclb-*` dưới 1 Mi mỗi cái.
 
-Phần lệch giữa 7,155 GiB của container node và 5,4 GiB của các pod (khoảng 1,7 GiB) là k3s, containerd, page cache và các tiến trình của node; chưa tách nhỏ hơn. Tổng `requests` bộ nhớ của node là 9740 Mi (60%) và `limits` 9770 Mi (61%), nên stack còn dư chỗ; thứ cạn trước là CPU requests (98%).
+Phần lệch giữa 7,155 GiB của container node và 5412 Mi (≈5,3 GiB) của các pod (khoảng 1,9 GiB) là k3s, containerd, page cache và các tiến trình của node; chưa tách nhỏ hơn. Tổng `requests` bộ nhớ của node là 9740 Mi (60%) và `limits` 9770 Mi (61%), nên stack còn dư chỗ; thứ cạn trước là CPU requests (98%).
 
 Một lần đo thứ hai, sau cả vòng bật HPA rồi `helm rollback`, `smoke.sh` và `check-dashboards.sh`: tổng pod 5563 Mi (`marketplace` 4414, `monitoring` 1100, `lgtm` 964), container node 7,321 GiB. `lgtm` tăng theo lượng telemetry đã nhận; các pod khác đổi dưới 15 Mi.
 
