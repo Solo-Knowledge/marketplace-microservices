@@ -35,3 +35,5 @@ Task 6: complete (commits cb98003..bbfa09d, review clean)
 - Ruling: sample values add appCpuRequest 150m (catalog replicas 2 Pending at 200m on CPU-tight node); limits.cpu in sample is a no-op until 8b adds it to template (plan forbids template changes) — disclosed in journal.
 - Finding left: some journal numbers (loads, second RAM sample) only self-attested in the implementer's raw output.
 Task 7: complete (commits bbfa09d..96c661b + docs fix, review clean)
+Task 8: complete (commits 00a91b4..cf099db incl. fix wave, review clean, Minors left)
+Final review: done (fix wave re-reviewed clean).
