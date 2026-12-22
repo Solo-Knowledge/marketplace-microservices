@@ -66,7 +66,7 @@ function currentStep() {
     return seconds < 0 ? 0 : Math.min(steps, 1 + Math.floor(seconds / (rampSeconds + holdSeconds)));
 }
 
-function call(method, path, token, action, name, body, extraHeaders) {
+function call(method, path, token, action, name, body, extraHeaders, extraParams) {
     const headers = Object.assign({ Authorization: `Bearer ${token}` }, extraHeaders || {});
     let payload = null;
     if (body !== undefined) {
@@ -74,8 +74,12 @@ function call(method, path, token, action, name, body, extraHeaders) {
         headers['Content-Type'] = 'application/json';
     }
     return http.request(method, `${BASE_URL}${path}`, payload,
-        { headers, tags: { action, step: String(currentStep()), name } });
+        Object.assign({ headers, tags: { action, step: String(currentStep()), name } }, extraParams || {}));
 }
+
+// The order shows up in Order Query a moment after the checkout, so a 404 while polling is not an error. Without
+// this the polls alone push the k6 error rate (expected_response="false") past the 1% threshold at any load.
+const POLL_STATUSES = { responseCallback: http.expectedStatuses(200, 404) };
 
 function randomProduct() {
     return products[Math.floor(Math.random() * products.length)];
@@ -99,7 +103,8 @@ function cart(token) {
 function waitFor(token, orderId, wanted, seconds) {
     const deadline = Date.now() + seconds * 1000;
     while (Date.now() < deadline) {
-        const order = call('GET', `/api/orders/${orderId}`, token, 'buy_poll', 'order_poll');
+        const order = call('GET', `/api/orders/${orderId}`, token, 'buy_poll', 'order_poll', undefined, undefined,
+            POLL_STATUSES);
         if (order.status === 200 && order.json('status') === wanted) {
             return true;
         }
