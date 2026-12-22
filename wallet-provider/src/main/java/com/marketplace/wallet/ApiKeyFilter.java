@@ -7,13 +7,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Guards every path with a shared key; only the exact /actuator/health stays open. */
+/** Guards every path with a shared key; only the exact health paths (the overall status and the two Kubernetes probes) stay open. */
 @Component
 public class ApiKeyFilter extends OncePerRequestFilter {
+
+    private static final Set<String> HEALTH_PATHS =
+            Set.of("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness");
 
     private final byte[] expected;
 
@@ -23,8 +27,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // only the exact health path is exempt; any other spelling (";x", %-encoding) needs the key
-        return "/actuator/health".equals(request.getRequestURI());
+        // only the exact health paths are exempt; any other spelling (";x", %-encoding) needs the key
+        return HEALTH_PATHS.contains(request.getRequestURI());
     }
 
     @Override
