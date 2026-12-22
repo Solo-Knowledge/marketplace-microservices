@@ -50,7 +50,9 @@ if (products.length < waves.length) {
 }
 
 const scenarios = {};
-// Always true: listing them makes k6 report the "Buy now" trends of each wave on their own.
+// buy_now_429 count==0 CAN fail: a 429 makes k6 exit 99, which bench.sh records as k6-error (left out of the
+// median). The per-wave thresholds added below are always true: listing them makes k6 report the "Buy now" trends
+// of each wave on their own.
 const thresholds = { buy_now_429: ['count==0'] };
 waves.forEach((buyers, index) => {
     const wave = index + 1;

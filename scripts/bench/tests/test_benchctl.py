@@ -336,6 +336,15 @@ class ReportTests(unittest.TestCase):
         self.assertIn(benchctl.EXCLUDED_TEXT, runs_section)
         self.assertEqual(benchctl.parse_report_block(report)["capacity"]["runs"], 2)
 
+    def test_renderReport_noDataRunAndCountedBelowStart_representsTheCountedRun(self):
+        r1, r2 = self.runs(2)
+        r1["steps"][1]["verdict"], r1["steps"][1]["failed"] = "no-data", []
+        r2["steps"][1]["verdict"], r2["steps"][1]["failed"] = "fail", ["http_error_rate"]
+        med = benchctl.median_runs([r1, r2])
+        self.assertTrue(med["median"]["belowStart"])
+        self.assertIs(benchctl._representative([r1, r2], med), r2)
+        self.assertIn("lần chạy `run2`", benchctl.render_report([r1, r2]))
+
     def test_renderReport_stepOneNoData_saysNotEnoughData(self):
         raw = load("raw-s1.json")
         raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "no-data", []
