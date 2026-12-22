@@ -37,12 +37,11 @@ spec:
   {{- if not $app.hpa.enabled }}
   replicas: {{ $app.replicas }}
   {{- end }}
-  {{- /* The k3d node has no CPU requests left for a surge pod, so a rollout replaces the pod in place. */}}
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: {{ $.Values.rollout.maxSurge }}
+      maxUnavailable: {{ $.Values.rollout.maxUnavailable }}
   selector:
     matchLabels: {{- $selector | nindent 6 }}
   template:

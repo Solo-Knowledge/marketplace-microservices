@@ -411,7 +411,7 @@
     {
       "type": "timeseries",
       "title": "CPU bị throttle",
-      "description": "Mức CPU dùng so với requests. Chart không đặt limit CPU (8b) nên kernel không throttle pod nào và cadvisor không có metric throttle; trên 100% nghĩa là pod đang mượn CPU còn dư của node.",
+      "description": "Mức CPU dùng so với requests : panel hiển thị mức dùng so với requests vì cAdvisor ở đây không có metric throttle. Chart không đặt limit CPU (8b) nên kernel không throttle pod nào; trên 100% nghĩa là pod đang mượn CPU còn dư của node.",
       "id": 7,
       "fieldConfig": {
         "defaults": {
@@ -614,6 +614,7 @@
         "defaults": {
           "unit": "percentunit",
           "min": 0,
+          "max": 1,
           "custom": {
             "fillOpacity": 10,
             "showPoints": "never",
@@ -639,7 +640,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\", status=~\"5..\"}[$__rate_interval])) or 0 * sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\"}[$__rate_interval]))) / sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\"}[$__rate_interval]))",
+          "expr": "clamp_max((sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\", status=~\"5..\"}[$__rate_interval])) or 0 * sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\"}[$__rate_interval]))) / sum by (service_name) (rate(http_server_requests_seconds_count{instance=~\"($service)-[a-z0-9]+-[a-z0-9]+\", uri!~\"/actuator.*\"}[$__rate_interval])), 1)",
           "legendFormat": "{{service_name}}",
           "refId": "A"
         }
