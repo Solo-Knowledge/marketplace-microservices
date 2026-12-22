@@ -1,0 +1,32 @@
+{
+  "_comment": "Fake Prometheus /api/v1/query results. The first rule whose every 'contains' string is in the expression wins; no match returns an empty vector.",
+  "rules": [
+    {"contains": ["1 - (", "uri=\"/api/checkout\"", "status=~\"5..\""],
+     "result": [{"metric": {}, "value": [0, "0.998"]}]},
+    {"contains": ["uri=\"/api/checkout\"", "le=\"0.25\""],
+     "result": [{"metric": {}, "value": [0, "0.94"]}]},
+    {"contains": ["marketplace_order_reservation_seconds_bucket"],
+     "result": [{"metric": {}, "value": [0, "0.99"]}]},
+    {"contains": ["expected_response=\"false\""],
+     "result": [{"metric": {}, "value": [0, "0.002"]}]},
+    {"contains": ["action=\"browse\"", "le=\"250\""],
+     "result": [{"metric": {}, "value": [0, "0.99"]}]},
+    {"contains": ["histogram_quantile", "uri=\"/api/checkout\""],
+     "result": [{"metric": {}, "value": [0, "0.31"]}]},
+    {"contains": ["sum by (action)", "http_reqs_total"],
+     "result": [{"metric": {"action": "browse"}, "value": [0, "3.0"]},
+                {"metric": {"action": "cart"}, "value": [0, "1.0"]},
+                {"metric": {"action": "buy"}, "value": [0, "0.5"]}]},
+    {"contains": ["count by (container)", "kube_pod_container_status_ready"],
+     "result": [{"metric": {"container": "order"}, "value": [0, "1"]},
+                {"metric": {"container": "postgres"}, "value": [0, "1"]}]},
+    {"contains": ["container_cpu_usage_seconds_total", "container=~\"order\""],
+     "result": [{"metric": {}, "value": [0, "0.95"]}]},
+    {"contains": ["container_cpu_usage_seconds_total", "container=~\"postgres\""],
+     "result": [{"metric": {}, "value": [0, "0.4"]}]},
+    {"contains": ["kube_pod_container_resource_limits", "container=~\"order\"", "resource=\"cpu\""],
+     "result": [{"metric": {}, "value": [0, "1"]}]},
+    {"contains": ["hikaricp_connections_pending", "(order)"],
+     "result": [{"metric": {}, "value": [0, "NaN"]}]}
+  ]
+}

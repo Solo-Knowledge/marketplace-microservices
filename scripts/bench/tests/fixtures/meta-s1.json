@@ -1,0 +1,20 @@
+{
+  "run_id": "20261222-101500-s1-layer1-run1",
+  "scenario": "s1",
+  "layer": "layer1",
+  "profile": "probe",
+  "start": 1797950000,
+  "end": 1797950260,
+  "commit": "7bcfe71",
+  "date": "2026-12-22",
+  "imageTag": "local",
+  "nproc": 16,
+  "memTotalMiB": 15360,
+  "load": {"before": "1.20 1.10 0.90", "after": "3.40 2.80 1.90"},
+  "versions": {"k3d": "v5.8.3", "k3s": "v1.33.1-k3s1", "k6": "2.4.0"},
+  "deployments": [],
+  "hpa": [],
+  "state": {"products": 200, "stockPerProduct": 1000000, "buyers": 15, "orders": 0},
+  "stopReason": "interrupted",
+  "debugToken": "eyJhbGciOiJSUzI1NiJ9.leaked.signature"
+}
