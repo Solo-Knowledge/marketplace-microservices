@@ -127,6 +127,16 @@ Class chính quét cả `com.marketplace.common` (xem `ShippingApplication`). B�
 
 Database, user Redis và client Keycloak mới không xuất hiện trên stack đang chạy. Database mới thì tạo bằng tay trên volume cũ, như ghi chú nâng cấp lên 7a trong README (`CREATE USER`, `CREATE DATABASE`), không mất dữ liệu. User Redis và client Keycloak thì cần `docker compose down -v` (hoặc tạo lại container `keycloak`); `down -v` **xoá toàn bộ dữ liệu cục bộ**.
 
+### Thêm một endpoint vào benchmark
+
+Benchmark (mục "Benchmark" của [README](../../README.md#benchmark)) gồm kịch bản k6 `scripts/k6/s1-mixed-journey.js` và `s2-flash-sale.js`, `scripts/bench/benchctl.py` (chấm bậc, lấy số, sinh report) và dashboard `observability/dashboards-k8s/benchmark.json`.
+
+- [ ] Gọi endpoint qua hàm `call(...)` của kịch bản, để request mang tag `action` (S1: `browse`, `cart`, `buy`, và `buy_poll` cho việc hỏi trạng thái đơn) và `name` (tên ngắn, cố định, không chứa id: `url` không nằm trong `--system-tags` để số series không tăng theo id). S1 tự gắn thêm `step`; S2 gắn `wave`.
+- [ ] Gửi kèm token của VU, kể cả request chỉ để xem: thiếu token thì gateway tính rate limit theo IP và mọi VU chung một IP, nên nhận `429`.
+- [ ] Status trả về mà vẫn đúng (như `404` khi hỏi đơn vừa đặt) thì khai báo bằng `responseCallback: http.expectedStatuses(...)` cho riêng request đó; nếu không, k6 tính nó vào "lỗi HTTP chung" (`expected_response="false"`) và bậc bị chấm vỡ ở ngưỡng 1%.
+- [ ] Thêm `action` mới thì thêm vào `ACTIONS` của `s1-mixed-journey.js` (để k6 tách p95 theo bậc của nó trong `summary.json`) **và** `ACTIONS` của `benchctl.py` (để report đọc nó). Hiện `buy_poll` chỉ có trong `benchctl.py`: report có RPS của nó nhưng không có p95 (p95 chỉ tính ba action đầu).
+- [ ] Muốn report hay dashboard có một số mới (một SLO, một metric của service): thêm hằng PromQL và chỗ dùng trong `benchctl.py` (cùng unittest ở `scripts/bench/tests/`), và panel trong `benchmark.json`. Chạy `python3 -m unittest discover -s scripts/bench/tests -v`, rồi `RUN_ID=<run_id> CHECK_AT=<epoch giữa một bậc> STACK=k3d bash scripts/check-dashboards.sh` trên một lần chạy thật.
+
 ## Quy ước
 
 - Code, comment và commit viết bằng tiếng Anh; tài liệu và giao diện web viết bằng tiếng Việt.

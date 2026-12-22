@@ -82,3 +82,13 @@ jobs:
       - uses: actions/checkout@v7
       - run: helm lint deploy/helm/marketplace deploy/helm/monitor
       - run: bash scripts/check-chart-env.sh
+      - run: bash scripts/bench/tests/chart_test.sh
+
+  # The benchmark tools themselves; a measured run needs a quiet machine and is never run here
+  bench-tools:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s scripts/bench/tests -v
+      - run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 -x scripts/bench/*.sh
