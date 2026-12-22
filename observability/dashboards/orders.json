@@ -4,7 +4,7 @@
   "description": "SLO của checkout và giữ hàng, luồng Saga, outbox và Kafka.",
   "editable": true,
   "graphTooltip": 1,
-  "refresh": "30s",
+  "refresh": "10s",
   "schemaVersion": 41,
   "version": 1,
   "tags": [

@@ -4,7 +4,7 @@
   "description": "RED, circuit breaker, pool kết nối, thread và JVM của từng service.",
   "editable": true,
   "graphTooltip": 1,
-  "refresh": "30s",
+  "refresh": "10s",
   "schemaVersion": 41,
   "version": 1,
   "tags": [
