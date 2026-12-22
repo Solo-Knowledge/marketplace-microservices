@@ -27,6 +27,17 @@
       "standardFlowEnabled": false
     },
     {
+      "clientId": "marketplace-bench",
+      "name": "Benchmark client: same as marketplace-cli with a 4 hour token, so a run needs no refresh (local development only)",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "attributes": {
+        "access.token.lifespan": "14400"
+      }
+    },
+    {
       "clientId": "marketplace-web",
       "name": "Buyer and seller web UI (local development only)",
       "enabled": true,

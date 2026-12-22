@@ -1,0 +1,49 @@
+# Benchmark layer 2 (section 8.4): the same limits as layer 1, plus an autoscaler on inventory, to see
+# whether scaling out (1 to 3 replicas, the topics have 3 partitions) raises the throughput.
+# The numbers are starting values; plan 8b-2 fixes them after the first measurements.
+# Apply on a running release:
+#   helm upgrade marketplace deploy/helm/marketplace -n marketplace --reset-then-reuse-values \
+#     -f deploy/helm/marketplace/values-bench-layer2.yaml --wait --timeout 15m
+# On the 4-CPU k3d node add --set appCpuRequest=100m: 500m per app does not fit there.
+# `helm rollback marketplace` returns to the previous revision.
+appCpuRequest: 500m
+appCpuLimit: 1000m
+apps:
+  cart:
+    env:
+      TRACING_SAMPLING: "0.1"
+  catalog:
+    env:
+      TRACING_SAMPLING: "0.1"
+  gateway:
+    env:
+      TRACING_SAMPLING: "0.1"
+  inventory:
+    hpa:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 3
+      cpuUtilization: 70
+    env:
+      TRACING_SAMPLING: "0.1"
+  notification:
+    env:
+      TRACING_SAMPLING: "0.1"
+  order:
+    env:
+      TRACING_SAMPLING: "0.1"
+  order-query:
+    env:
+      TRACING_SAMPLING: "0.1"
+  payment:
+    env:
+      TRACING_SAMPLING: "0.1"
+  shipping:
+    env:
+      TRACING_SAMPLING: "0.1"
+  wallet-provider:
+    env:
+      TRACING_SAMPLING: "0.1"
+  web:
+    env:
+      TRACING_SAMPLING: "0.1"

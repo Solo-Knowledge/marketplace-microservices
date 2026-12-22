@@ -21,6 +21,7 @@ Công cụ và phiên bản đã dùng: k3d v5.9.0, `kubectl` v1.37.4, Helm v4.3
 - **Toxiproxy `chaos.cpuRequest` 25m**: node còn khoảng 50m CPU, 250m làm pod `Pending`.
 - **`k3d_upgrade` dùng `--reset-then-reuse-values`**, vì `--reuse-values` không nhận giá trị mặc định mới của chart (`chaos.*` thành nil).
 - **Panel "CPU bị throttle" vẽ mức dùng chia `requests`.** cAdvisor ở đây không xuất metric throttle của CFS và chart không đặt `limits.cpu`; mô tả của panel nói rõ. Khoá `limits.cpu` trong `values-bench-example.yaml` chưa có tác dụng cho tới khi 8b thêm vào template.
+  - **Đính chính (8b-1):** template đã hỗ trợ `limits.cpu` (`appCpuLimit`, `apps.<x>.resources.cpuLimit`); với limit đặt, Prometheus có `container_cpu_cfs_throttled_periods_total` và `container_cpu_cfs_periods_total` cho pod `marketplace`, và panel dùng tỉ lệ của hai metric đó. `values-bench-example.yaml` đã bị xoá, thay bằng `values-bench-layer1.yaml` và `values-bench-layer2.yaml`.
 - **"Tỉ lệ 5xx" bị chặn ở 1** (`clamp_max`, trục 0–100%). Trục từng hiện tới 10000% là Grafana tự co giãn một trục toàn số 0 (truy vấn riêng tử số và mẫu số trong 40 phút không cho tỉ lệ nào khác 0 hay NaN), không phải giá trị thật.
 - **Collector** nhận cấu hình từ ConfigMap riêng để checksum của nó khởi động lại pod; `k3d-up.sh` chỉ khởi động lại `lgtm` khi ConfigMap dashboard đổi, vì dữ liệu của `lgtm` nằm trong pod.
 - **Ảnh `docs/images/phase-8-system.png` do một agent chụp** bằng Chrome không giao diện (Grafana chế độ kiosk, 10 phút gần nhất) trong lúc `smoke.sh` chạy trên k3d, không phải người.
@@ -45,7 +46,7 @@ K4 trên k3d có thêm phần (c): xoá pod payment giữa lúc thanh toán. L�
 
 ## Values mẫu cho benchmark và HPA
 
-File mẫu: `deploy/helm/marketplace/values-bench-example.yaml` (không sửa template). Nó bật `hpa` cho `inventory` (1–3 replica, CPU 70%), đặt `replicas: 2` cho `catalog` và `appCpuRequest: 150m`.
+File mẫu: `deploy/helm/marketplace/values-bench-example.yaml` (không sửa template). *Đính chính (8b-1): file này đã bị xoá, hai file `values-bench-layer1.yaml` và `values-bench-layer2.yaml` thay nó.* Nó bật `hpa` cho `inventory` (1–3 replica, CPU 70%), đặt `replicas: 2` cho `catalog` và `appCpuRequest: 150m`.
 
 **Điều kiện đo** (runner GitHub Actions, `nproc` = 4, `free -g`: total 15, ngày 2026-12-22, giờ UTC; k3d một node, k3s v1.35.5, tag ảnh `bbfa09dcb496`; cây làm việc sạch):
 
