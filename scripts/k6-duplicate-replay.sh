@@ -37,6 +37,10 @@ declare -A GROUP_TOPICS=(
 
 restore() {
     rm -f "$BODY"
+    if on_k3d; then
+        k3d_restore >/dev/null 2>&1 || true
+        return
+    fi
     docker compose start cart inventory payment order order-query notification >/dev/null 2>&1 || true
     # Back to the default delays (this recreates the container only if the delays were changed).
     docker compose up -d shipping >/dev/null 2>&1 || true
@@ -128,7 +132,11 @@ for url in "$BASE_URL" "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" 
 done
 
 # Short carrier delays for this script; restore puts the defaults back.
-SHIPPING_DISPATCH_DELAY=2s SHIPPING_DELIVERY_DELAY=2s docker compose up -d shipping >/dev/null
+if on_k3d; then
+    k3d_upgrade --set apps.shipping.env.SHIPPING_DISPATCH_DELAY=2s --set apps.shipping.env.SHIPPING_DELIVERY_DELAY=2s >/dev/null
+else
+    SHIPPING_DISPATCH_DELAY=2s SHIPPING_DELIVERY_DELAY=2s docker compose up -d shipping >/dev/null
+fi
 wait_healthy "$SHIPPING_URL" 120
 
 # The three paid orders cost 10.00 each; the wallet provider is a separate system, so fund it first.
@@ -192,13 +200,13 @@ for group in "${!GROUP_TOPICS[@]}"; do
 done
 
 echo "Stopping order, order-query, inventory, payment, cart, shipping and notification"
-docker compose stop order order-query inventory payment cart shipping notification >/dev/null
+stack_stop order order-query inventory payment cart shipping notification >/dev/null
 for group in "${!GROUP_TOPICS[@]}"; do
     topics=()
     for topic in ${GROUP_TOPICS[$group]}; do
         topics+=(--topic "$topic")
     done
-    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+    kafka_cli kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
         --group "$group" "${topics[@]}" --reset-offsets --to-earliest --execute ||
         fail "could not reset the offsets of group $group (is it still active?)"
     # The rewind must be real: committed offsets back at 0, everything ahead of the group again.
@@ -209,7 +217,7 @@ for group in "${!GROUP_TOPICS[@]}"; do
 done
 
 started=$SECONDS
-docker compose start order order-query inventory payment cart shipping notification >/dev/null
+stack_start order order-query inventory payment cart shipping notification >/dev/null
 for url in "$CART_URL" "$INVENTORY_URL" "$PAYMENT_URL" "$ORDER_URL" "$ORDER_QUERY_URL" "$SHIPPING_URL" "$NOTIFICATION_URL"; do
     wait_healthy "$url" 120
 done
