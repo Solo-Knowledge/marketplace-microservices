@@ -9,14 +9,16 @@ Commands:
   collect --prom URL --meta META.json --summary SUMMARY.json --samples SAMPLES.jsonl [--correctness FILE]
           --out RAW.json
           Writes the raw numbers of one run: {"meta","steps","services","series","k6","correctness"}.
-  report  RAW.json... --out REPORT.md      one report for one scenario and layer, merging the runs.
+  report  RAW.json... --out REPORT.md [--profile P]   one report for one scenario, layer and profile, merging
+          the runs. Interrupted runs (any stop other than completed, slo, load-generator), k6 errors and runs whose
+          step 1 had no data are listed but left out of the median.
   summary --dir DIR --out DIR/README.md    the summary page, built from the block each report embeds.
 
 Inputs written by bench.sh (Task 6):
   META.json     run_id, scenario (s1|s2), layer, profile, start/end (epoch seconds of the k6 run), commit,
                 date, imageTag, nproc, memTotalMiB, load {before, after}, versions {k3d, k3s, k6},
                 deployments [{name, kind, replicas, requests {cpu, memory}, limits {cpu, memory}}], hpa [...],
-                helmValues, state (state.json), stopReason (completed|slo|load-generator|interrupted),
+                helmValues, state (state.json), stopReason (completed|slo|load-generator|interrupted|k6-error),
                 optional sales (S2: [{wave, saleId, productId, quota, opensAt, endsAt}]) and correctness.
   SAMPLES.jsonl one object per line: {"t", "load1", "k6CpuCores", "k6MemMiB", "monitoringMiB"}.
   correctness   [{name, ok, detail}]; defaults to correctness.json next to META.json.
@@ -132,7 +134,12 @@ SLO_TEXT = "; ".join(slo[4] for slo in SLOS)
 ACTIONS = ["browse", "cart", "buy", "buy_poll"]
 ACTION_NAMES = {"browse": "xem", "cart": "giỏ", "buy": "mua", "buy_poll": "chờ đơn"}
 STOP_REASONS = {"completed": "chạy hết profile", "slo": "một bậc vỡ ngưỡng",
-                "load-generator": "máy bắn tải dùng quá 2 nhân", "interrupted": "bị ngắt giữa chừng"}
+                "load-generator": "máy bắn tải dùng quá 2 nhân", "interrupted": "bị ngắt giữa chừng",
+                "k6-error": "k6 thoát lỗi"}
+# Only these stops ran the staircase as designed; any other run is listed but left out of the median.
+SCORED_STOPS = ("completed", "slo", "load-generator")
+EXCLUDED_TEXT = ("Lần chạy bị ngắt, k6 thoát lỗi hoặc có bậc 1 không đủ số liệu được liệt kê nhưng không tính vào "
+                 "trung vị.")
 BEHAVIOUR = ("70% xem (danh sách, chi tiết một sản phẩm), 20% giỏ (thêm, xem giỏ), 10% mua (checkout, chờ "
              "`RESERVED`, thanh toán, chờ `PAID`, xem đơn); nghỉ ngẫu nhiên 1–3 s; mỗi VU là một người mua "
              "riêng; mọi người mua đều thanh toán")
@@ -257,12 +264,24 @@ def _median(values):
     return statistics.median(values) if values else None
 
 
-def median_runs(raws):
-    """Capacity of each run and the median over every run (an even count averages the middle two).
+def _excluded_why(raw):
+    """Why a run is left out of the median: "stop" (interrupted, k6 error...), "no-data" (step 1 had no samples)."""
+    stop = (raw.get("meta") or {}).get("stopReason")
+    if stop is not None and stop not in SCORED_STOPS:
+        return "stop"
+    first = next((s for s in raw.get("steps") or [] if s.get("step") == 1), None)
+    if first and first.get("finished", True) and first.get("verdict") == "no-data":
+        return "no-data"
+    return None
 
-    A run that broke at step 1 counts as below the starting level, ranked under every number, so a median that
-    lands on it (or between it and a number) is "below the starting level" too. A run whose correctness failed
-    has no number, and then the report has no median at all: a capacity is never published past a wrong result."""
+
+def median_runs(raws):
+    """Capacity of each run and the median over the counted runs (an even count averages the middle two).
+
+    A run that was interrupted, whose k6 failed, or whose step 1 had no data is listed but not counted. A counted
+    run that broke at step 1 is below the starting level, ranked under every number, so a median that lands on it
+    (or between it and a number) is "below the starting level" too. A run whose correctness failed has no number,
+    and then the report has no median at all: a capacity is never published past a wrong result."""
     runs = []
     for raw in raws:
         cap = run_capacity(raw)
@@ -272,9 +291,13 @@ def median_runs(raws):
                 if s["step"] == cap["step"]:
                     p95 = dict(s.get("p95") or {})
         runs.append({"run_id": (raw.get("meta") or {}).get("run_id"), "capacity": cap, "p95": p95,
-                     "correctnessOk": correctness_ok(raw), "stopReason": (raw.get("meta") or {}).get("stopReason")})
+                     "correctnessOk": correctness_ok(raw), "stopReason": (raw.get("meta") or {}).get("stopReason"),
+                     "excludedWhy": _excluded_why(raw)})
     if not runs or not all(r["correctnessOk"] for r in runs):
-        return {"runs": runs, "median": None}
+        return {"runs": runs, "median": None, "reason": "correctness"}
+    counted = [r for r in runs if r["excludedWhy"] is None]
+    if not counted:
+        return {"runs": runs, "median": None, "reason": "none-counted"}
 
     def middle(values):
         value = statistics.median(values)
@@ -285,15 +308,15 @@ def median_runs(raws):
 
     # Below the start: lowest load and throughput, worst latency.
     low, high = -math.inf, math.inf
-    vus = middle([r["capacity"]["vus"] if r["capacity"] else low for r in runs])
-    actions = sorted({a for r in runs for a in r["p95"]})
-    median = {"vus": vus, "belowStart": vus is None, "runs": len(runs),
+    vus = middle([r["capacity"]["vus"] if r["capacity"] else low for r in counted])
+    actions = sorted({a for r in counted for a in r["p95"]})
+    median = {"vus": vus, "belowStart": vus is None, "runs": len(counted), "excluded": len(runs) - len(counted),
               "rps_total": None, "p95": {}}
     if vus is not None:
         median["rps_total"] = middle([number(r["capacity"]["rps_total"], low) if r["capacity"] else low
-                                      for r in runs])
-        median["p95"] = {a: middle([number(r["p95"].get(a), high) for r in runs]) for a in actions}
-    return {"runs": runs, "median": median}
+                                      for r in counted])
+        median["p95"] = {a: middle([number(r["p95"].get(a), high) for r in counted]) for a in actions}
+    return {"runs": runs, "median": median, "reason": None}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -349,7 +372,7 @@ def _representative(raws, med):
     if med["median"] is None or med["median"]["belowStart"]:
         return next((r for r, run in zip(raws, med["runs"]) if not run["capacity"]), raws[0])
     target = med["median"]["vus"]
-    best = min((r for r, run in zip(raws, med["runs"]) if run["capacity"]),
+    best = min((r for r, run in zip(raws, med["runs"]) if run["capacity"] and run["excludedWhy"] is None),
                key=lambda r: abs(run_capacity(r)["vus"] - target))
     return best
 
@@ -384,6 +407,9 @@ def _section_conclusion_s1(raws, med, rep):
     if failed_runs:
         lines.append("- **Kiểm tra độ đúng thất bại ở %d/%d lần chạy** (phần 6). Sức chịu tải: **không có con số** "
                      "cho report này, kể cả trung vị của những lần còn lại." % (len(failed_runs), len(raws)))
+    elif med.get("reason") == "none-counted":
+        lines.append("- Sức chịu tải: **không có con số**: không lần chạy nào được tính (bị ngắt, k6 thoát lỗi hoặc "
+                     "bậc 1 không đủ số liệu; phần 7).")
     elif m and not m["belowStart"]:
         rep_rps = (run_capacity(rep) or {}).get("rps", {})
         rps = "; ".join("%s %s" % (ACTION_NAMES.get(a, a), num(rep_rps[a], 1)) for a in ACTIONS if a in rep_rps)
@@ -391,10 +417,14 @@ def _section_conclusion_s1(raws, med, rep):
                      "động ở lần chạy tiêu biểu: %s). Chỉ đúng với tỉ lệ hành vi, máy, commit, replica, limit và "
                      "ngưỡng SLO ở phần 2." % (num(m["vus"], 1), num(m["rps_total"], 1), m["runs"], rps or "—"))
     else:
-        below = sum(1 for r in med["runs"] if not r["capacity"])
+        counted = [r for r in med["runs"] if r["excludedWhy"] is None]
+        below = sum(1 for r in counted if not r["capacity"])
         first = next((s for s in rep.get("steps", []) if s["step"] == 1), None)
-        lines.append("- Sức chịu tải: **dưới mức bắt đầu** (bậc 1, %s VU, không đạt ở %d/%d lần chạy; trung vị "
-                     "rơi vào mức này)." % (num((first or {}).get("vus"), 0), below, len(raws)))
+        lines.append("- Sức chịu tải: **dưới mức bắt đầu** (bậc 1, %s VU, không đạt ở %d/%d lần chạy được tính; "
+                     "trung vị rơi vào mức này)." % (num((first or {}).get("vus"), 0), below, len(counted)))
+    if m and m.get("excluded"):
+        lines.append("- %d/%d lần chạy không được tính vào trung vị (bị ngắt, k6 thoát lỗi hoặc bậc 1 không đủ số "
+                     "liệu; phần 7)." % (m["excluded"], len(raws)))
     failed = _first_failed(rep)
     if failed:
         detail = ", ".join("`%s` = %s" % (k, pct((failed.get("values") or {}).get(k), 1)) for k in failed["failed"])
@@ -670,8 +700,14 @@ def _section_runs_s1(med):
             vus, rps = num(cap["vus"], 0), num(cap["rps_total"], 1)
         elif not r["correctnessOk"]:
             vus, rps = "không có (độ đúng thất bại)", "—"
+        elif r["excludedWhy"] == "no-data":
+            vus, rps = "không đủ số liệu", "—"
+        elif r["excludedWhy"]:
+            vus, rps = "không có", "—"
         else:
             vus, rps = "dưới mức bắt đầu", "—"
+        if r["excludedWhy"]:
+            vus += " (không tính vào trung vị)"
         lines.append("| %s | %s | %s | %s | %s | %s |" % (
             r["run_id"], vus, rps, " / ".join(num(r["p95"].get(a), 1) for a in ACTIONS[:3]),
             "đạt" if r["correctnessOk"] else "thất bại", STOP_REASONS.get(r["stopReason"], r["stopReason"] or "—")))
@@ -682,8 +718,12 @@ def _section_runs_s1(med):
         lines.append("| **Trung vị** (%d lần) | %s | %s | %s | | |" % (
             m["runs"], num(m["vus"], 1), num(m["rps_total"], 1),
             " / ".join(num(m["p95"].get(a), 1) for a in ACTIONS[:3])))
+    elif med.get("reason") == "none-counted":
+        lines.append("| **Trung vị** | không có (không lần chạy nào được tính) | | | | |")
     else:
         lines.append("| **Trung vị** | không có (độ đúng thất bại ở ít nhất một lần chạy) | | | | |")
+    if any(r["excludedWhy"] for r in med["runs"]):
+        lines += ["", EXCLUDED_TEXT]
     return lines + [""]
 
 
@@ -691,12 +731,13 @@ def _s2_run(raw):
     waves, hpa = raw.get("waves") or [], raw.get("hpa") or {}
     return {"run_id": (raw.get("meta") or {}).get("run_id"), "secondsToScale": hpa.get("secondsToScale"),
             "maxReplicas": hpa.get("maxCurrent"), "p95Winner": waves[-1].get("p95Winner") if waves else None,
-            "p95Loser": waves[-1].get("p95Loser") if waves else None, "correctnessOk": correctness_ok(raw)}
+            "p95Loser": waves[-1].get("p95Loser") if waves else None, "correctnessOk": correctness_ok(raw),
+            "counted": _excluded_why(raw) is None, "stopReason": (raw.get("meta") or {}).get("stopReason")}
 
 
 def _s2_median(raws):
     runs = [_s2_run(r) for r in raws]
-    ok = [r for r in runs if r["correctnessOk"]]
+    ok = [r for r in runs if r["correctnessOk"] and r["counted"]]
     return runs, {k: _median([r[k] for r in ok]) for k in ("secondsToScale", "maxReplicas", "p95Winner", "p95Loser")}
 
 
@@ -704,14 +745,17 @@ def _section_runs_s2(raws):
     runs, median = _s2_median(raws)
     lines = ["## 7. Các lần chạy và trung vị", "",
              "| Lần chạy | HPA lên quá 1 sau (s) | Replica max | p95 thắng đợt cuối (ms) | p95 thua đợt cuối (ms) | "
-             "Độ đúng |", "|---|---|---|---|---|---|"]
+             "Độ đúng | Lý do dừng |", "|---|---|---|---|---|---|---|"]
     for r in runs:
-        lines.append("| %s | %s | %s | %s | %s | %s |" % (
-            r["run_id"], num(r["secondsToScale"], 0), num(r["maxReplicas"], 0), num(r["p95Winner"], 0),
-            num(r["p95Loser"], 0), "đạt" if r["correctnessOk"] else "thất bại"))
-    lines.append("| **Trung vị** (lần chạy có độ đúng đạt) | %s | %s | %s | %s | |" % (
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+            r["run_id"] + ("" if r["counted"] else " (không tính vào trung vị)"), num(r["secondsToScale"], 0),
+            num(r["maxReplicas"], 0), num(r["p95Winner"], 0), num(r["p95Loser"], 0),
+            "đạt" if r["correctnessOk"] else "thất bại", STOP_REASONS.get(r["stopReason"], r["stopReason"] or "—")))
+    lines.append("| **Trung vị** (lần chạy được tính, độ đúng đạt) | %s | %s | %s | %s | | |" % (
         num(median["secondsToScale"], 0), num(median["maxReplicas"], 1), num(median["p95Winner"], 0),
         num(median["p95Loser"], 0)))
+    if not all(r["counted"] for r in runs):
+        lines += ["", EXCLUDED_TEXT]
     return lines + [""]
 
 
@@ -735,6 +779,7 @@ def _report_block(raws, med, rep):
         median = med["median"]
         block["capacity"] = median if median and not median["belowStart"] else None
         block["belowStart"] = bool(median and median["belowStart"])
+        block["noCountedRuns"] = med.get("reason") == "none-counted"
         step = _bottleneck_step(rep)
     block["bottleneck"] = [] if step is None else [
         {"service": c["service"], "reason": c["reason"]}
@@ -742,7 +787,12 @@ def _report_block(raws, med, rep):
     return block
 
 
-def render_report(raws):
+def render_report(raws, profile=None):
+    """One report over the runs of one profile: with `profile`, runs of any other profile are left out."""
+    if profile:
+        raws = [r for r in raws if (r.get("meta") or {}).get("profile") == profile]
+        if not raws:
+            raise ValueError("no raw file of profile %s" % profile)
     meta = raws[0].get("meta") or {}
     s2 = meta.get("scenario") == "s2"
     med = median_runs(raws)
@@ -805,6 +855,8 @@ def render_summary(reports):
         cap = r.get("capacity")
         if not r.get("correctnessOk"):
             answer = "không có con số (kiểm tra độ đúng thất bại)"
+        elif r.get("noCountedRuns"):
+            answer = "không có con số (không lần chạy nào được tính: bị ngắt, k6 thoát lỗi hoặc không đủ số liệu)"
         elif cap:
             answer = "**%s VU** đồng thời, RPS tổng %s (trung vị %d lần chạy)" % (
                 num(cap["vus"], 1), num(cap["rps_total"], 1), cap.get("runs", r.get("runs")))
@@ -1167,7 +1219,7 @@ def cmd_collect(args):
 def cmd_report(args):
     raws = [_load_json(path) for path in args.raw]
     raws.sort(key=lambda r: (r.get("meta") or {}).get("run_id") or "")
-    _write(args.out, render_report(raws))
+    _write(args.out, render_report(raws, args.profile))
     return 0
 
 
@@ -1208,6 +1260,7 @@ def main(argv=None):
     report = sub.add_parser("report")
     report.add_argument("raw", nargs="+")
     report.add_argument("--out", required=True)
+    report.add_argument("--profile", help="only the runs of this profile")
     report.set_defaults(func=cmd_report)
     summ = sub.add_parser("summary")
     summ.add_argument("--dir", required=True)
