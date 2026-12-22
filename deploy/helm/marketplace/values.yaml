@@ -133,7 +133,7 @@ apps:
     expose: true
     replicas: 1
     resources:
-      memory: 384Mi
+      memory: 512Mi # compose has 384m; with telemetry on the JVM was OOM killed under smoke.sh on k3d
     hpa:
       enabled: false
       minReplicas: 1
@@ -194,7 +194,7 @@ apps:
     expose: true
     replicas: 1
     resources:
-      memory: 384Mi
+      memory: 512Mi # compose has 384m; with telemetry on the JVM was OOM killed under smoke.sh on k3d
     hpa:
       enabled: false
     waitFor:

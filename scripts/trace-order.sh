@@ -3,6 +3,7 @@
 # Without ORDER_ID it places, pays and confirms a new order first and waits for its delivery; start the
 # stack with short SHIPPING_DISPATCH_DELAY and SHIPPING_DELIVERY_DELAY or this waits up to 2 minutes.
 # Needs the stack with telemetry on: TELEMETRY_ENABLED=true docker compose --profile observability up -d
+# On k3d (STACK=k3d) telemetry is on already; a new order runs with a 2 s shipping delay, put back on exit.
 # Usage: scripts/trace-order.sh [ORDER_ID]
 set -euo pipefail
 
@@ -50,14 +51,22 @@ place_order() {
 }
 
 order_id=${1:-}
+if on_k3d; then
+    observability_up
+fi
 if [[ -z $order_id ]]; then
+    if on_k3d; then
+        trap 'k3d_restore' EXIT
+        k3d_upgrade --set apps.shipping.env.SHIPPING_DISPATCH_DELAY=2s --set apps.shipping.env.SHIPPING_DELIVERY_DELAY=2s
+        wait_healthy "http://localhost:8086"
+    fi
     order_id=$(place_order)
 fi
 trace_id=$(trace_id_of "$order_id")
 echo "Order $order_id is trace $trace_id"
 
 trace_file="$(mktemp)"
-trap 'rm -f "$BODY" "$trace_file"' EXIT
+trap 'rm -f "$BODY" "$trace_file"; if on_k3d; then k3d_restore; fi' EXIT
 # Tempo has answered with "batches" and with "resourceSpans" over the versions; read both.
 spans='(.batches // .resourceSpans // .trace.resourceSpans // [])[]
     | (.resource.attributes[]? | select(.key == "service.name") | .value.stringValue) as $service
