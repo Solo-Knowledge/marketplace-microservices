@@ -1,7 +1,7 @@
 # Thiết kế: Mốc 8a — Hệ thống chạy trên Kubernetes (k3d, Helm)
 
 - Ngày: 2026-12-22
-- Trạng thái: đã duyệt (2026-12-22)
+- Trạng thái: đã triển khai (2026-12-22); dashboard "Hệ thống" xem bằng mắt và giao diện web trên k3d chờ người kiểm tra, xem [journal](../../journal/phase-8-kubernetes-and-benchmark.md)
 - Liên quan: [thiết kế tổng](2026-12-08-marketplace-microservices-design.md) (4, 6.6, 7 "Giai đoạn 8"), [thiết kế monitor và benchmark](2026-12-22-giai-doan-8-monitor-va-benchmark-design.md) (mục 6 là yêu cầu lên tài liệu này; mục 7 là phần monitor của 8a)
 
 Tài liệu này thiết kế phần Kubernetes của mốc 8a. Phần monitor của 8a (LGTM trên k3d, `kube-state-metrics`, dashboard "Hệ thống") đã có ở mục 7 của thiết kế monitor và benchmark, và chỉ được nhắc lại ở đây khi hai phần chạm nhau. **Kế hoạch của 8a gồm cả hai phần**; cổng cuối là `check-dashboards.sh` xanh trên k3d *(quyết định của người viết)*. Monitor là một release Helm thứ hai từ chart `deploy/helm/monitor`, trong namespace riêng, do cùng `k3d-up.sh` cài.

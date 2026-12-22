@@ -107,6 +107,10 @@ Muốn nhìn đủ các trạng thái và điều kiện chuyển, đọc `Order
 
 Nếu giành được suất mà không tạo được đơn, Order trả suất lại ngay; nếu Order chết giữa chừng thì suất tự mở lại sau thời hạn giữ (30 s). Đọc `FlashSaleOrders.java` (order), `FlashSaleClaims.java` (inventory) và [ADR-006](../adr/0006-redis-as-the-flash-sale-gate.md).
 
+## Trên Kubernetes: hai namespace và đường đi của telemetry
+
+Trên k3d hệ thống ở hai namespace, mỗi namespace một release Helm. `marketplace` chứa hạ tầng (PostgreSQL, Redis, Keycloak, Kafka, Mailpit, Toxiproxy khi bật) và mười một app, với tên Service trùng tên service của Compose nên cấu hình app không đổi. `monitoring` chứa `lgtm` (Grafana, Tempo, Prometheus), `kube-state-metrics` và một collector. App gửi trace và metrics bằng OTLP tới `http://lgtm.monitoring:4318`; collector đọc cAdvisor của kubelet và `kube-state-metrics`, rồi cũng đẩy qua OTLP vào Prometheus của `lgtm`. Vì vậy dashboard "Hệ thống" nối được số liệu hạ tầng (`container_*`, `kube_*`) với số liệu app bằng nhãn `pod`: mỗi app đặt `service.instance.id` bằng tên pod. Chi tiết tên metric: [journal giai đoạn 8](../journal/phase-8-kubernetes-and-benchmark.md).
+
 ## Service chết thì sao
 
 | Chết | Ảnh hưởng | Vẫn chạy |

@@ -1,5 +1,34 @@
 # Giai đoạn 8 — Kubernetes và benchmark
 
+Journal này mới có phần 8a (Kubernetes, Helm, monitor). Phần benchmark (8b) và hoàn thiện (8c) chưa làm.
+
+## Mốc 8a đã làm gì
+
+- **Hai chart Helm.** `deploy/helm/marketplace` dựng hạ tầng (PostgreSQL, Redis, Keycloak, Kafka, Mailpit, Toxiproxy khi `chaos.enabled`) và mười một app từ một template (`templates/app.yaml`, các app khai báo trong `apps` của `values.yaml`). `deploy/helm/monitor` dựng `lgtm`, `kube-state-metrics` và một collector. `scripts/k3d-up.sh` dựng cluster k3d một node, tạo ConfigMap dùng chung, build và nạp ảnh `marketplace/<module>:<tag>`, rồi cài monitor trước, marketplace sau.
+- **Compose không đổi.** `STACK` không đặt thì mọi script chạy như trước; `STACK=k3d` chạy `smoke.sh`, `trace-order.sh`, `check-dashboards.sh`, `check-monitor-k3d.sh`, K4 và K6. Chín script còn lại gọi `require_compose` và thoát có thông báo.
+- **Dashboard "Hệ thống"** (`observability/dashboards-k8s/system.json`, làm mới 5 s) cho thấy pod, CPU, RAM so với `limits`, restart, OOM kill, replica và HPA; `check-dashboards.sh` kiểm tra thêm nó khi `STACK=k3d`, và `check-monitor-k3d.sh` kiểm tra rằng một pod bị xoá và một container bị OOM hiện ra trong vài giây (lần cuối: pod trong 10 s, OOM trong 10 s).
+- **CI** có thêm job `chart`: `helm lint` hai chart và `scripts/check-chart-env.sh` (so tên biến môi trường của `compose.yaml` với chart). Cluster không chạy trong CI.
+
+Công cụ và phiên bản đã dùng: k3d v5.9.0, `kubectl` v1.37.4, Helm v4.3.3, k3s `rancher/k3s:v1.35.5-k3s1`. `scripts/lib.sh` dùng `helm upgrade --reset-then-reuse-values`, nên cần Helm từ 3.14 trở lên (chưa thử bản Helm 3).
+
+## Quyết định trong lúc làm
+
+- **Service link tắt, hai Service cho cổng trùng.** Mọi pod đặt `enableServiceLinks: false` vì Kubernetes chèn `REDIS_PORT=tcp://…` làm hỏng gateway và `KAFKA_PORT` làm hỏng image `apache/kafka` (kiểm tra: `REDIS_PORT` và `KAFKA_PORT` đều có 0 lần xuất hiện; `KUBERNETES_PORT*` luôn có, không phải service link). Kafka và Keycloak mỗi cái có một Service `ClusterIP` cho cổng trong cluster và một Service `LoadBalancer` riêng (`kafka-external` 9094, `keycloak-external` 8180 tới 8080), vì hai LoadBalancer cùng cổng host 8080 với gateway sẽ đụng nhau trong servicelb.
+- **Kiểm tra sẵn sàng của PostgreSQL qua TCP** (`pg_isready -h 127.0.0.1`), vì server tạm của entrypoint chỉ nghe trên socket nên kiểm tra bằng socket có thể xanh trước khi khởi tạo xong.
+- **`wallet-provider` mở hai đường probe.** `ApiKeyFilter` trả 401 cho `/actuator/health/liveness` và `/readiness` (chỉ `/actuator/health` được mở), nên probe thất bại; filter nay mở đúng hai đường đó.
+- **`order` và `inventory` 512Mi trên k3d**, Compose vẫn 384Mi. Với telemetry bật, hai service này bị `OOMKilled` ở 384Mi trong `smoke.sh` (gateway trả 503 ở flash sale). Chưa xem lại vì sao k3d cần nhiều hơn Compose.
+- **Chiến lược rollout `maxSurge: 0`, `maxUnavailable: 1` mặc định**, là giá trị trong `values.yaml` (`rollout.*`), không phải số cố định trong template. Node đã cấp 98% CPU requests, nên rolling update có surge thì pod mới `Pending`; đổi thành `25%`/`25%` khi chạy nơi rộng hơn.
+- **Toxiproxy `chaos.cpuRequest` 25m**: node còn khoảng 50m CPU, 250m làm pod `Pending`.
+- **`k3d_upgrade` dùng `--reset-then-reuse-values`**, vì `--reuse-values` không nhận giá trị mặc định mới của chart (`chaos.*` thành nil).
+- **Panel "CPU bị throttle" vẽ mức dùng chia `requests`.** cAdvisor ở đây không xuất metric throttle của CFS và chart không đặt `limits.cpu`; mô tả của panel nói rõ. Khoá `limits.cpu` trong `values-bench-example.yaml` chưa có tác dụng cho tới khi 8b thêm vào template.
+- **"Tỉ lệ 5xx" bị chặn ở 1** (`clamp_max`, trục 0–100%). Trục từng hiện tới 10000% là Grafana tự co giãn một trục toàn số 0 (truy vấn riêng tử số và mẫu số trong 40 phút không cho tỉ lệ nào khác 0 hay NaN), không phải giá trị thật.
+- **Collector** nhận cấu hình từ ConfigMap riêng để checksum của nó khởi động lại pod; `k3d-up.sh` chỉ khởi động lại `lgtm` khi ConfigMap dashboard đổi, vì dữ liệu của `lgtm` nằm trong pod.
+- **Ảnh `docs/images/phase-8-system.png` do một agent chụp** bằng Chrome không giao diện (Grafana chế độ kiosk, 10 phút gần nhất) trong lúc `smoke.sh` chạy trên k3d, không phải người.
+
+## Kết quả K4 (c) trên k3d
+
+K4 trên k3d có thêm phần (c): xoá pod payment giữa lúc thanh toán. Lần chạy kiểm tra (runner 4 CPU, 15 GB, giờ UTC 2026-12-22): (a) 4 s, (b) 5 s, (c) "recovered 11 s after the pod was deleted", script báo OK. K6 cho cùng kết quả như Compose. Sau K4, K6 và cả lần chạy bị ngắt (`timeout -s INT 45` giữa phần (a)), `helm get values` và số replica y như trước, Toxiproxy đã bị gỡ, payment còn 1 replica. Trên Compose, K4 (a 11 s, b 4 s) và K6 vẫn đạt sau thay đổi. Mỗi con số là một lần chạy, chưa lặp.
+
 ## Tên metric thật
 
 Đo trên k3d (k3s v1.35.5), `kube-state-metrics` v2.21.0, collector `otel/opentelemetry-collector-contrib` 0.167.0, sau `smoke.sh`; runner 4 CPU, 15 GB RAM. Metric của Kubernetes đi qua collector rồi qua OTLP vào Prometheus của LGTM, nên dashboard dùng đúng tên dưới đây.
@@ -55,3 +84,27 @@ Cùng điều kiện máy; đo bằng `time`, load trung bình 1 phút trước 
 | Chạy lại | Cluster đang chạy, không đổi code | 29,5 giây (`real`) |
 
 Sau cả hai lần, mọi pod `Running`. Chưa đo lần dựng trên máy trống hoàn toàn (không có cache Maven, Docker, ảnh hạ tầng); thời gian đó dài hơn con số trên, chưa có số.
+
+## Giới hạn đã biết
+
+Những giới hạn đã chấp nhận ở thiết kế 8a, cộng với những gì thấy khi làm:
+
+- **Một node.** Không thấy lập lịch qua nhiều node; mất node là mất cả cluster.
+- **Hạ tầng một replica.** Kubernetes dựng lại pod PostgreSQL hay Kafka khi chết, nhưng trong lúc đó hệ thống dừng như trên Compose.
+- **Keycloak chạy `start-dev`** như Compose, không dùng cho production.
+- **Secret dev nằm trong values** như `compose.yaml`; Kafka vẫn PLAINTEXT.
+- **CPU requests gần hết.** Stack mặc định chiếm 3950m trên 4000m CPU requests của node 4 CPU (98%), nên không còn chỗ cho replica thêm hay rolling update có surge; `appCpuRequest: 150m` ở file mẫu là cách chữa trên máy này.
+- **Chưa có `limits.cpu`**: không có throttle để quan sát, panel "CPU bị throttle" chỉ vẽ mức dùng so với `requests`, và khoá `limits.cpu` trong file mẫu bị template bỏ qua. Việc của 8b.
+- **Dữ liệu của `lgtm` nằm trong pod** (không có volume): mất khi pod tạo lại, và `k3d-up.sh` khởi động lại nó khi dashboard đổi.
+- **Panel HPA trống khi không có HPA**; `check-dashboards.sh` chấp nhận (`OOM kill gần đây` cũng vậy khi chưa có sự cố).
+- **`k3d-up.sh` với cây làm việc có thay đổi chưa commit** tạo tag `-dirty-…` mới nên build lại mọi ảnh; muốn dùng ảnh đang chạy thì `HELM_EXTRA_ARGS="--set imageTag=<tag>"` cùng `--skip-build`.
+- **Lần dựng trên máy trống hoàn toàn chưa đo** (không có cache Maven, Docker, ảnh hạ tầng).
+- **Mọi số đo trên một runner GitHub Actions 4 lõi, 15 GB, mỗi số một lần đo**; chưa đo trên máy local.
+- **`helm` chỉ thử với Helm v4.3.3.**
+
+## Cần người kiểm tra
+
+Chưa ai xác nhận hai việc dưới đây; không coi là đã đạt.
+
+- **Dashboard "Hệ thống" bằng mắt.** Truy vấn của mọi panel đã được máy kiểm tra (`check-dashboards.sh`: 50 truy vấn; `check-monitor-k3d.sh`), và có một ảnh do agent chụp, nhưng chưa ai mở `http://localhost:3000/d/system` để xem bố cục, đơn vị, màu và việc làm mới 5 s có đọc được không.
+- **Giao diện web trên k3d** (`http://localhost:8081`: đăng nhập, xem sản phẩm, checkout, "Mua ngay"). Chỉ `smoke.sh` (API) đã chạy trên k3d; trình duyệt chưa. Đây cũng là phần chờ người kiểm tra từ các giai đoạn trước.

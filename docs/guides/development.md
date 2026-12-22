@@ -99,6 +99,12 @@ Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng
 4. Chỉ thử lại lời gọi idempotent.
 5. Gọi ở ngoài transaction, để bên kia chậm không giữ kết nối database.
 
+### Thêm biến môi trường cho một service
+
+- [ ] Sửa **cả** `compose.yaml` **và** `deploy/helm/marketplace/values.yaml` (mục của app trong `apps`). `bash scripts/check-chart-env.sh` so tên biến của hai bên và job `chart` trong CI chạy nó; giá trị được phép khác nhau (như `OTLP_URL`), tên thì không. Biến chỉ Kubernetes cần (`POD_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED`) nằm trong `CHART_ONLY` của script.
+- [ ] Mật khẩu hay khoá dev: giá trị mặc định giống `${X:-default}` của Compose, đặt trong values và ghi đè được; không thêm Secret nào khác.
+- [ ] Thêm cổng mở ra máy host: sửa cả `compose.yaml`, `values.yaml` và mảng `PORTS` trong `scripts/k3d-up.sh` (nó kiểm tra cổng bận và tạo cổng cho cluster).
+
 ### Thêm service mới
 
 `shipping-service` là mẫu nhỏ nhất. Những chỗ phải sửa ngoài thư mục của service:
@@ -113,6 +119,7 @@ Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng
 - [ ] `keycloak/marketplace-realm.json`: client riêng, nếu service gọi `/internal/**`
 - [ ] `gateway/…/Routes.java`: route và tài liệu API, nếu có API công khai
 - [ ] `scripts/smoke.sh`: chờ service khoẻ. `scripts/k6-duplicate-replay.sh`: thêm consumer group, nếu nghe Kafka
+- [ ] `deploy/helm/marketplace/values.yaml`: mục của service trong `apps` (biến môi trường, `mem_limit` thành `requests` và `limits` bộ nhớ, cổng). Danh sách app trong `apps` phải khớp `compose.yaml`; thêm cổng mở ra máy host thì sửa cả mảng `PORTS` trong `scripts/k3d-up.sh`
 - [ ] README: bảng cổng, sơ đồ, ghi chú nâng cấp
 
 Class chính quét cả `com.marketplace.common` (xem `ShippingApplication`). Bảng `outbox` và `processed_messages` chép từ migration của `shipping-service`.
