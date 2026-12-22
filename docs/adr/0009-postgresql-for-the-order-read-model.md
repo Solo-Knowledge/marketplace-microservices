@@ -101,3 +101,25 @@ Tổng quan 366 ngày trượt **không** nằm trong các điều kiện này (
 | Index GIN trigram trên `search_text` | `idx_scan` 0: PostgreSQL không dùng; tốn 27 MB và chi phí ghi |
 | Index `(seller_id, shop_id, paid_at)` INCLUDE `total` | Chỉ giúp tổng quan 30 ngày vốn đã đạt; dòng trượt không đổi |
 | Bảng cộng dồn doanh thu theo ngày | Chưa thử; có thể là cách sửa cho tổng quan 366 ngày, thêm một chỗ phải giữ nhất quán trong projection |
+
+## Đính chính (2026-12-22): đo lại trên máy local
+
+Các số ở trên đo trên runner. Ngày 2026-12-22, `measure-order-search.sh 1000000` được chạy lại trên **máy local: i5-13400F, 16 CPU, 15,5 GB RAM, WSL2**, cùng dữ liệu sinh, lúc stack chỉ còn PostgreSQL, Kafka, Redis, Keycloak và container tạm của script (`SEARCH MEASURED: … load 1.57 1.61 2.30`). Bảng đầy đủ và điều kiện trong [journal giai đoạn 7](../journal/phase-7-cqrs-read-model.md), mục "Đính chính: đo lại trên máy local".
+
+p95 (ms) ở shop lớn, ba bộ index lần lượt:
+
+| Truy vấn | Mục tiêu | V1 | trigram | `paid` |
+|---|---|---|---|---|
+| từ hiếm | < 200 | 185,5 | **249,6** | **270,1** |
+| từ phổ biến | < 200 | 106,6 | 171,7 | 135,2 |
+| không khớp | < 200 | 154,7 | **257,7** | **242,3** |
+| hai từ | < 200 | 149,2 | **266,6** | **214,8** |
+| tổng quan 30 ngày | < 500 | 242,5 | 293,1 | 218,9 |
+| tổng quan 366 ngày | < 500 | **1237,1** | **1058,5** | **1045,3** |
+| `idx_scan` của index thêm | | | 0 | 375 |
+
+Ba điều thay đổi so với phần trên:
+
+- **"Giả định đạt cho tìm kiếm" không còn đúng trên máy này.** Trigram lại có `idx_scan` 0, nên với các dòng tìm theo chữ, ba cột là ba lượt đo cùng một kế hoạch truy vấn của V1. Ở hai trong ba lượt, ba trên bốn dòng chữ vượt 200 ms (cao nhất 270,1 ms); lượt V1 đạt cả bốn với lề 14,5 ms. Mức chênh giữa các lượt (185,5 đến 270,1 ms cho cùng một truy vấn) cho thấy một lượt 100 lần chưa đủ để nói đạt hay trượt ở gần ngưỡng.
+- **Điều kiện 1 của mục "Điều kiện chọn lại OpenSearch" đã chạm trên máy local**, ở shop 100.000 đơn chứ không phải 110.000 đến 125.000 như ngoại suy. Quyết định chưa được xem lại; đó là việc còn mở. Trước khi xem lại cần biết vì sao một truy vấn đơn luồng chậm hơn trên máy 16 CPU so với runner 4 CPU (WSL2, cấu hình PostgreSQL, hay nhiễu: **chưa kiểm chứng**), và đo bằng `EXPLAIN (ANALYZE, BUFFERS)` xem thời gian nằm ở quét các dòng của shop hay ở `count(*)`.
+- Tổng quan 366 ngày vẫn trượt (1045,3 đến 1237,1 ms), như trên runner. Quyết định bỏ hai index thêm không đổi: trigram vẫn không được dùng, `paid` chỉ giúp tổng quan 30 ngày vốn đạt.

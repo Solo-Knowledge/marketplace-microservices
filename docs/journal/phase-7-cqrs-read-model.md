@@ -185,6 +185,83 @@ Trung vị p95: 53,30 ms trước, 62,06 ms sau (khoảng +16%); p50 18,1 sang 2
 
 `smoke.sh`: `SMOKE OK`. `rebuild-order-query.sh`: `REBUILD OK: 22 messages in 15s (1/s), 5 orders compared, 0 changed meanwhile` (`Replay alone: 22 messages in 0.1s (215/s), consumers=3`; 22 message là mẫu quá nhỏ, không phải throughput). `k6-duplicate-replay.sh`: `Snapshots are identical`, `K6 OK`. `demo-outage-recovery.sh`: `DEMO OK`. K1–K4 không chạy lại: 7b không đụng tới đường ghi. `./mvnw -B verify` (với mặc định consumer 3) trên cùng runner: `BUILD SUCCESS`, order-query-service 50 test, web 121 test, không test nào đỏ.
 
+### Đính chính: đo lại trên máy local (2026-12-22)
+
+Mục "Số liệu" ở trên và mục "Giới hạn đã biết" ở dưới viết khi chưa có số local. Ngày 2026-12-22, sau khi PR 7b đã merge (`main` tại `67c70a5`), bốn phép đo được chạy lại trên **máy local: i5-13400F, 16 CPU, 15,5 GB RAM, WSL2, swap 4 GB**. Kết quả chỉ xác nhận một phần số của runner:
+
+| Đo | Runner (ở trên) | Máy local | Đạt hay trượt |
+|---|---|---|---|
+| Độ trễ đọc | p95 226 và 230 ms | p95 **86 ms** | **Đạt** |
+| Dựng lại, 3 consumer so với 1 | nhanh hơn 1,60 lần | nhanh hơn **2,31 lần** | Ghi nhận; mặc định 3 giữ nguyên |
+| Tìm kiếm, shop lớn | p95 68,5 đến 181,3 ms | p95 106,6 đến 270,1 ms | **TRƯỢT** ở 6 trong 12 dòng |
+| Tổng quan 30 ngày | 134,7 đến 221,2 ms | 218,9 đến 293,1 ms | **Đạt** |
+| Tổng quan 366 ngày | 994,8 đến 1081,2 ms | 1045,3 đến 1237,1 ms | **TRƯỢT**, như trên runner |
+| Checkout trước và sau giai đoạn 7 | +16% p95, chưa giải thích | đợt xen kẽ: p95 gần gấp đôi; đợt kiểm tra: ngang nhau | **Chưa kết luận** |
+
+Chưa đo lại trên máy local: K1–K4, các phép đo của giai đoạn 6 và 7a ngoài độ trễ đọc. Phần đó của nợ số đo vẫn còn.
+
+#### Độ trễ đọc
+
+`measure-read-lag.sh` trên stack của `main` (volume mới, sau các lượt baseline bên dưới, lúc không tải), tài khoản `buyer2`, 50 checkout: `READ LAG: n=50 p50=74ms p95=86ms max=149ms`. Một lần `GET` mất trung vị 6 ms (độ phân giải). Thấp hơn runner khoảng 2,7 lần ở p95.
+
+#### Dựng lại
+
+`rebuild-order-query.sh`, `order` đã dừng, topic `order-events` 55.130 message (27.565 đơn, do các lượt baseline sinh ra), xen kẽ 1, 3, 1, 3 consumer:
+
+| Lần | Consumer | `Replay alone` | `REBUILD OK` toàn bộ | load 1/5/15 phút lúc bắt đầu |
+|---|---|---|---|---|
+| 1 | 1 | 111,60 s (493/s) | 122 s | 1,15 3,80 5,22 |
+| 2 | 3 | 57,87 s (952/s) | 76 s | 1,62 3,01 4,70 |
+| 3 | 1 | 199,42 s (276/s) | 218 s | 3,63 3,33 4,62 |
+| 4 | 3 | 76,50 s (720/s) | 95 s | 2,52 3,12 4,23 |
+
+Trung bình 155,5 s với 1 consumer và 67,2 s với 3: nhanh hơn 2,31 lần (từng cặp 1,93 và 2,61). Mỗi lần so 27.565 đơn, 0 đổi trong lúc chạy. Ồn như trên runner (lần 1 consumer thứ hai chậm gần gấp đôi lần đầu, lúc load cao hơn), nhưng cả hai cặp đều vượt ngưỡng 1,5 lần đã đặt.
+
+#### Tìm kiếm và tổng quan
+
+`measure-order-search.sh 1000000`, cùng dữ liệu sinh như runner (bảng 382 MB, sinh trong 85 s). Lúc đo, stack chỉ còn PostgreSQL, Kafka, Redis, Keycloak và container tạm của script; mọi service ứng dụng đã dừng. Script in `SEARCH MEASURED: 1000000 orders on 16 CPUs, 15899 MB RAM, load 1.57 1.61 2.30`. Một lần đo trước đó bị bỏ: `order` đang chạy và cho hết hạn khoảng 17.000 đơn `RESERVED` của baseline, Order Query ghi vào cùng PostgreSQL trong lúc đo.
+
+p95 (ms) ở shop lớn (100.000 đơn); ba bộ index chạy lần lượt:
+
+| Truy vấn | Mục tiêu | V1 | trigram | `paid` |
+|---|---|---|---|---|
+| không lọc | < 200 | 24,2 | 21,5 | 20,3 |
+| từ hiếm | < 200 | 185,5 | **249,6** | **270,1** |
+| từ phổ biến | < 200 | 106,6 | 171,7 | 135,2 |
+| không khớp | < 200 | 154,7 | **257,7** | **242,3** |
+| hai từ | < 200 | 149,2 | **266,6** | **214,8** |
+| tổng quan 30 ngày | < 500 | 242,5 | 293,1 | 218,9 |
+| tổng quan 366 ngày | < 500 | **1237,1** | **1058,5** | **1045,3** |
+| `idx_scan` của index thêm | | | **0** | 375 |
+
+Shop nhỏ (1.000 đơn): mọi dòng p95 dưới 19 ms.
+
+Index trigram lại có `idx_scan` 0, nên với các dòng tìm theo chữ, ba cột là ba lần đo **cùng một kế hoạch truy vấn**. Chênh nhau giữa các cột (từ hiếm 185,5 đến 270,1 ms) là nhiễu giữa các lượt, không phải tác dụng của index. Vậy p95 tìm kiếm ở shop 100.000 đơn nằm quanh 150 đến 270 ms trên máy này: **trượt mục tiêu 200 ms** ở 6 trong 12 dòng (bốn dòng chữ ở ba lượt), dù máy có nhiều CPU hơn runner. Lượt V1 đạt cả bốn dòng, nhưng dòng cao nhất (từ hiếm, 185,5 ms) chỉ còn lề 14,5 ms. Chưa phân tích vì sao local chậm hơn runner ở truy vấn đơn luồng; chưa kiểm chứng giả thuyết là WSL2 hay cấu hình PostgreSQL. Quyết định bỏ hai index thêm không đổi: trigram vẫn không được dùng, `paid` vẫn chỉ được dùng cho tổng quan 30 ngày.
+
+#### Checkout trước và sau giai đoạn 7
+
+"Trước" là `f9a0009` (worktree, project Compose `mp7before`), "sau" là `main` tại `67c70a5` (project `mp7after`); `scripts/k6/checkout-baseline.js` giống hệt ở hai commit. Mỗi khối: volume mới, chờ mọi service khoẻ và load 1 phút dưới 3, một lượt làm nóng bỏ đi, rồi một lượt đo (20 người mua, 30 s tăng, 120 s đều, 30 s giảm); chạy xong thì xoá stack. Khác runner: **các bên xen kẽ**. Mọi lượt 0 lỗi HTTP, mọi kiểm tra đạt. Lúc bắt đầu mỗi khối RAM còn trống 7 đến 8 GB. Cột "Checkout/s" là số checkout trong 120 s đều chia 120.
+
+| Đợt | Khối | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | Checkout/s |
+|---|---|---|---|---|---|---|
+| 1 | trước 1 | 15,01 | 43,81 | 95,81 | 257,79 | 93,0 |
+| 1 | sau 1 | 14,99 | 43,26 | 210,72 | 3319,64 | 86,7 |
+| 1 | trước 2 | 14,78 | 27,08 | 65,54 | 256,94 | 93,7 |
+| 1 | sau 2 | 14,94 | 52,00 | 110,64 | 2947,69 | 88,1 |
+| 1 | trước 3 | 14,63 | 25,96 | 57,42 | 287,99 | 93,8 |
+| 1 | sau 3 | 14,98 | 59,43 | 126,39 | 316,95 | 91,2 |
+| 2 | sau, tắt Order Query 1 | 38,89 | 71,18 | 162,36 | 1472,10 | 81,6 |
+| 2 | trước 4 | 34,28 | 73,60 | 411,84 | 1102,12 | 83,2 |
+| 2 | sau, tắt Order Query 2 | 38,53 | 68,55 | 89,32 | 238,93 | 84,6 |
+| 2 | sau 4 | 25,75 | 66,01 | 114,83 | 370,93 | 89,5 |
+
+- **Đợt 1**: p50 như nhau (khoảng 15 ms). Trung vị p95 27,08 ms trước, 52,00 ms sau; checkout/s thấp hơn khoảng 6%. Hai khối "sau" có một lần đứng khoảng 3 s.
+- **Đợt 2** thêm bên "sau, tắt Order Query" (stack của `main`, `docker compose stop order-query`) để xem khoảng chênh có đến từ Order Query không. Cả máy chậm đi: p50 tăng gấp đôi ở mọi bên, kể cả bên "trước" có code không đổi; load 5 và 15 phút lên 7 đến 10 dù load 1 phút lúc bắt đầu vẫn dưới 3. Trong đợt này ba bên ngang nhau (p95 66,0 đến 73,6 ms), nên khoảng chênh của đợt 1 không lặp lại.
+- **Kết luận: chưa kết luận.** Không quy được khoảng chênh của đợt 1 cho giai đoạn 7, cũng không loại trừ được. Nguyên nhân máy chậm đi trong đợt 2 chưa tìm ra: sau khi dừng mọi container, load vẫn khoảng 6 đến 10 trong khi `top` trong WSL báo gần như rảnh (có thể do tải ở phía Windows, chưa kiểm chứng).
+- **Container chạm `mem_limit` và dùng swap.** Cuối đợt 1, trên stack "sau": gateway 114 MiB swap, cart 98 MiB, inventory 383/384 MiB RAM cộng 37 MiB swap, order-query 382/384 MiB cộng 16 MiB, trong khi máy còn khoảng 7 GB trống. Đây có thể là nguồn của các lần đứng 3 s (chưa kiểm chứng).
+
+Số thô không lưu trong repo.
+
 ### Giới hạn đã biết
 
 - **Sau khi người mua huỷ đơn, dòng `Đã huỷ` của dòng thời gian chỉ hiện khi tải lại trang**: huỷ xong thì trang ngừng hỏi trạng thái (phần tự cập nhật dừng ở trạng thái cuối), nên không có lượt hỏi nào nhận event huỷ.
