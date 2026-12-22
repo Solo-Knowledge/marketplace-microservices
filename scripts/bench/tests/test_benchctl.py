@@ -203,6 +203,43 @@ class MedianTests(unittest.TestCase):
         self.assertTrue(result["median"]["belowStart"])
 
 
+    def stopped(self, vus, reason):
+        raw = self.run_with(vus, 200.0, 9.0)
+        raw["meta"]["stopReason"] = reason
+        return raw
+
+    def test_medianRuns_interruptedAndTwoCompleted_countsOnlyCompleted(self):
+        result = benchctl.median_runs([self.stopped(500, "interrupted"), self.run_with(100, 40.0, 5.0),
+                                       self.run_with(150, 60.0, 7.0)])
+        median = result["median"]
+        self.assertEqual((median["vus"], median["rps_total"], median["runs"], median["excluded"]), (125, 50.0, 2, 1))
+        self.assertEqual(result["runs"][0]["excludedWhy"], "stop")
+
+    def test_medianRuns_k6Error_isNotCounted(self):
+        result = benchctl.median_runs([self.stopped(500, "k6-error"), self.run_with(100, 40.0, 5.0)])
+        self.assertEqual((result["median"]["vus"], result["median"]["runs"]), (100, 1))
+
+    def test_medianRuns_interruptedWithFailedCorrectness_stillHasNoMedian(self):
+        raw = self.failed_correctness(500)
+        raw["meta"]["stopReason"] = "interrupted"
+        result = benchctl.median_runs([raw, self.run_with(100, 40.0, 5.0), self.run_with(150, 60.0, 7.0)])
+        self.assertIsNone(result["median"])
+        self.assertEqual(result["reason"], "correctness")
+
+    def test_medianRuns_onlyInterrupted_hasNoMedian(self):
+        result = benchctl.median_runs([self.stopped(100, "interrupted")])
+        self.assertIsNone(result["median"])
+        self.assertEqual(result["reason"], "none-counted")
+
+    def test_medianRuns_stepOneNoData_isNotCountedNorBelowStart(self):
+        raw = copy.deepcopy(load("raw-s1.json"))
+        raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "no-data", []
+        result = benchctl.median_runs([raw, self.run_with(100, 40.0, 5.0)])
+        self.assertEqual(result["runs"][0]["excludedWhy"], "no-data")
+        self.assertFalse(result["median"]["belowStart"])
+        self.assertEqual(result["median"]["vus"], 100)
+
+
 class ReportTests(unittest.TestCase):
 
     def test_renderReport_hasSevenSectionsInOrder(self):
@@ -266,6 +303,53 @@ class ReportTests(unittest.TestCase):
         raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "fail", ["http_error_rate"]
         conclusion = section(benchctl.render_report([raw]), 1)
         self.assertIn("dưới mức bắt đầu", conclusion)
+
+    def runs(self, n):
+        runs = [load("raw-s1.json") for _ in range(n)]
+        for k, raw in enumerate(runs):
+            raw["meta"]["run_id"] = "run%d" % (k + 1)
+        return runs
+
+    def test_renderReport_probeAndFullSameDay_reportsOnlyTheProfile(self):
+        probe, full = self.runs(2)
+        probe["steps"][2]["vus"] = 35
+        full["meta"]["profile"] = "full"
+        report = benchctl.render_report([probe, full], profile="full")
+        self.assertNotIn("run1", report)
+        self.assertIn("run2", section(report, 7))
+        self.assertNotIn("35", section(report, 1))
+        block = benchctl.parse_report_block(report)
+        self.assertEqual((block["profile"], block["runs"]), ("full", 1))
+        with self.assertRaises(ValueError):
+            benchctl.render_report([probe], profile="full")
+
+    def test_renderReport_interruptedAndTwoCompleted_listsAllButCountsTwo(self):
+        runs = self.runs(3)
+        runs[0]["meta"]["stopReason"] = "interrupted"
+        runs[0]["steps"][2]["vus"] = 35
+        report = benchctl.render_report(runs)
+        self.assertIn("1/3 lần chạy không được tính vào trung vị", section(report, 1))
+        self.assertNotIn("35 VU", section(report, 1))
+        runs_section = section(report, 7)
+        self.assertRegex(runs_section, r"run1 \| 35 \(không tính vào trung vị\)")
+        self.assertIn("**Trung vị** (2 lần) | 10 ", runs_section)
+        self.assertIn(benchctl.EXCLUDED_TEXT, runs_section)
+        self.assertEqual(benchctl.parse_report_block(report)["capacity"]["runs"], 2)
+
+    def test_renderReport_stepOneNoData_saysNotEnoughData(self):
+        raw = load("raw-s1.json")
+        raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "no-data", []
+        report = benchctl.render_report([raw])
+        self.assertIn("không có con số", section(report, 1))
+        self.assertNotIn("dưới mức bắt đầu", section(report, 1))
+        self.assertIn("không đủ số liệu", section(report, 7))
+        block = benchctl.parse_report_block(report)
+        self.assertTrue(block["noCountedRuns"])
+        self.assertFalse(block["belowStart"])
+        block["file"] = "r.md"
+        summary = benchctl.render_summary([block])
+        self.assertIn("không lần chạy nào được tính", summary)
+        self.assertNotIn("dưới mức bắt đầu", summary)
 
     def test_renderReport_unfinishedStep_isMarkedAndNotScored(self):
         raw = load("raw-s1.json")

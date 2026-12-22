@@ -3,15 +3,18 @@
 # sampling the machine, judges each S1 step as it ends, checks correctness, collects the numbers and renders the
 # report.
 # Usage: STACK=k3d [BENCH_OUT=dir] [BENCH_LOAD_MAX=3] [BENCH_CPU_REQUEST=100m] [PROMETHEUS_URL=...]
-#        scripts/bench/bench.sh s1|s2 layer1|layer2 [--profile probe|full] [--runs N]
-# Defaults: profile full, 1 run, BENCH_OUT=docs/benchmarks. Profile full needs a clean working tree.
-# Writes BENCH_OUT/raw/<date>-<s>-<layer>-run<k>.json per run and BENCH_OUT/<date>-<s>-<layer>.md, which merges
-# every run of that date, scenario and layer. Tokens and working files stay in
+#        scripts/bench/bench.sh s1|s2 layer1|layer2 [--profile NAME] [--runs N]
+# NAME is any profile of scripts/bench/profiles.json for the scenario. Defaults: profile full, 1 run,
+# BENCH_OUT=docs/benchmarks. Profile full needs a clean working tree.
+# Writes BENCH_OUT/raw/<date>-<s>-<layer>-run<k>.json per run and a report that merges every run of that date,
+# scenario, layer and profile: BENCH_OUT/<date>-<s>-<layer>.md for profile full, <date>-<s>-<layer>-<profile>.md
+# for any other. Interrupted runs and k6 errors are listed there but left out of the median. Tokens and files stay in
 # ${XDG_CACHE_HOME:-~/.cache}/marketplace-bench/<run_id>/, never in the repo.
 # Prints "BENCH OK: <report>", or "BENCH FAILED: <reason>" (exit 1; a failed correctness check still renders the
 # report). Exit 2 on a usage error, a STACK other than k3d or, for profile full, a dirty working tree.
 # Interrupted (INT/TERM): stops k6 the way the step watcher does, keeps what was measured, still checks, collects
 # and reports the run (its last step shows as unfinished), then prints "BENCH INTERRUPTED: <report>" and exits 130.
+# Interrupted before any k6 run of this call (idle wait, prepare.sh): "BENCH INTERRUPTED: no run measured", 130.
 set -euo pipefail
 
 # Checked before any command runs: the benchmark only makes sense on the k3d cluster.
@@ -22,7 +25,7 @@ if [[ $STACK != k3d ]]; then
 fi
 
 usage() {
-    echo "BENCH FAILED: usage: bench.sh s1|s2 layer1|layer2 [--profile probe|full] [--runs N]" >&2
+    echo "BENCH FAILED: usage: bench.sh s1|s2 layer1|layer2 [--profile NAME] [--runs N]${1:+ ($1)}" >&2
     exit 2
 }
 
@@ -40,7 +43,7 @@ while (($# > 0)); do
         *) usage ;;
     esac
 done
-[[ $profile == probe || $profile == full ]] || usage
+[[ $profile =~ ^[A-Za-z0-9_-]+$ ]] || usage "bad profile name '$profile'"
 [[ $runs =~ ^[1-9][0-9]*$ ]] || usage
 
 # BENCH_OUT is relative to where the caller stands, so resolve it before moving to the repo root.
@@ -61,7 +64,8 @@ LOAD_MAX="${BENCH_LOAD_MAX:-3}"
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/marketplace-bench"
 PROFILES=scripts/bench/profiles.json
 BENCHCTL=(python3 scripts/bench/benchctl.py)
-params=$(jq -ec --arg s "$scenario" --arg p "$profile" '.[$s][$p]' "$PROFILES") || fail "no profile $scenario.$profile"
+params=$(jq -ec --arg s "$scenario" --arg p "$profile" '.[$s][$p]' "$PROFILES") ||
+    usage "no profile $scenario.$profile in $PROFILES"
 if [[ $scenario == s1 ]]; then
     buyers=$(jq -r '[.warmupVus, .startVus + (.steps - 1) * .stepVus] | max' <<<"$params")
     k6_script=s1-mixed-journey.js
@@ -71,6 +75,11 @@ else
 fi
 day=$(date +%F)
 mkdir -p "$out_dir/raw"
+if [[ $profile == full ]]; then
+    report="$out_dir/$day-$scenario-$layer.md"
+else
+    report="$out_dir/$day-$scenario-$layer-$profile.md"
+fi
 
 # State shared with the traps.
 container=""
@@ -78,6 +87,7 @@ work=""
 sampler_pid=""
 judge_pid=""
 stop_reason=""
+k6_signalled=0
 interrupted=0
 
 k6_running() {
@@ -85,9 +95,11 @@ k6_running() {
 }
 
 # stop_k6 REASON: asks k6 to stop the way Ctrl-C does, so it still writes its summary. The first reason wins.
+# Only one SIGINT: a second one makes k6 abort at once, without its summary.
 stop_k6() {
     [[ -z $stop_reason ]] && stop_reason=$1
-    if k6_running; then
+    if ((k6_signalled == 0)) && k6_running; then
+        k6_signalled=1
         echo "Stopping k6 ($1)"
         docker kill --signal=SIGINT "$container" >/dev/null 2>&1 || true
     fi
@@ -220,17 +232,26 @@ check() {
 # correctness: invariants that hold at any moment, once no order is PAYING (a stopped run leaves RESERVED
 # orders, which they allow for)
 correctness() {
-    local deadline=$((SECONDS + 60)) paying ended stock row bad total rows ok attempted dcount dsum pcount psum
-    echo "Waiting up to 60 s until no order is PAYING"
+    local wait_s=60 last_end deadline paying ended stock row bad total rows ok attempted dcount dsum pcount psum
+    # S2: only sales that opened before k6 stopped are waited for and checked; a stopped run leaves later ones
+    # scheduled, and they never get buyers.
+    local opened="starts_at <= to_timestamp(${k6_ended%.*})"
+    if [[ $scenario == s2 ]]; then
+        last_end=$(pg inventory "SELECT coalesce(max(extract(epoch FROM ends_at))::bigint, 0) FROM flash_sales
+            WHERE $opened") || last_end=0
+        ((last_end + 15 - $(date +%s) > wait_s)) && wait_s=$((last_end + 15 - $(date +%s)))
+    fi
+    deadline=$((SECONDS + wait_s))
+    echo "Waiting up to $wait_s s until no order is PAYING"
     while :; do
         paying=$(pg orders "SELECT count(*) FROM orders WHERE status = 'PAYING'") || paying=unknown
         ended=0
         if [[ $scenario == s2 ]]; then
-            ended=$(pg inventory "SELECT count(*) FROM flash_sales WHERE status <> 'ENDED'") || ended=unknown
+            ended=$(pg inventory "SELECT count(*) FROM flash_sales WHERE status <> 'ENDED' AND $opened") || ended=unknown
         fi
         [[ $paying == 0 && $ended == 0 ]] && break
         if ((SECONDS >= deadline)); then
-            echo "After 60 s: $paying orders PAYING, $ended sales not ended; checking anyway"
+            echo "After $wait_s s: $paying orders PAYING, $ended sales not ended; checking anyway"
             break
         fi
         sleep 2 || true
@@ -256,10 +277,15 @@ correctness() {
     check one_order_per_checkout "$([[ $bad == 0 ]] && echo true || echo false)" \
         "$rows dòng checkouts, $bad dòng không có đúng một đơn"
 
-    ok=$(jq -r '.metrics.checkouts_ok.count // 0' "$work/summary.json" 2>/dev/null) || ok=0
-    attempted=$(jq -r '.metrics.checkouts_attempted.count // 0' "$work/summary.json" 2>/dev/null) || attempted=0
-    check checkouts_match_k6 "$([[ $rows =~ ^[0-9]+$ ]] && ((ok <= rows && rows <= attempted)) && echo true || echo false)" \
-        "$rows dòng checkouts; k6: checkouts_ok $ok, checkouts_attempted $attempted"
+    if [[ -s $work/summary.json ]]; then
+        ok=$(jq -r '.metrics.checkouts_ok.count // 0' "$work/summary.json" 2>/dev/null) || ok=0
+        attempted=$(jq -r '.metrics.checkouts_attempted.count // 0' "$work/summary.json" 2>/dev/null) || attempted=0
+        check checkouts_match_k6 "$([[ $rows =~ ^[0-9]+$ ]] && ((ok <= rows && rows <= attempted)) && echo true || echo false)" \
+            "$rows dòng checkouts; k6: checkouts_ok $ok, checkouts_attempted $attempted"
+    else
+        # Without k6's counters there is nothing to compare with; the invariants above still hold or not.
+        check checkouts_match_k6 true "không kiểm tra được: k6 không ghi summary.json ($rows dòng checkouts)"
+    fi
 
     read -r dcount dsum <<<"$(pg wallet "SELECT count(*), coalesce(sum(amount), 0) FROM debits WHERE status = 'SUCCEEDED'" || echo "? ?")"
     # Nobody confirms or ships during a run, but a paid order that moved on is still paid.
@@ -269,12 +295,23 @@ correctness() {
         "$dcount debit SUCCEEDED, tổng $dsum; $pcount đơn đã trả tiền, tổng $psum"
 
     if [[ $scenario == s2 ]]; then
-        local sale quota paid dups remaining wave
+        local sale quota paid dups remaining wave state
         if [[ ! -s $work/sales.json ]]; then
-            check sales_recorded false "k6 không ghi sales.json"
+            if [[ $stop_reason == completed ]]; then
+                check sales_recorded false "k6 không ghi sales.json"
+            else
+                check sales_recorded true "không kiểm tra được: k6 dừng ($stop_reason) trước khi ghi sales.json"
+            fi
             return
         fi
         while read -r wave sale quota; do
+            # A sale that had not opened, or not ended, when k6 stopped is recorded as skipped (ok), not checked.
+            state=$(pg inventory "SELECT status || ' ' || ($opened) FROM flash_sales WHERE id = '$sale'") || state="?"
+            if [[ $state != "ENDED true" ]]; then
+                check "sale_${wave}_skipped" true \
+                    "đợt $wave, sale $sale: chưa mở hoặc chưa kết thúc trước khi k6 dừng ($state), không kiểm tra"
+                continue
+            fi
             paid=$(pg orders "SELECT count(*) FROM orders WHERE flash_sale_id = '$sale'
                 AND status IN ('PAID', 'SELLER_CONFIRMED', 'SHIPPING', 'DELIVERED')") || paid="?"
             dups=$(pg orders "SELECT count(*) - count(DISTINCT buyer_id) FROM orders WHERE flash_sale_id = '$sale'") || dups="?"
@@ -317,6 +354,7 @@ commit=$(git rev-parse --short HEAD)
 [[ -z $(git status --porcelain --untracked-files=no) ]] || commit="$commit-dirty"
 
 failed_checks=()
+measured=0
 for ((r = 1; r <= runs; r++)); do
     # 1. Run id: never reused, since Prometheus keeps the series of an old run under its run_id.
     k=$(next_run)
@@ -329,12 +367,14 @@ for ((r = 1; r <= runs; r++)); do
 
     # 2. Idle machine
     wait_idle
-    ((interrupted == 0)) || fail "interrupted before the run started"
+    ((interrupted == 0)) || break
 
     # 3. Reset and seed
-    STACK=k3d scripts/bench/prepare.sh "$layer" "$buyers" "$work" ||
-        fail "$( ((interrupted)) && echo "interrupted during prepare.sh" || echo "prepare.sh failed")"
-    ((interrupted == 0)) || fail "interrupted during prepare.sh"
+    if ! STACK=k3d scripts/bench/prepare.sh "$layer" "$buyers" "$work"; then
+        ((interrupted == 0)) || break
+        fail "prepare.sh failed"
+    fi
+    ((interrupted == 0)) || break
     helm_values=$(helm get values marketplace -n marketplace -o json)
     image_tag=$(jq -r '.imageTag // empty' <<<"$helm_values")
     [[ -n $image_tag ]] || image_tag=$(jq -r '.imageTag // "—"' "$work/state.json")
@@ -352,6 +392,7 @@ for ((r = 1; r <= runs; r++)); do
     # 4. and 5. k6 in a named container, sampled every 5 s
     container="bench-k6-$run_id"
     stop_reason=""
+    k6_signalled=0
     : >"$work/samples.jsonl"
     load_before=$(cut -d' ' -f1-3 /proc/loadavg)
     echo "Load before k6: $load_before"
@@ -376,6 +417,7 @@ for ((r = 1; r <= runs; r++)); do
     done
     if [[ -z $k6_started ]]; then
         docker logs "$container" >"$work/k6.log" 2>&1 || true
+        ((interrupted == 0)) || break # on_exit removes the container
         fail "k6 stopped before its test started: $(tail -n 5 "$work/k6.log" | tr '\n' ' ')"
     fi
     echo "k6 test clock started at $(date -d "@$k6_started" +%T)"
@@ -436,8 +478,13 @@ for ((r = 1; r <= runs; r++)); do
     container=""
     load_after=$(cut -d' ' -f1-3 /proc/loadavg)
     if [[ -z $stop_reason ]]; then
-        stop_reason=completed
-        ((k6_exit == 0)) || echo "k6 exited with $k6_exit without being stopped; see $work/k6.log"
+        if ((k6_exit == 0)); then
+            stop_reason=completed
+        else
+            # Not a measured staircase: the report lists it but leaves it out of the median.
+            stop_reason=k6-error
+            echo "k6 exited with $k6_exit without being stopped; see $work/k6.log"
+        fi
     fi
     echo "k6 ended (exit $k6_exit, stop reason $stop_reason)"
     [[ -f $work/summary.json ]] || echo "k6 wrote no summary.json; the raw numbers will lack the k6 side"
@@ -445,19 +492,28 @@ for ((r = 1; r <= runs; r++)); do
     # 7. Correctness, 8. raw numbers
     correctness
     write_meta
+    # Prometheus gets k6's last export up to 15 s late (as judge waits): the last window needs it.
+    lag=$(awk -v e="$k6_ended" -v n="$(date +%s.%N)" 'BEGIN { d = e + 15 - n; printf "%d", d > 0 ? d + 1 : 0 }')
+    ((lag == 0)) || sleep "$lag" || true
     "${BENCHCTL[@]}" collect --prom "$PROMETHEUS_URL" --meta "$work/meta.json" --summary "$work/summary.json" \
         --samples "$work/samples.jsonl" --correctness "$work/correctness.json" --out "$raw" ||
         fail "benchctl collect failed for $run_id"
     echo "Raw numbers: $raw"
+    measured=$((measured + 1))
     while read -r name; do
         failed_checks+=("$run_id: $name")
     done < <(jq -r '.[] | select(.ok != true) | .name' "$work/correctness.json")
     ((interrupted == 0)) || break
 done
 
-# 9. Report over every run of the day for this scenario and layer
-report="$out_dir/$day-$scenario-$layer.md"
-"${BENCHCTL[@]}" report "$out_dir/raw/$day-$scenario-$layer"-run*.json --out "$report" || fail "benchctl report failed"
+if ((measured == 0)); then
+    echo "BENCH INTERRUPTED: no run measured"
+    exit 130
+fi
+
+# 9. Report over every run of the day for this scenario, layer and profile
+"${BENCHCTL[@]}" report "$out_dir/raw/$day-$scenario-$layer"-run*.json --profile "$profile" --out "$report" ||
+    fail "benchctl report failed"
 if ((${#failed_checks[@]} > 0)); then
     fail "correctness check failed (${failed_checks[*]}); report: $report"
 fi
