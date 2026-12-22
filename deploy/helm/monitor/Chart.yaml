@@ -1,0 +1,6 @@
+apiVersion: v2
+name: monitor
+description: Grafana LGTM, kube-state-metrics and the metrics collector for the marketplace on k3d
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

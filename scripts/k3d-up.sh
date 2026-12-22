@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Brings the whole system up on k3d: cluster, shared config, app images, then the Helm chart.
+# Brings the whole system up on k3d: cluster, shared config, app images, then the Helm charts (monitor, marketplace).
 # Safe to run again: an existing cluster is reused and `helm upgrade` rolls out what changed.
 # Usage: scripts/k3d-up.sh [--skip-build]     (extra Helm arguments: HELM_EXTRA_ARGS)
 set -euo pipefail
@@ -94,7 +94,24 @@ else
     k3d image import -c "$K3D_CLUSTER" "${images[@]}"
 fi
 
-# 6. Chart
+# 6. Monitor (namespace monitoring): installed first so that the apps find lgtm when they start
+step "creating the dashboards ConfigMap"
+kubectl --context "$CONTEXT" create namespace monitoring --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f -
+dashboard_args=(--from-file=observability/dashboards.yaml --from-file=observability/dashboards)
+if compgen -G "observability/dashboards-k8s/*.json" >/dev/null; then
+    dashboard_args+=(--from-file=observability/dashboards-k8s)
+fi
+dashboards_applied=$(kubectl --context "$CONTEXT" -n monitoring create configmap dashboards "${dashboard_args[@]}" \
+    --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f -)
+step "helm upgrade --install monitor"
+helm upgrade --install monitor deploy/helm/monitor --kube-context "$CONTEXT" --namespace monitoring --wait --timeout 10m
+# Provisioned dashboards are read at startup, so lgtm restarts (and starts empty) only when they changed
+if [[ $dashboards_applied == *configured ]]; then
+    kubectl --context "$CONTEXT" -n monitoring rollout restart deployment/lgtm >/dev/null
+    kubectl --context "$CONTEXT" -n monitoring rollout status deployment/lgtm --timeout=5m >/dev/null
+fi
+
+# 7. Chart
 step "helm upgrade --install marketplace (image tag $tag)"
 # shellcheck disable=SC2086
 helm upgrade --install marketplace deploy/helm/marketplace --kube-context "$CONTEXT" \

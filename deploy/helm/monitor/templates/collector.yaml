@@ -1,0 +1,68 @@
+# Scrapes kube-state-metrics and the kubelet's cAdvisor, and forwards both to Prometheus in lgtm over OTLP.
+# The apps do not pass through here: they send their own OTLP straight to lgtm.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: collector
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: collector
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics, nodes/proxy]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: collector
+subjects:
+  - kind: ServiceAccount
+    name: collector
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector
+      annotations:
+        # A changed config rolls the pod.
+        checksum/config: {{ include (print $.Template.BasePath "/collector-config.yaml") . | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: collector
+      initContainers:
+        - name: wait-lgtm
+          image: busybox:1.37
+          command: [sh, -c, "until nc -z -w 2 lgtm 4318; do sleep 2; done"]
+      containers:
+        - name: collector
+          image: {{ .Values.collector.image }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          resources:
+            requests: {cpu: {{ .Values.cpuRequest }}, memory: {{ .Values.collector.memory }}}
+            limits: {memory: {{ .Values.collector.memory }}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/otelcol, readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: collector
