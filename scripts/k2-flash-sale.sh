@@ -36,7 +36,6 @@ RESULT="${RESULT:-k2-flash-sale-$strategy}"
 BUYERS=1000
 SLOTS=10
 STOCK=100
-REALM_URL="$KEYCLOAK_URL/admin/realms/marketplace"
 
 echo "Recreating inventory, order and gateway: strategy=$strategy virtual threads=${VIRTUAL_THREADS:-false}"
 FLASH_SALE_CLAIM_STRATEGY="$strategy" ORDER_FLASH_SALE_PAYMENT_DEADLINE=20s VIRTUAL_THREADS="${VIRTUAL_THREADS:-false}" \
@@ -50,47 +49,8 @@ wait_order_routed "$buyer1" # both probes need a buyer
 wait_order_query_routed "$buyer1"
 echo "Load average: $(cut -d' ' -f1-3 /proc/loadavg)"
 
-admin_token() {
-    curl -fsS --max-time 10 "$KEYCLOAK_URL/realms/master/protocol/openid-connect/token" \
-        -d grant_type=password -d client_id=admin-cli -d username=admin --data-urlencode "password=$KEYCLOAK_ADMIN_PASSWORD" |
-        jq -er .access_token
-}
-
-# ensure_buyer N: creates the user when missing and tops up the wallet to 100.00; needs ADMIN_TOKEN
-ensure_buyer() {
-    local name id balance
-    name=$(printf 'k2-buyer-%04d' "$1")
-    id=$(curl -fsS --max-time 20 -H "Authorization: Bearer $ADMIN_TOKEN" \
-        "$REALM_URL/users?username=$name&exact=true" | jq -r '.[0].id // empty') || { echo "lookup of $name failed" >&2; return 1; }
-    if [[ -z $id ]]; then
-        curl -fsS --max-time 30 -o /dev/null -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-            -X POST "$REALM_URL/users" -d "{\"username\":\"$name\",\"enabled\":true,\"email\":\"$name@example.test\",\"emailVerified\":true,\"firstName\":\"$name\",\"lastName\":\"K2\",\"credentials\":[{\"type\":\"password\",\"value\":\"$name\",\"temporary\":false}]}" ||
-            { echo "creating $name failed" >&2; return 1; }
-        id=$(curl -fsS --max-time 20 -H "Authorization: Bearer $ADMIN_TOKEN" \
-            "$REALM_URL/users?username=$name&exact=true" | jq -er '.[0].id') || { echo "no id for $name" >&2; return 1; }
-        curl -fsS --max-time 20 -o /dev/null -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-            -X POST "$REALM_URL/users/$id/role-mappings/realm" -d "$BUYER_ROLE" ||
-            { echo "role of $name failed" >&2; return 1; }
-    fi
-    balance=$(curl -fsS --max-time 10 -H "X-Api-Key: $WALLET_API_KEY" "$WALLET_URL/wallets/$id" | jq -er .balance) ||
-        { echo "balance of $name failed" >&2; return 1; }
-    if [[ $(jq -n "$balance < 100") == true ]]; then
-        curl -fsS --max-time 10 -o /dev/null -X POST -H "X-Api-Key: $WALLET_API_KEY" -H 'Content-Type: application/json' \
-            -d "{\"amount\":$(jq -n "100 - $balance")}" "$WALLET_URL/wallets/$id/top-ups" ||
-            { echo "top-up of $name failed" >&2; return 1; }
-    fi
-}
-export -f ensure_buyer
-export REALM_URL KEYCLOAK_URL WALLET_URL WALLET_API_KEY
-
 echo "Making sure $BUYERS buyers exist and have at least 100.00"
-# Admin tokens live 60 s, so ask for a new one every 100 buyers.
-for first in $(seq 1 100 "$BUYERS"); do
-    ADMIN_TOKEN=$(admin_token) || fail "no admin token from Keycloak"
-    BUYER_ROLE="[$(curl -fsS --max-time 10 -H "Authorization: Bearer $ADMIN_TOKEN" "$REALM_URL/roles/buyer" | jq -c '{id, name}')]"
-    export ADMIN_TOKEN BUYER_ROLE
-    seq "$first" $((first + 99)) | xargs -P 16 -I{} bash -c 'ensure_buyer {}' || fail "could not prepare buyers $first-$((first + 99))"
-done
+BUYER_FORMAT=%04d ensure_buyers k2-buyer- 1 "$BUYERS" 100
 
 echo "Seller creates the shop"
 request 201 POST /api/shops "$seller" "{\"name\":\"K2\",\"slug\":\"k2-$(date +%s)\"}"
