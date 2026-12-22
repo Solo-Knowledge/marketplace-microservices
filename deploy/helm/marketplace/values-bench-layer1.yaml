@@ -1,0 +1,44 @@
+# Benchmark layer 1 (section 8.4): the load generator against one replica of each app with a CPU limit,
+# to find the capacity of a single pod and where the CFS throttles it. No autoscaler, one replica.
+# The numbers are starting values; plan 8b-2 fixes them after the first measurements.
+# Apply on a running release:
+#   helm upgrade marketplace deploy/helm/marketplace -n marketplace --reset-then-reuse-values \
+#     -f deploy/helm/marketplace/values-bench-layer1.yaml --wait --timeout 15m
+# On the 4-CPU k3d node add --set appCpuRequest=100m: 500m per app does not fit there.
+# `helm rollback marketplace` returns to the previous revision.
+appCpuRequest: 500m
+appCpuLimit: 1000m
+apps:
+  cart:
+    env:
+      TRACING_SAMPLING: "0.1"
+  catalog:
+    env:
+      TRACING_SAMPLING: "0.1"
+  gateway:
+    env:
+      TRACING_SAMPLING: "0.1"
+  inventory:
+    env:
+      TRACING_SAMPLING: "0.1"
+  notification:
+    env:
+      TRACING_SAMPLING: "0.1"
+  order:
+    env:
+      TRACING_SAMPLING: "0.1"
+  order-query:
+    env:
+      TRACING_SAMPLING: "0.1"
+  payment:
+    env:
+      TRACING_SAMPLING: "0.1"
+  shipping:
+    env:
+      TRACING_SAMPLING: "0.1"
+  wallet-provider:
+    env:
+      TRACING_SAMPLING: "0.1"
+  web:
+    env:
+      TRACING_SAMPLING: "0.1"

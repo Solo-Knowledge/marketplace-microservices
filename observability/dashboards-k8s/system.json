@@ -411,7 +411,7 @@
     {
       "type": "timeseries",
       "title": "CPU bị throttle",
-      "description": "Mức CPU dùng so với requests : panel hiển thị mức dùng so với requests vì cAdvisor ở đây không có metric throttle. Chart không đặt limit CPU (8b) nên kernel không throttle pod nào; trên 100% nghĩa là pod đang mượn CPU còn dư của node.",
+      "description": "Tỉ lệ chu kỳ CFS bị throttle: rate(container_cpu_cfs_throttled_periods_total) chia rate(container_cpu_cfs_periods_total), theo pod. Chỉ pod có limits.cpu mới có số liệu; chart mặc định không đặt limit nên panel trống, hai file values-bench-layer1.yaml và values-bench-layer2.yaml đặt limit. 0 là không bị kìm, 1 là chu kỳ nào cũng bị kìm.",
       "id": 7,
       "fieldConfig": {
         "defaults": {
@@ -442,7 +442,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"marketplace\", container!=\"\", container=~\"$service\", cpu=\"total\"}[$__rate_interval])) / on (pod) sum by (pod) (kube_pod_container_resource_requests{namespace=\"marketplace\", container!=\"\", container=~\"$service\", resource=\"cpu\"})",
+          "expr": "sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace=\"marketplace\", container!=\"\", container=~\"$service\"}[$__rate_interval])) / sum by (pod) (rate(container_cpu_cfs_periods_total{namespace=\"marketplace\", container!=\"\", container=~\"$service\"}[$__rate_interval]))",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }

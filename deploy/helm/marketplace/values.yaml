@@ -56,6 +56,9 @@ chaos:
 # marketplace/<module>:<imageTag>, built from the Dockerfile and imported into k3d.
 imageTag: dev
 appCpuRequest: 200m
+# CPU limit of every app; "" sets none. Per app: apps.<x>.resources.cpu (request) and
+# apps.<x>.resources.cpuLimit override these two.
+appCpuLimit: ""
 
 # Rolling update of the apps. Kubernetes' own default is 25%/25%, which surges one extra pod; the single
 # k3d node has almost no CPU requests left for it (98% allocated), so a rollout would stay Pending.

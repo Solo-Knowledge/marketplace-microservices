@@ -100,9 +100,13 @@ spec:
             periodSeconds: 5
           resources:
             requests:
-              cpu: {{ $.Values.appCpuRequest }}
+              cpu: {{ $app.resources.cpu | default $.Values.appCpuRequest }}
               memory: {{ $app.resources.memory }}
             limits:
+              {{- /* No CPU limit by default: a limit makes the CFS throttle the pod. */}}
+              {{- with $app.resources.cpuLimit | default $.Values.appCpuLimit }}
+              cpu: {{ . }}
+              {{- end }}
               memory: {{ $app.resources.memory }}
 {{- if $app.hpa.enabled }}
 ---
