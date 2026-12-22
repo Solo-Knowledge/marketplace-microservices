@@ -269,6 +269,60 @@ top_up() {
     jq -r .balance "$BODY"
 }
 
+# admin_token: a Keycloak admin token (they live 60 s). Needs KEYCLOAK_URL and KEYCLOAK_ADMIN_PASSWORD.
+admin_token() {
+    curl -fsS --max-time 10 "$KEYCLOAK_URL/realms/master/protocol/openid-connect/token" \
+        -d grant_type=password -d client_id=admin-cli -d username=admin --data-urlencode "password=$KEYCLOAK_ADMIN_PASSWORD" |
+        jq -er .access_token
+}
+
+# _ensure_buyer N: worker of ensure_buyers (runs in its own bash through xargs). Creates the user when missing and
+# tops the wallet up to MIN_BALANCE. Needs ADMIN_TOKEN, BUYER_ROLE, REALM_URL, PREFIX, BUYER_FORMAT, MIN_BALANCE.
+_ensure_buyer() {
+    local name id balance
+    name="$PREFIX$(printf "$BUYER_FORMAT" "$1")"
+    id=$(curl -fsS --max-time 20 -H "Authorization: Bearer $ADMIN_TOKEN" \
+        "$REALM_URL/users?username=$name&exact=true" | jq -r '.[0].id // empty') || { echo "lookup of $name failed" >&2; return 1; }
+    if [[ -z $id ]]; then
+        curl -fsS --max-time 30 -o /dev/null -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+            -X POST "$REALM_URL/users" -d "{\"username\":\"$name\",\"enabled\":true,\"email\":\"$name@example.test\",\"emailVerified\":true,\"firstName\":\"$name\",\"lastName\":\"Buyer\",\"credentials\":[{\"type\":\"password\",\"value\":\"$name\",\"temporary\":false}]}" ||
+            { echo "creating $name failed" >&2; return 1; }
+        id=$(curl -fsS --max-time 20 -H "Authorization: Bearer $ADMIN_TOKEN" \
+            "$REALM_URL/users?username=$name&exact=true" | jq -er '.[0].id') || { echo "no id for $name" >&2; return 1; }
+        curl -fsS --max-time 20 -o /dev/null -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+            -X POST "$REALM_URL/users/$id/role-mappings/realm" -d "$BUYER_ROLE" ||
+            { echo "role of $name failed" >&2; return 1; }
+    fi
+    balance=$(curl -fsS --max-time 10 -H "X-Api-Key: $WALLET_API_KEY" "$WALLET_URL/wallets/$id" | jq -er .balance) ||
+        { echo "balance of $name failed" >&2; return 1; }
+    if [[ $(jq -n "$balance < $MIN_BALANCE") == true ]]; then
+        curl -fsS --max-time 10 -o /dev/null -X POST -H "X-Api-Key: $WALLET_API_KEY" -H 'Content-Type: application/json' \
+            -d "{\"amount\":$(jq -n "$MIN_BALANCE - $balance")}" "$WALLET_URL/wallets/$id/top-ups" ||
+            { echo "top-up of $name failed" >&2; return 1; }
+    fi
+}
+export -f _ensure_buyer
+
+# ensure_buyers PREFIX FIRST LAST MIN_BALANCE: users PREFIX<n> for n in FIRST..LAST (n formatted with BUYER_FORMAT,
+# default %05d; password = user name, realm role buyer) are created through the Keycloak Admin API when missing,
+# and their wallets topped up to at least MIN_BALANCE. 16 in parallel, a new admin token for every 100 buyers.
+# Needs KEYCLOAK_URL, KEYCLOAK_ADMIN_PASSWORD, WALLET_URL and WALLET_API_KEY.
+ensure_buyers() {
+    local prefix=$1 first=$2 last=$3 min_balance=$4 from to
+    local realm_url="$KEYCLOAK_URL/admin/realms/marketplace"
+    for ((from = first; from <= last; from += 100)); do
+        to=$((from + 99))
+        ((to <= last)) || to=$last
+        ADMIN_TOKEN=$(admin_token) || fail "no admin token from Keycloak"
+        BUYER_ROLE="[$(curl -fsS --max-time 10 -H "Authorization: Bearer $ADMIN_TOKEN" "$realm_url/roles/buyer" | jq -c '{id, name}')]" ||
+            fail "could not read the buyer role"
+        export ADMIN_TOKEN BUYER_ROLE
+        seq "$from" "$to" | REALM_URL=$realm_url PREFIX=$prefix BUYER_FORMAT="${BUYER_FORMAT:-%05d}" MIN_BALANCE=$min_balance \
+            WALLET_URL=$WALLET_URL WALLET_API_KEY=$WALLET_API_KEY \
+            xargs -P 16 -I{} bash -c '_ensure_buyer {}' || fail "could not prepare buyers $from-$to"
+    done
+}
+
 # amount_eq A B: succeeds when the two decimal amounts are equal
 amount_eq() {
     [[ $(jq -n "$1 == $2") == true ]]
