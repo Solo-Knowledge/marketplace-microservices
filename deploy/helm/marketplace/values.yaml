@@ -38,6 +38,20 @@ mailpit:
   image: axllent/mailpit:v1.27.10
   memory: 64Mi
 
+# Chaos mode (the Compose profile "chaos"): Toxiproxy between the gateway and inventory, and between
+# payment and the wallet provider. Turn it on with --set chaos.enabled=true (scripts/k4-payment-outage.sh does).
+chaos:
+  enabled: false
+  image: ghcr.io/shopify/toxiproxy:2.12.0
+  memory: 64Mi # compose sets no limit; starting value
+  cpuRequest: 25m # a TCP proxy; the k3d node has about 50m of CPU requests left, so not the 250m of other infra
+  # Replaces these variables of the apps while enabled, as chaos_up does on Compose
+  env:
+    gateway:
+      INVENTORY_URL: http://toxiproxy:18082
+    payment:
+      WALLET_URL: http://toxiproxy:18085
+
 # Set by scripts/k3d-up.sh (git commit, plus a hash of uncommitted changes); the images are
 # marketplace/<module>:<imageTag>, built from the Dockerfile and imported into k3d.
 imageTag: dev

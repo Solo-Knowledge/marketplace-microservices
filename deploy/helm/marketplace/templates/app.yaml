@@ -1,6 +1,10 @@
 {{- range $name, $app := .Values.apps }}
 {{- $labels := include "marketplace.labels" $name }}
 {{- $selector := include "marketplace.selector" $name }}
+{{- $env := $app.env }}
+{{- if $.Values.chaos.enabled }}
+{{- $env = merge (deepCopy (get $.Values.chaos.env $name | default dict)) $app.env }}
+{{- end }}
 {{- if $app.secretEnv }}
 apiVersion: v1
 kind: Secret
@@ -59,7 +63,7 @@ spec:
           ports:
             - containerPort: {{ $app.port }}
           env:
-            {{- range $key, $value := $app.env }}
+            {{- range $key, $value := $env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}

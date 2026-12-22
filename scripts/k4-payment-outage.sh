@@ -5,10 +5,11 @@
 #     the balance drops by the order total once, and the wallet stores one debit.
 # (b) the Toxiproxy proxy in front of the wallet is cut; payment keeps retrying with the same merchantTxnId
 #     (tries >= 3); when the proxy is enabled again the order reaches PAID within 60 s, charged once.
-# Usage: scripts/k4-payment-outage.sh   (needs the stack running; uses user buyer20)
-# On exit: `docker compose up -d order payment gateway` puts order, payment and the gateway back on their
-# default settings (no Toxiproxy in between),
-# and the `wallet` proxy is enabled again.
+# (c) k3d only: payment is killed right after the pay request is accepted; the new pod finishes the payment
+#     within 120 s, charged once.
+# Usage: scripts/k4-payment-outage.sh   (needs the stack running; uses user buyer20; STACK=k3d for the cluster)
+# On exit: Compose gets `docker compose up -d order payment gateway` (default settings, no Toxiproxy in
+# between); k3d rolls the release back to its revision before the script. The `wallet` proxy is enabled again.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -21,11 +22,19 @@ source scripts/lib.sh
 
 restore() {
     (toxic_proxy_enabled wallet true) || true
-    docker compose up -d order payment gateway
+    if on_k3d; then
+        k3d_restore
+    else
+        docker compose up -d order payment gateway
+    fi
 }
 trap 'restore; rm -f "$BODY"' EXIT
 
-ORDER_PAYMENT_DEADLINE=30s chaos_up
+if on_k3d; then
+    chaos_up --set apps.order.env.ORDER_PAYMENT_DEADLINE=30s
+else
+    ORDER_PAYMENT_DEADLINE=30s chaos_up
+fi
 wait_healthy "$ORDER_URL" 180
 wait_healthy "$PAYMENT_URL" 180
 toxic_proxy_enabled wallet true
@@ -67,8 +76,7 @@ order_total() {
 # attempt_tries ORDER_ID: payment_attempts.tries of the order (0 when there is no row yet)
 attempt_tries() {
     local tries
-    tries=$(docker compose exec -T postgres psql -U payment -d payment -tA \
-        -c "SELECT coalesce(max(tries), 0) FROM payment_attempts WHERE order_id = '$1'")
+    tries=$(sql payment "SELECT coalesce(max(tries), 0) FROM payment_attempts WHERE order_id = '$1'")
     echo "${tries:-0}"
 }
 
@@ -88,13 +96,13 @@ total=$(order_total "$order_a")
 before=$(wallet_balance "$buyer_sub")
 top_up "$buyer_sub" "$total" >/dev/null
 debits_before=$(debits_of "$buyer_sub")
-docker compose stop payment
+stack_stop payment
 request 202 POST "/api/orders/$order_a/pay" "$buyer"
 expect '.status == "PAYING"'
 echo "Sleeping 40 s, past the 30 s deadline"
 sleep 40
 wait_status "$order_a" PAYING "$buyer"
-docker compose start payment
+stack_start payment
 started=$SECONDS
 wait_status "$order_a" PAID "$buyer" 120
 echo "recovered $((SECONDS - started)) s after payment started"
@@ -122,4 +130,19 @@ wait_status "$order_b" PAID "$buyer" 60
 echo "tries before the wallet came back: $tries"
 echo "recovered $((SECONDS - back)) s after the wallet came back"
 check_charged_once "$order_b" "$total" "$before" "$debits_before"
+if on_k3d; then
+    echo "(c) payment is killed right after the buyer pays"
+    reserved_order c 14.00
+    order_c=$ORDER_ID
+    total=$(order_total "$order_c")
+    before=$(wallet_balance "$buyer_sub")
+    top_up "$buyer_sub" "$total" >/dev/null
+    debits_before=$(debits_of "$buyer_sub")
+    request 202 POST "/api/orders/$order_c/pay" "$buyer"
+    stack_kill payment
+    killed=$SECONDS
+    wait_status "$order_c" PAID "$buyer" 120
+    echo "recovered $((SECONDS - killed)) s after the pod was deleted"
+    check_charged_once "$order_c" "$total" "$before" "$debits_before"
+fi
 echo "K4 OK"

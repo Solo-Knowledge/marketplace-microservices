@@ -221,7 +221,7 @@ k3d_upgrade() {
             fail "could not read the helm history of marketplace"
     fi
     helm upgrade marketplace "$(dirname "${BASH_SOURCE[0]}")/../deploy/helm/marketplace" -n marketplace \
-        --reuse-values --wait "$@"
+        --reset-then-reuse-values --wait "$@"
 }
 
 # k3d_restore: rolls back to the revision k3d_upgrade started from, then starts the services still stopped
@@ -300,8 +300,13 @@ wait_mail() {
 
 # Chaos mode: the gateway reaches inventory, and payment reaches the wallet, through Toxiproxy.
 # Extra variables in the caller's environment (timeouts, switches) are passed on to Compose.
+# On k3d it turns on chart value chaos.enabled; extra arguments are more helm --set options.
 TOXIPROXY_URL="${TOXIPROXY_URL:-http://localhost:${TOXIPROXY_API_PORT:-8474}}"
 chaos_up() {
+    if on_k3d; then
+        k3d_upgrade --set chaos.enabled=true "$@"
+        return
+    fi
     GATEWAY_INVENTORY_URL=http://toxiproxy:18082 PAYMENT_WALLET_URL=http://toxiproxy:18085 docker compose --profile chaos up -d
 }
 

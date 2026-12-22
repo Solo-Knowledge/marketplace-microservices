@@ -1,0 +1,76 @@
+{{- if .Values.chaos.enabled }}
+# Chaos mode only: sits between the gateway and inventory (proxy inventory) and between payment and the
+# wallet provider (proxy wallet), so scripts can add latency or cut a connection through the control API
+# on port 8474. The proxies come from ConfigMap toxiproxy-config, which scripts/k3d-up.sh makes from
+# toxiproxy/toxiproxy.json (as the other config files).
+# The proxy ports, reached inside the cluster only
+apiVersion: v1
+kind: Service
+metadata:
+  name: toxiproxy
+  labels: {{- include "marketplace.labels" "toxiproxy" | nindent 4 }}
+spec:
+  selector: {{- include "marketplace.selector" "toxiproxy" | nindent 4 }}
+  ports:
+    - name: inventory
+      port: 18082
+      targetPort: 18082
+    - name: wallet
+      port: 18085
+      targetPort: 18085
+---
+# The control API, on the host as in Compose (a LoadBalancer would open every port of its Service)
+apiVersion: v1
+kind: Service
+metadata:
+  name: toxiproxy-api
+  labels: {{- include "marketplace.labels" "toxiproxy" | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector: {{- include "marketplace.selector" "toxiproxy" | nindent 4 }}
+  ports:
+    - name: api
+      port: 8474
+      targetPort: 8474
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: toxiproxy
+  labels: {{- include "marketplace.labels" "toxiproxy" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "marketplace.selector" "toxiproxy" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "marketplace.labels" "toxiproxy" | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: toxiproxy
+          image: {{ .Values.chaos.image }}
+          args: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+          ports:
+            - containerPort: 8474
+            - containerPort: 18082
+            - containerPort: 18085
+          readinessProbe:
+            tcpSocket:
+              port: 8474
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: {{ .Values.chaos.cpuRequest }}
+              memory: {{ .Values.chaos.memory }}
+            limits:
+              memory: {{ .Values.chaos.memory }}
+      volumes:
+        - name: config
+          configMap:
+            name: toxiproxy-config
+{{- end }}
