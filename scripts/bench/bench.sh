@@ -233,12 +233,13 @@ check() {
 # orders, which they allow for)
 correctness() {
     local wait_s=60 last_end deadline paying ended stock row bad total rows ok attempted dcount dsum pcount psum
-    # S2: only sales that opened before k6 stopped are waited for and checked; a stopped run leaves later ones
-    # scheduled, and they never get buyers.
-    local opened="starts_at <= to_timestamp(${k6_ended%.*})"
+    # S2: a completed run checks every sale (k6 stops retrying just before the last one ends). A stopped run checks
+    # only sales that had ended when k6 stopped: in a sale still open, winners between claim and payment never pay.
+    local checked=true
+    [[ $stop_reason == completed ]] || checked="ends_at <= to_timestamp(${k6_ended%.*})"
     if [[ $scenario == s2 ]]; then
         last_end=$(pg inventory "SELECT coalesce(max(extract(epoch FROM ends_at))::bigint, 0) FROM flash_sales
-            WHERE $opened") || last_end=0
+            WHERE $checked") || last_end=0
         ((last_end + 15 - $(date +%s) > wait_s)) && wait_s=$((last_end + 15 - $(date +%s)))
     fi
     deadline=$((SECONDS + wait_s))
@@ -247,7 +248,7 @@ correctness() {
         paying=$(pg orders "SELECT count(*) FROM orders WHERE status = 'PAYING'") || paying=unknown
         ended=0
         if [[ $scenario == s2 ]]; then
-            ended=$(pg inventory "SELECT count(*) FROM flash_sales WHERE status <> 'ENDED' AND $opened") || ended=unknown
+            ended=$(pg inventory "SELECT count(*) FROM flash_sales WHERE status <> 'ENDED' AND $checked") || ended=unknown
         fi
         [[ $paying == 0 && $ended == 0 ]] && break
         if ((SECONDS >= deadline)); then
@@ -295,7 +296,7 @@ correctness() {
         "$dcount debit SUCCEEDED, tổng $dsum; $pcount đơn đã trả tiền, tổng $psum"
 
     if [[ $scenario == s2 ]]; then
-        local sale quota paid dups remaining wave state
+        local sale quota paid dups remaining wave state status in_scope
         if [[ ! -s $work/sales.json ]]; then
             if [[ $stop_reason == completed ]]; then
                 check sales_recorded false "k6 không ghi sales.json"
@@ -305,11 +306,20 @@ correctness() {
             return
         fi
         while read -r wave sale quota; do
-            # A sale that had not opened, or not ended, when k6 stopped is recorded as skipped (ok), not checked.
-            state=$(pg inventory "SELECT status || ' ' || ($opened) FROM flash_sales WHERE id = '$sale'") || state="?"
-            if [[ $state != "ENDED true" ]]; then
+            state=$(pg inventory "SELECT status || ' ' || ($checked) FROM flash_sales WHERE id = '$sale'") || state=""
+            read -r status in_scope <<<"$state"
+            if [[ -z $status || -z $in_scope ]]; then
+                check "sale_${wave}_ended" false "đợt $wave, sale $sale: không đọc được trạng thái của sale"
+                continue
+            fi
+            if [[ $in_scope == false ]]; then
+                # Stopped run only: the sale had not ended when k6 stopped.
                 check "sale_${wave}_skipped" true \
-                    "đợt $wave, sale $sale: chưa mở hoặc chưa kết thúc trước khi k6 dừng ($state), không kiểm tra"
+                    "đợt $wave, sale $sale: chưa kết thúc trước khi k6 dừng ($stop_reason, $status), không kiểm tra"
+                continue
+            fi
+            if [[ $status != ENDED ]]; then
+                check "sale_${wave}_ended" false "đợt $wave, sale $sale: vẫn $status sau khi chờ, lẽ ra đã ENDED"
                 continue
             fi
             paid=$(pg orders "SELECT count(*) FROM orders WHERE flash_sale_id = '$sale'

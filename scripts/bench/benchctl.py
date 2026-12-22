@@ -370,7 +370,9 @@ def _first_failed(raw):
 def _representative(raws, med):
     """The run shown in sections 3 to 5: the one whose capacity is closest to the median."""
     if med["median"] is None or med["median"]["belowStart"]:
-        return next((r for r, run in zip(raws, med["runs"]) if not run["capacity"]), raws[0])
+        # Prefer a counted run: an excluded one (interrupted, no data) must not stand for the report.
+        return next((r for r, run in zip(raws, med["runs"]) if not run["capacity"] and run["excludedWhy"] is None),
+                    next((r for r, run in zip(raws, med["runs"]) if not run["capacity"]), raws[0]))
     target = med["median"]["vus"]
     best = min((r for r, run in zip(raws, med["runs"]) if run["capacity"] and run["excludedWhy"] is None),
                key=lambda r: abs(run_capacity(r)["vus"] - target))
