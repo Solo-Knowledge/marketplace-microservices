@@ -1,6 +1,9 @@
 # Helpers shared by the scripts in this folder. Source it after setting BASE_URL and KEYCLOAK_URL.
 # Needs curl and jq.
 
+# k3d, kubectl and helm may be installed in ~/.local/bin
+[[ -d $HOME/.local/bin ]] && PATH="$HOME/.local/bin:$PATH"
+
 BODY="$(mktemp)"
 trap 'rm -f "$BODY"' EXIT
 
@@ -221,7 +224,7 @@ k3d_upgrade() {
             fail "could not read the helm history of marketplace"
     fi
     helm upgrade marketplace "$(dirname "${BASH_SOURCE[0]}")/../deploy/helm/marketplace" -n marketplace \
-        --reset-then-reuse-values --wait "$@"
+        --reset-then-reuse-values --wait --timeout 15m "$@"
 }
 
 # k3d_restore: rolls back to the revision k3d_upgrade started from, then starts the services still stopped
