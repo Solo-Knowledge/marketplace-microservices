@@ -144,12 +144,12 @@ docker compose up -d --force-recreate gateway payment
 
 Dựng và gỡ: [Chạy trên Kubernetes (k3d)](../../README.md#chạy-trên-kubernetes-k3d). Xem pod: `kubectl -n marketplace get pods`, `kubectl -n monitoring get pods`.
 
-- **`k3d-up.sh` báo `port … is in use`**: Compose (hay thứ khác) đang giữ cổng. `docker compose stop` (không `down -v`), rồi chạy lại. Toxiproxy của Compose giữ `8474` kể cả khi các service khác đã dừng; `docker ps` để thấy, `docker stop` nó.
+- **`k3d-up.sh` báo `port … is in use`**: Compose (hay thứ khác) đang giữ cổng. `docker compose --profile observability --profile chaos stop` (không `down -v`; không có `--profile` thì `lgtm` và `toxiproxy` vẫn chạy), rồi chạy lại. Không dừng bằng `--profile` thì Toxiproxy giữ `8474` và `lgtm` giữ `3000`, `3200`, `9090`, `4318`; `docker ps` để thấy, `docker stop` chúng.
 - **`postgres-0` lỗi ở lần đầu vì `postgres/init`**: script khởi tạo chỉ chạy khi thư mục dữ liệu còn trống, nên sửa script xong phải xoá volume rồi chạy lại: `kubectl -n marketplace delete statefulset postgres`, `kubectl -n marketplace delete pvc data-postgres-0`, rồi `bash scripts/k3d-up.sh --skip-build`. Mất dữ liệu trong PostgreSQL của cluster.
 - **Pod `Pending`**: `kubectl -n marketplace describe pod <tên>` ở mục Events. `Insufficient memory` thì node thiếu RAM; `Insufficient cpu` thì CPU `requests` đã cấp gần hết (stack mặc định chiếm 98% trên máy 4 CPU; xem journal giai đoạn 8): giảm `appCpuRequest` hay replica. Một pod `Pending` làm `helm upgrade --wait` quá hạn và bản phát hành thành `failed`; `helm rollback` về revision trước.
 - **`kubectl get hpa` báo `<unknown>`**: metrics-server chưa có mẫu (chờ khoảng một phút sau khi pod chạy), hoặc container không có CPU `requests` (HPA tính phần trăm trên `requests`). Kiểm tra `kubectl top pods`.
 - **Pod bị `OOMKilled` (`RESTARTS` tăng) hay `smoke.sh` gặp `503` ở flash sale**: giới hạn RAM của app quá chặt khi telemetry bật; tăng `requests` và `limits` của app đó trong values. Dashboard "Hệ thống" có panel "OOM kill gần đây".
-- **Script báo "STACK=k3d" không hỗ trợ**: chỉ `smoke`, `trace-order`, `check-dashboards`, `check-monitor-k3d`, `k4`, `k6` chạy trên k3d.
+- **Script báo "STACK=k3d" không hỗ trợ**: `smoke`, `seed-demo`, `top-up`, `measure-read-lag`, `trace-order`, `check-dashboards`, `check-monitor-k3d`, `k4`, `k6` chạy trên k3d; chín script còn lại (K1, K2, K3, K5, `demo-*`, `measure-order-search`, `pending-to-reserved`, `rebuild-order-query`) cần Compose.
 - **Script bị ngắt giữa chừng, replica hay values lạ**: `helm history marketplace -n marketplace`, `helm get values marketplace -n marketplace`; K4 và `trace-order.sh` trả lại revision ban đầu khi thoát, nếu không kịp thì `helm rollback marketplace <revision> -n marketplace --wait`.
 
 ## Làm mới stack

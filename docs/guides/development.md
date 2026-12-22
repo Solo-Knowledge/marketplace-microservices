@@ -120,6 +120,7 @@ Trước hết hỏi có cần câu trả lời ngay không; nếu không, dùng
 - [ ] `gateway/…/Routes.java`: route và tài liệu API, nếu có API công khai
 - [ ] `scripts/smoke.sh`: chờ service khoẻ. `scripts/k6-duplicate-replay.sh`: thêm consumer group, nếu nghe Kafka
 - [ ] `deploy/helm/marketplace/values.yaml`: mục của service trong `apps` (biến môi trường, `mem_limit` thành `requests` và `limits` bộ nhớ, cổng). Danh sách app trong `apps` phải khớp `compose.yaml`; thêm cổng mở ra máy host thì sửa cả mảng `PORTS` trong `scripts/k3d-up.sh`
+- [ ] `scripts/k3d-up.sh`: thêm service vào map `modules` (tag → thư mục module) để ảnh được build và import vào k3d
 - [ ] README: bảng cổng, sơ đồ, ghi chú nâng cấp
 
 Class chính quét cả `com.marketplace.common` (xem `ShippingApplication`). Bảng `outbox` và `processed_messages` chép từ migration của `shipping-service`.

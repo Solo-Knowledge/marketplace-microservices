@@ -6,7 +6,7 @@ Journal này mới có phần 8a (Kubernetes, Helm, monitor). Phần benchmark (
 
 - **Hai chart Helm.** `deploy/helm/marketplace` dựng hạ tầng (PostgreSQL, Redis, Keycloak, Kafka, Mailpit, Toxiproxy khi `chaos.enabled`) và mười một app từ một template (`templates/app.yaml`, các app khai báo trong `apps` của `values.yaml`). `deploy/helm/monitor` dựng `lgtm`, `kube-state-metrics` và một collector. `scripts/k3d-up.sh` dựng cluster k3d một node, tạo ConfigMap dùng chung, build và nạp ảnh `marketplace/<module>:<tag>`, rồi cài monitor trước, marketplace sau.
 - **Compose không đổi.** `STACK` không đặt thì mọi script chạy như trước; `STACK=k3d` chạy `smoke.sh`, `trace-order.sh`, `check-dashboards.sh`, `check-monitor-k3d.sh`, K4 và K6. Chín script còn lại gọi `require_compose` và thoát có thông báo.
-- **Dashboard "Hệ thống"** (`observability/dashboards-k8s/system.json`, làm mới 5 s) cho thấy pod, CPU, RAM so với `limits`, restart, OOM kill, replica và HPA; `check-dashboards.sh` kiểm tra thêm nó khi `STACK=k3d`, và `check-monitor-k3d.sh` kiểm tra rằng một pod bị xoá và một container bị OOM hiện ra trong vài giây (lần cuối: pod trong 10 s, OOM trong 10 s).
+- **Dashboard "Hệ thống"** (`observability/dashboards-k8s/system.json`, làm mới 5 s) cho thấy pod, CPU, RAM so với `limits`, restart, OOM kill, replica và HPA; `check-dashboards.sh` kiểm tra thêm nó khi `STACK=k3d`, và `check-monitor-k3d.sh` kiểm tra rằng một pod bị xoá và một container bị OOM hiện ra trong vài giây (lần chạy cuối, runner 4 CPU, 15 GB, giờ UTC 2026-12-22, một lần, chưa lặp: pod trong 12 s, OOM trong 10 s).
 - **CI** có thêm job `chart`: `helm lint` hai chart và `scripts/check-chart-env.sh` (so tên biến môi trường của `compose.yaml` với chart). Cluster không chạy trong CI.
 
 Công cụ và phiên bản đã dùng: k3d v5.9.0, `kubectl` v1.37.4, Helm v4.3.3, k3s `rancher/k3s:v1.35.5-k3s1`. `scripts/lib.sh` dùng `helm upgrade --reset-then-reuse-values`, nên cần Helm từ 3.14 trở lên (chưa thử bản Helm 3).
@@ -27,7 +27,7 @@ Công cụ và phiên bản đã dùng: k3d v5.9.0, `kubectl` v1.37.4, Helm v4.3
 
 ## Kết quả K4 (c) trên k3d
 
-K4 trên k3d có thêm phần (c): xoá pod payment giữa lúc thanh toán. Lần chạy kiểm tra (runner 4 CPU, 15 GB, giờ UTC 2026-12-22): (a) 4 s, (b) 5 s, (c) "recovered 11 s after the pod was deleted", script báo OK. K6 cho cùng kết quả như Compose. Sau K4, K6 và cả lần chạy bị ngắt (`timeout -s INT 45` giữa phần (a)), `helm get values` và số replica y như trước, Toxiproxy đã bị gỡ, payment còn 1 replica. Trên Compose, K4 (a 11 s, b 4 s) và K6 vẫn đạt sau thay đổi. Mỗi con số là một lần chạy, chưa lặp.
+K4 trên k3d có thêm phần (c): xoá pod payment giữa lúc thanh toán. Lần chạy kiểm tra (runner 4 CPU, 15 GB, giờ UTC 2026-12-22): (a) 4 s, (b) 5 s, (c) "recovered 11 s after the pod was deleted", script báo OK. K6 OK (một lần chạy). Sau K4, K6 và cả lần chạy bị ngắt (`timeout -s INT 45` giữa phần (a)), `helm get values` và số replica y như trước, Toxiproxy đã bị gỡ, payment còn 1 replica. Trên Compose, K4 (a 11 s, b 4 s) và K6 vẫn đạt sau thay đổi. Mỗi con số là một lần chạy, chưa lặp.
 
 ## Tên metric thật
 

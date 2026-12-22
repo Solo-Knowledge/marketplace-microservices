@@ -36,7 +36,7 @@ if ! cluster_exists; then
     busy=0
     for port in "${PORTS[@]}"; do
         if ss -ltn | awk 'NR>1 {print $4}' | grep -Eq "[:.]${port}\$"; then
-            echo "port $port is in use (is the Compose stack running? docker compose stop)" >&2
+            echo "port $port is in use (is the Compose stack running? docker compose --profile observability --profile chaos stop)" >&2
             busy=1
         fi
     done
