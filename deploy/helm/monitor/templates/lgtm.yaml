@@ -1,0 +1,62 @@
+# Grafana, Tempo, Prometheus and the OTLP receiver in one pod, as the lgtm service of compose.yaml.
+# Data lives in the pod (as in Compose without a volume): a new pod starts empty.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lgtm
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: lgtm
+  ports:
+    - {name: grafana, port: 3000, targetPort: 3000}
+    - {name: tempo, port: 3200, targetPort: 3200}
+    - {name: prometheus, port: 9090, targetPort: 9090}
+    - {name: otlp-http, port: 4318, targetPort: 4318}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lgtm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lgtm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lgtm
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: lgtm
+          image: {{ .Values.lgtm.image }}
+          env:
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Admin}
+            - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: {{ .Values.lgtm.homeDashboard }}}
+          ports:
+            - {containerPort: 3000}
+            - {containerPort: 3200}
+            - {containerPort: 9090}
+            - {containerPort: 4318}
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: {{ .Values.cpuRequest }}, memory: {{ .Values.lgtm.memory }}}
+            limits: {memory: {{ .Values.lgtm.memory }}}
+          volumeMounts:
+            - {name: dashboards, mountPath: /otel-lgtm/marketplace-dashboards, readOnly: true}
+            - name: dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/marketplace.yaml
+              subPath: dashboards.yaml
+              readOnly: true
+      volumes:
+        - name: dashboards
+          configMap:
+            name: dashboards

@@ -1,0 +1,16 @@
+lgtm:
+  image: grafana/otel-lgtm:0.44.0
+  memory: 2Gi # mem_limit of compose.yaml
+  # Provisioned from the ConfigMap "dashboards" (scripts/k3d-up.sh).
+  homeDashboard: /otel-lgtm/marketplace-dashboards/system.json
+
+kubeStateMetrics:
+  image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
+  memory: 128Mi # starting value
+
+collector:
+  image: otel/opentelemetry-collector-contrib:0.167.0
+  memory: 256Mi # starting value
+  scrapeInterval: 10s
+
+cpuRequest: 100m
