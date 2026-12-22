@@ -169,12 +169,38 @@ class MedianTests(unittest.TestCase):
         self.assertEqual(median["rps_total"], 50.0)
         self.assertEqual(median["p95"]["browse"], 6.0)
 
-    def test_medianRuns_failedCorrectness_isLeftOut(self):
-        failed = self.run_with(500, 200.0, 9.0)
-        failed["correctness"] = {"ok": False, "checks": [{"name": "x", "ok": False, "detail": "oversold"}]}
-        result = benchctl.median_runs([failed, self.run_with(100, 40.0, 5.0)])
-        self.assertEqual(result["median"]["vus"], 100)
+    def below_start(self):
+        raw = copy.deepcopy(load("raw-s1.json"))
+        raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "fail", ["http_error_rate"]
+        return raw
+
+    def failed_correctness(self, vus):
+        raw = self.run_with(vus, 200.0, 9.0)
+        raw["correctness"] = {"ok": False, "checks": [{"name": "x", "ok": False, "detail": "oversold"}]}
+        return raw
+
+    def test_medianRuns_oneFailedCorrectness_hasNoMedian(self):
+        result = benchctl.median_runs([self.failed_correctness(500), self.run_with(100, 40.0, 5.0),
+                                       self.run_with(150, 60.0, 7.0)])
+        self.assertIsNone(result["median"])
         self.assertIsNone(result["runs"][0]["capacity"])
+
+    def test_medianRuns_twoBelowStartOneAt100_isBelowStart(self):
+        result = benchctl.median_runs([self.below_start(), self.below_start(), self.run_with(100, 40.0, 5.0)])
+        self.assertTrue(result["median"]["belowStart"])
+        self.assertIsNone(result["median"]["vus"])
+        self.assertEqual(result["median"]["runs"], 3)
+
+    def test_medianRuns_oneBelowStartOfThree_takesMiddle(self):
+        result = benchctl.median_runs([self.below_start(), self.run_with(150, 60.0, 7.0),
+                                       self.run_with(100, 40.0, 5.0)])
+        median = result["median"]
+        self.assertFalse(median["belowStart"])
+        self.assertEqual((median["vus"], median["rps_total"], median["runs"]), (100, 40.0, 3))
+
+    def test_medianRuns_oneBelowStartOfTwo_isBelowStart(self):
+        result = benchctl.median_runs([self.below_start(), self.run_with(100, 40.0, 5.0)])
+        self.assertTrue(result["median"]["belowStart"])
 
 
 class ReportTests(unittest.TestCase):
@@ -205,6 +231,35 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("35", conclusion)
         self.assertIn("product p1 oversold by 2", section(report, 6))
         self.assertNotIn("35 VU", section(report, 7))
+
+    def test_renderReport_oneOfThreeFailedCorrectness_hasNoCapacityNumber(self):
+        runs = [load("raw-s1.json") for _ in range(3)]
+        for k, raw in enumerate(runs):
+            raw["meta"]["run_id"] = "run%d" % (k + 1)
+            raw["steps"][2]["vus"] = 35
+        runs[1]["correctness"] = {"ok": False, "checks": [{"name": "x", "ok": False, "detail": "oversold"}]}
+        report = benchctl.render_report(runs)
+        conclusion = section(report, 1)
+        self.assertIn("không có con số", conclusion)
+        self.assertNotIn("35", conclusion)
+        self.assertNotRegex(section(report, 7), r"Trung vị.*35")
+        block = benchctl.parse_report_block(report)
+        self.assertIsNone(block["capacity"])
+        self.assertFalse(block["correctnessOk"])
+
+    def test_renderReport_mostRunsBelowStart_saysBelowStart(self):
+        runs = [load("raw-s1.json") for _ in range(3)]
+        for k, raw in enumerate(runs):
+            raw["meta"]["run_id"] = "run%d" % (k + 1)
+        for raw in runs[:2]:
+            raw["steps"][1]["verdict"], raw["steps"][1]["failed"] = "fail", ["http_error_rate"]
+        report = benchctl.render_report(runs)
+        conclusion = section(report, 1)
+        self.assertIn("dưới mức bắt đầu", conclusion)
+        self.assertNotIn("10 VU", conclusion)
+        block = benchctl.parse_report_block(report)
+        self.assertIsNone(block["capacity"])
+        self.assertTrue(block["belowStart"])
 
     def test_renderReport_stepOneFails_saysBelowStartingLevel(self):
         raw = load("raw-s1.json")
@@ -271,6 +326,14 @@ class SummaryTests(unittest.TestCase):
             self.assertIn(needle, summary)
 
 
+    def test_renderSummary_failedCorrectness_hasNoCapacityNumber(self):
+        block = benchctl.parse_report_block(benchctl.render_report([load("raw-s1.json")]))
+        block.update(file="2026-12-22-s1-layer1.md", correctnessOk=False)
+        summary = benchctl.render_summary([block])
+        self.assertNotIn("10 VU", summary)
+        self.assertIn("không có con số", summary)
+
+
 class PrometheusTests(unittest.TestCase):
 
     def test_judgeStep_fakePrometheus_failsOnCheckoutLatency(self):
@@ -324,6 +387,24 @@ class PrometheusTests(unittest.TestCase):
         self.assertTrue(raw["correctness"]["ok"])
         self.assertEqual(raw["meta"]["measured"]["k6Cpu"]["max"], 0.4)
         self.assertEqual(raw["steps"][1]["machine"]["k6CpuAvg"], 0.25)
+
+    def judge_cli(self, **patch):
+        with mock.patch.object(benchctl, "prom_query", **patch), \
+                mock.patch.object(benchctl.time, "time", return_value=10 ** 10), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            return benchctl.main(["judge", "--prom", "http://prom", "--run-id", "r", "--scenario", "s1",
+                                  "--profile", "probe", "--start", "1000", "--step", "1"])
+
+    def test_judgeCli_pass_exits0(self):
+        def healthy(url, expr, at):
+            return [{"metric": {}, "value": [0, "0" if "expected_response" in expr else "1"]}]
+        self.assertEqual(self.judge_cli(side_effect=healthy), 0)
+
+    def test_judgeCli_noData_exits0(self):
+        self.assertEqual(self.judge_cli(return_value=[]), 0)
+
+    def test_judgeCli_prometheusDown_exits2(self):
+        self.assertEqual(self.judge_cli(side_effect=OSError("connection refused")), 2)
 
     def test_judge_cli_exitCodes(self):
         with mock.patch.object(benchctl, "prom_query", side_effect=fake_prom_query), \
