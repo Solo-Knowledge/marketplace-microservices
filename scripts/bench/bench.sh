@@ -11,7 +11,7 @@
 # Prints "BENCH OK: <report>", or "BENCH FAILED: <reason>" (exit 1; a failed correctness check still renders the
 # report). Exit 2 on a usage error, a STACK other than k3d or, for profile full, a dirty working tree.
 # Interrupted (INT/TERM): stops k6 the way the step watcher does, keeps what was measured, still checks, collects
-# and reports the run (its last step shows as unfinished), then exits 130.
+# and reports the run (its last step shows as unfinished), then prints "BENCH INTERRUPTED: <report>" and exits 130.
 set -euo pipefail
 
 # Checked before any command runs: the benchmark only makes sense on the k3d cluster.
@@ -97,7 +97,11 @@ on_signal() {
     interrupted=1
     echo "Interrupted: stopping k6, keeping what was measured" >&2
     stop_k6 interrupted
-    [[ -n $judge_pid ]] && kill "$judge_pid" 2>/dev/null
+    # set -e applies inside traps too: a judge that already ended must not make the kill end the script.
+    if [[ -n $judge_pid ]]; then
+        kill "$judge_pid" 2>/dev/null || true
+        judge_pid=""
+    fi
     return 0
 }
 
@@ -113,7 +117,9 @@ stop_sampler() {
 on_exit() {
     local status=$?
     trap - INT TERM
-    [[ -n $judge_pid ]] && kill "$judge_pid" 2>/dev/null
+    if [[ -n $judge_pid ]]; then
+        kill "$judge_pid" 2>/dev/null || true
+    fi
     stop_sampler
     if [[ -n $container ]] && docker inspect "$container" >/dev/null 2>&1; then
         stop_k6 interrupted
@@ -227,7 +233,7 @@ correctness() {
             echo "After 60 s: $paying orders PAYING, $ended sales not ended; checking anyway"
             break
         fi
-        sleep 2
+        sleep 2 || true
     done
     echo '[]' >"$work/correctness.json"
 
@@ -298,7 +304,7 @@ write_meta() {
         --argjson sales "$sales" --argjson params "$params" \
         '{run_id: $run_id, scenario: $scenario, layer: $layer, profile: $profile, profileParams: $params,
           start: $start, end: $end, commit: $commit, date: $date, imageTag: $imageTag, nproc: $nproc,
-          memTotalMiB: $memTotalMiB, freeMiB: $free, load: {before: $before, after: $after},
+          memTotalMiB: $memTotalMiB, freeText: $free, load: {before: $before, after: $after},
           versions: {k3d: $k3d, k3s: $k3s, k6: $k6}, helmValues: $helmValues, deployments: $deployments,
           hpa: $hpa, state: $state[0], stopReason: $stopReason, k6ExitCode: $k6Exit}
          + (if $scenario == "s2" then {sales: $sales} else {} end)' >"$work/meta.json"
@@ -365,7 +371,7 @@ for ((r = 1; r <= runs; r++)); do
     while [[ -z $k6_started ]]; do
         k6_started=$(k6_start) || k6_started=""
         [[ -n $k6_started ]] && break
-        k6_running || break
+        k6_running || k6_running || break
         sleep 1 || true
     done
     if [[ -z $k6_started ]]; then
@@ -380,19 +386,21 @@ for ((r = 1; r <= runs; r++)); do
         for ((n = 1; n <= steps && interrupted == 0; n++)); do
             "${BENCHCTL[@]}" judge --prom "$PROMETHEUS_URL" --run-id "$run_id" --scenario s1 --profile "$profile" \
                 --start "$k6_started" --step "$n" >"$work/judge-$n.json" 2>"$work/judge-$n.err" &
-            judge_pid=$!
-            while kill -0 "$judge_pid" 2>/dev/null && k6_running && ((interrupted == 0)); do
+            # on_signal kills the judge through judge_pid and clears it; this loop keeps its own copy.
+            jpid=$!
+            judge_pid=$jpid
+            while kill -0 "$jpid" 2>/dev/null && k6_running && ((interrupted == 0)); do
                 sleep 2 || true
             done
-            if kill -0 "$judge_pid" 2>/dev/null; then
+            if kill -0 "$jpid" 2>/dev/null; then
                 # k6 ended (or we were interrupted) before this step could be judged
-                kill "$judge_pid" 2>/dev/null || true
-                wait "$judge_pid" 2>/dev/null || true
+                kill "$jpid" 2>/dev/null || true
+                wait "$jpid" 2>/dev/null || true
                 judge_pid=""
                 break
             fi
             judge_status=0
-            wait "$judge_pid" || judge_status=$?
+            wait "$jpid" 2>/dev/null || judge_status=$?
             judge_pid=""
             ((interrupted == 0)) || break
             echo "Step $n: $(jq -c '{vus, verdict, failed}' "$work/judge-$n.json" 2>/dev/null || cat "$work/judge-$n.err")"
@@ -415,11 +423,12 @@ for ((r = 1; r <= runs; r++)); do
         done
     fi
 
-    k6_exit=$(docker wait "$container" 2>/dev/null) || k6_exit=-1
-    while [[ ! $k6_exit =~ ^-?[0-9]+$ ]] || { ((interrupted)) && k6_running; }; do
-        # docker wait was cut short by the signal; wait again
-        k6_exit=$(docker wait "$container" 2>/dev/null) || k6_exit=-1
+    # Polled rather than a foreground `docker wait`, so a signal sent to this shell alone is handled at once.
+    # Asked twice: a process-group signal can kill the first docker inspect while k6 is still running.
+    while k6_running || k6_running; do
+        sleep 2 || true
     done
+    k6_exit=$(docker inspect -f '{{.State.ExitCode}}' "$container" 2>/dev/null) || k6_exit=-1
     k6_ended=$(date +%s.%N)
     stop_sampler
     docker logs "$container" >"$work/k6.log" 2>&1 || true
@@ -452,5 +461,8 @@ report="$out_dir/$day-$scenario-$layer.md"
 if ((${#failed_checks[@]} > 0)); then
     fail "correctness check failed (${failed_checks[*]}); report: $report"
 fi
+if ((interrupted)); then
+    echo "BENCH INTERRUPTED: $report"
+    exit 130
+fi
 echo "BENCH OK: $report"
-((interrupted == 0)) || exit 130
