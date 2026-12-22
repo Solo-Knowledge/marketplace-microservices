@@ -16,6 +16,7 @@ KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 ORDER_URL="${ORDER_URL:-http://localhost:8084}"
 FAIL_PREFIX="K1 FAILED"
 source scripts/lib.sh
+require_compose
 
 restore() {
     docker compose up -d order payment

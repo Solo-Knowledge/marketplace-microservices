@@ -9,6 +9,21 @@ fail() {
     exit 1
 }
 
+# STACK picks where the system runs: compose (default) or k3d (see scripts/k3d-up.sh).
+STACK="${STACK:-compose}"
+[[ $STACK == compose || $STACK == k3d ]] || fail "STACK must be compose or k3d, got '$STACK'"
+
+on_k3d() {
+    [[ $STACK == k3d ]]
+}
+
+# require_compose: for scripts that still drive Compose directly (profiles, env overrides, docker exec)
+require_compose() {
+    if on_k3d; then
+        fail "$(basename "$0") runs on Compose only (STACK=k3d is not supported)"
+    fi
+}
+
 # token USER: demo users have their user name as password (see keycloak/marketplace-realm.json)
 token() {
     curl -fsS --max-time 10 "$KEYCLOAK_URL/realms/marketplace/protocol/openid-connect/token" \
@@ -117,16 +132,31 @@ wait_cart_empty_of() {
 
 # sql DATABASE QUERY: as the database's own user (same name), unaligned, no headers
 sql() {
-    docker compose exec -T postgres psql -U "$1" -d "$1" -tA -c "$2"
+    if on_k3d; then
+        kubectl -n marketplace exec -i postgres-0 -- psql -U "$1" -d "$1" -tA -c "$2"
+    else
+        docker compose exec -T postgres psql -U "$1" -d "$1" -tA -c "$2"
+    fi
 }
 
 # Kafka's command line tools, run inside the kafka container.
 KAFKA_BIN=/opt/kafka/bin
 
+# kafka_cli TOOL ARGS...: runs $KAFKA_BIN/TOOL in the broker (Compose container or k3d pod)
+kafka_cli() {
+    local tool=$1
+    shift
+    if on_k3d; then
+        kubectl -n marketplace exec -i kafka-0 -- "$KAFKA_BIN/$tool" "$@"
+    else
+        docker compose exec -T kafka "$KAFKA_BIN/$tool" "$@"
+    fi
+}
+
 # total_lag GROUP: the summed LAG of the group, or "none" while it has no partitions assigned yet
 # (an empty partition without a committed offset counts as lag 0)
 total_lag() {
-    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+    kafka_cli kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
         --describe --group "$1" 2>/dev/null |
         awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($6 ~ /^[0-9]+$/) { lag += $6; rows++ } else { bad = 1 } }
             END { if (rows == 0 || bad) print "none"; else print lag }'
@@ -135,10 +165,75 @@ total_lag() {
 # offsets GROUP: "<sum of CURRENT-OFFSET> <sum of LOG-END-OFFSET> <sum of LAG>" over the group's partitions;
 # "none" while the group has no committed offsets (a "-" counts as unknown, except on a partition that is empty)
 offsets() {
-    docker compose exec -T kafka "$KAFKA_BIN/kafka-consumer-groups.sh" --bootstrap-server localhost:9092 \
+    kafka_cli kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
         --describe --group "$1" 2>/dev/null |
         awk -v g="$1" '$1 == g { if ($4 == "-" && $5 == "0") { rows++ } else if ($4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/) { c += $4; e += $5; l += $6; rows++ } else { bad = 1 } }
             END { if (rows == 0 || bad) print "none"; else print c, e, l }'
+}
+
+# stack_stop SERVICE...: stops the services. On k3d it scales the Deployment to 0 and remembers the replicas.
+declare -A STOPPED_REPLICAS=()
+stack_stop() {
+    local svc
+    if ! on_k3d; then
+        docker compose stop "$@"
+        return
+    fi
+    for svc in "$@"; do
+        if kubectl -n marketplace get hpa "$svc" >/dev/null 2>&1; then
+            fail "$svc has an HPA; turn it off before this script"
+        fi
+        STOPPED_REPLICAS[$svc]=$(kubectl -n marketplace get deployment "$svc" -o jsonpath='{.spec.replicas}')
+        kubectl -n marketplace scale deployment "$svc" --replicas=0
+        kubectl -n marketplace wait --for=delete pod -l "app.kubernetes.io/name=$svc" --timeout=120s
+    done
+}
+
+# stack_start SERVICE...: starts them again (k3d: back to the recorded replicas, 1 when unknown)
+stack_start() {
+    local svc
+    if ! on_k3d; then
+        docker compose start "$@"
+        return
+    fi
+    for svc in "$@"; do
+        kubectl -n marketplace scale deployment "$svc" --replicas="${STOPPED_REPLICAS[$svc]:-1}"
+        unset "STOPPED_REPLICAS[$svc]"
+        kubectl -n marketplace rollout status deployment "$svc" --timeout=180s
+    done
+}
+
+# stack_kill SERVICE: kills it without a graceful stop (k3d: deletes the pod, the Deployment brings a new one)
+stack_kill() {
+    if on_k3d; then
+        kubectl -n marketplace delete pod -l "app.kubernetes.io/name=$1" --wait=false
+    else
+        docker compose kill "$1"
+    fi
+}
+
+# k3d_upgrade HELM_ARGS...: helm upgrade of the running release; the first call remembers the revision
+# that k3d_restore goes back to.
+K3D_BASE_REVISION=""
+k3d_upgrade() {
+    if [[ -z $K3D_BASE_REVISION ]]; then
+        K3D_BASE_REVISION=$(helm history marketplace -n marketplace --max 1 -o json | jq -er '.[0].revision') ||
+            fail "could not read the helm history of marketplace"
+    fi
+    helm upgrade marketplace "$(dirname "${BASH_SOURCE[0]}")/../deploy/helm/marketplace" -n marketplace \
+        --reuse-values --wait "$@"
+}
+
+# k3d_restore: rolls back to the revision k3d_upgrade started from, then starts the services still stopped
+k3d_restore() {
+    local svc
+    if [[ -n $K3D_BASE_REVISION ]]; then
+        helm rollback marketplace "$K3D_BASE_REVISION" -n marketplace --wait
+        K3D_BASE_REVISION=""
+    fi
+    for svc in "${!STOPPED_REPLICAS[@]}"; do
+        stack_start "$svc"
+    done
 }
 
 # Wallet provider (outside the marketplace): reached directly with an API key, not through the gateway.
@@ -178,8 +273,7 @@ amount_eq() {
 
 # debits_of SUB: how many debits the wallet provider has stored for the buyer
 debits_of() {
-    docker compose exec -T postgres psql -U wallet -d wallet -tA \
-        -c "SELECT count(*) FROM debits WHERE buyer_id = '$1'"
+    sql wallet "SELECT count(*) FROM debits WHERE buyer_id = '$1'"
 }
 
 # Mailpit (fake mail server): every email the demo sends
@@ -262,8 +356,7 @@ observability_up() {
 trace_id_of() {
     local context trace_id
     [[ $1 =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || fail "not a UUID: '$1'"
-    context=$(docker compose exec -T postgres psql -U orders -d orders -tA \
-        -c "SELECT trace_context FROM orders WHERE id = '$1'") || fail "could not read order $1"
+    context=$(sql orders "SELECT trace_context FROM orders WHERE id = '$1'") || fail "could not read order $1"
     trace_id=$(jq -r '.traceparent // empty' <<<"${context:-null}" 2>/dev/null | cut -d- -f2)
     [[ $trace_id =~ ^[0-9a-f]{32}$ ]] || fail "order $1 has no trace context (stored: '${context}')"
     echo "$trace_id"
