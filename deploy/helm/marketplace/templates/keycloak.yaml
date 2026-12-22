@@ -1,0 +1,83 @@
+# Identity provider in development mode: local demo only, not a production setup. Apps reach it at
+# keycloak:8080; the host reaches it at localhost:8180 (keycloak-external), the issuer in every token.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels: {{- include "marketplace.labels" "keycloak" | nindent 4 }}
+spec:
+  selector: {{- include "marketplace.selector" "keycloak" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-external
+  labels: {{- include "marketplace.labels" "keycloak" | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector: {{- include "marketplace.selector" "keycloak" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8180
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: {{- include "marketplace.labels" "keycloak" | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "marketplace.selector" "keycloak" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "marketplace.labels" "keycloak" | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: keycloak
+          image: {{ .Values.keycloak.image }}
+          args: ["start-dev", "--import-realm"]
+          ports:
+            - containerPort: 8080
+            - containerPort: 9000
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: admin
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              value: {{ .Values.keycloak.adminPassword | quote }}
+            # Tokens always name this issuer, while the apps reach Keycloak over the cluster network.
+            - name: KC_HOSTNAME
+              value: http://localhost:8180
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              # Health is served on the management port.
+              port: 9000
+              path: /health/ready
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 40
+          resources:
+            requests:
+              cpu: {{ .Values.infra.cpuRequest }}
+              memory: {{ .Values.keycloak.memory }}
+            limits:
+              memory: {{ .Values.keycloak.memory }}
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm

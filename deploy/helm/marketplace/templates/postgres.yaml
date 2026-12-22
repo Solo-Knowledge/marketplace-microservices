@@ -1,0 +1,91 @@
+# One server, one database and user per service; postgres/init runs on a new volume only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: {{- include "marketplace.labels" "postgres" | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector: {{- include "marketplace.selector" "postgres" | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  labels: {{- include "marketplace.labels" "postgres" | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "marketplace.selector" "postgres" | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels: {{- include "marketplace.labels" "postgres" | nindent 4 }}
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels: {{- include "marketplace.selector" "postgres" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "marketplace.labels" "postgres" | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - containerPort: 5432
+          env:
+            # The administrator, used only by postgres/init; each service has its own user.
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.postgres.adminPassword | quote }}
+            {{- range $name, $value := .Values.postgres.dbPasswords }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          volumeMounts:
+            # PostgreSQL 18 images expect the mount here, not at .../data
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:
+            exec:
+              # Over TCP: the temporary server that runs postgres/init listens on the socket only,
+              # so the pod is not ready until the databases exist.
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 10
+          resources:
+            requests:
+              cpu: {{ .Values.infra.cpuRequest }}
+              memory: {{ .Values.postgres.memory }}
+            limits:
+              memory: {{ .Values.postgres.memory }}
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}
