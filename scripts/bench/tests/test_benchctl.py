@@ -333,6 +333,12 @@ class SummaryTests(unittest.TestCase):
         self.assertNotIn("10 VU", summary)
         self.assertIn("không có con số", summary)
 
+    def test_renderSummary_noReports_saysNoRunYetAndHowToRun(self):
+        summary = benchctl.render_summary([])
+        self.assertIn("Chưa có lần đo nào", summary)
+        self.assertIn("scripts/bench/bench.sh", summary)
+        self.assertNotIn("| Report |", summary)
+
 
 class PrometheusTests(unittest.TestCase):
 
